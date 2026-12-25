@@ -4,6 +4,7 @@ use askama::Template;
 use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
 
+use super::layout::Layout;
 use super::request::{Current, Request, redirect};
 use super::ui::{Page, show};
 use crate::error::Result;
@@ -15,6 +16,7 @@ use crate::model::user;
 #[template(path = "invitations/new.html")]
 struct NewInvitation<'a> {
     page: Page<'a>,
+    layout: Layout<'a>,
 }
 
 /// Only the dialog, for the page that is already open.
@@ -32,8 +34,13 @@ pub fn form(request: &mut Request, current: &Current) -> Result<Response> {
     if request.frame() == Some("modal") {
         return show(&Dialog);
     }
+    let breadcrumbs = &["Home", "Invitations"];
+    let layout = request
+        .app
+        .db
+        .read(|db| Layout::load(db, request, current, breadcrumbs))?;
     let page = request.page(Some(current));
-    show(&NewInvitation { page })
+    show(&NewInvitation { page, layout })
 }
 
 pub fn create(request: &mut Request, current: &Current) -> Result<Response> {

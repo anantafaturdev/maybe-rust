@@ -1,0 +1,179 @@
+USD	$	,	.	%u%n	2
+EUR	€	.	,	%u%n	2
+GBP	£	,	.	%u%n	2
+AUD	$	,	.	%u%n	2
+CAD	$	,	.	%u%n	2
+JPY	¥	,	.	%u%n	0
+BYR	Br	 	,	%n %u	0
+SAR	ر.س	,	.	%u%n	2
+SBD	$	,	.	%n %u	2
+SCR	₨	,	.	%n %u	2
+SDG	£	,	.	%u%n	2
+SEK	kr	 	,	%n %u	2
+SGD	$	,	.	%u%n	2
+SHP	£	,	.	%n %u	2
+SKK	Sk	,	.	%u%n	2
+SLE	Le	,	.	%n %u	2
+SLL	Le	,	.	%n %u	2
+SOS	Sh	,	.	%n %u	2
+SRD	$	,	.	%n %u	2
+SSP	£	,	.	%n %u	2
+STD	Db	,	.	%n %u	2
+STN	Db	,	.	%n %u	2
+SVC	₡	,	.	%u%n	2
+SYP	£S	,	.	%n %u	2
+SZL	E	,	.	%u%n	2
+XBC		,	.	%n %u	0
+MVR	MVR	,	.	%n %u	2
+MWK	MK	,	.	%n %u	2
+MXN	$	,	.	%u%n	2
+MYR	RM	,	.	%u%n	2
+MZN	MTn	.	,	%u%n	2
+NAD	$	,	.	%n %u	2
+NGN	₦	,	.	%u%n	2
+NIO	C$	,	.	%u%n	2
+NOK	kr	.	,	%n %u	2
+NPR	Rs.	,	.	%u%n	2
+NZD	$	,	.	%u%n	2
+OMR	ر.ع.	,	.	%u%n	3
+PAB	B/.	,	.	%u%n	2
+PEN	S/	.	,	%u%n	2
+PGK	K	,	.	%n %u	2
+PHP	₱	,	.	%u%n	2
+PKR	₨	,	.	%u%n	2
+PLN	zł	 	,	%n %u	2
+PYG	₲	,	.	%u%n	0
+QAR	ر.ق	,	.	%n %u	2
+RON	Lei	.	,	%n %u	2
+RSD	РСД	,	.	%u%n	2
+RUB	₽	.	,	%n %u	2
+RWF	FRw	,	.	%n %u	0
+XBD		,	.	%n %u	0
+XCD	$	,	.	%u%n	2
+XDR	SDR	,	.	%n %u	0
+XOF	Fr	,	.	%n %u	0
+XPD	oz t	,	.	%n %u	0
+XPF	Fr	,	.	%n %u	0
+XPT	oz t	,	.	%n %u	0
+XTS		,	.	%n %u	0
+YER	﷼	,	.	%n %u	2
+ZAR	R	 	,	%u%n	2
+ZMK	ZK	,	.	%n %u	2
+ZMW	K	,	.	%u%n	2
+BTC	₿	,	.	%u%n	8
+JEP	£	,	.	%u%n	2
+GGP	£	,	.	%u%n	2
+IMP	£	,	.	%u%n	2
+XFU		,	.	%u%n	2
+GBX		,	.	%u%n	0
+CNH	¥	,	.	%u%n	2
+USDC	USDC	,	.	%u%n	2
+THB	฿	,	.	%u%n	2
+TJS	ЅМ	,	.	%n %u	2
+TMT	T	,	.	%n %u	2
+TND	د.ت	,	.	%n %u	3
+TOP	T$	,	.	%u%n	2
+TRY	₺	.	,	%u%n	2
+TTD	$	,	.	%n %u	2
+TWD	$	,	.	%u%n	2
+TZS	Sh	,	.	%u%n	2
+UAH	₴	,	.	%n %u	2
+UGX	USh	,	.	%n %u	0
+UYU	$U	.	,	%u%n	2
+UZS	so'm	,	.	%n %u	2
+VES	Bs	.	,	%u%n	2
+VND	₫	.	,	%n %u	0
+VUV	Vt	,	.	%u%n	0
+WST	T	,	.	%n %u	2
+XAF	CFA	,	.	%n %u	0
+XAG	oz t	,	.	%n %u	0
+XAU	oz t	,	.	%n %u	0
+XBA		,	.	%n %u	0
+XBB		,	.	%n %u	0
+BYN	Br	 	,	%n %u	2
+BZD	$	,	.	%u%n	2
+CDF	Fr	,	.	%n %u	2
+CHF	CHF	,	.	%u %n	2
+CLF	UF	.	,	%u%n	4
+CLP	$	.	,	%u%n	0
+CNY	¥	,	.	%u%n	2
+COP	$	.	,	%u%n	2
+CRC	₡	.	,	%u%n	2
+CUC	$	,	.	%n %u	2
+CUP	$	,	.	%u%n	2
+CVE	$	,	.	%n %u	2
+CZK	Kč	 	,	%n %u	2
+DJF	Fdj	,	.	%n %u	0
+DKK	kr.	.	,	%n %u	2
+DOP	$	,	.	%u%n	2
+DZD	د.ج	,	.	%n %u	2
+EGP	ج.م	,	.	%u%n	2
+ERN	Nfk	,	.	%n %u	2
+ETB	Br	,	.	%n %u	2
+FJD	$	,	.	%n %u	2
+KHR	៛	,	.	%n %u	2
+AED	د.إ	,	.	%n %u	2
+AFN	؋	,	.	%n %u	2
+ALL	L	,	.	%n %u	2
+AMD	֏	,	.	%n %u	2
+ANG	ƒ	.	,	%u%n	2
+AOA	Kz	,	.	%n %u	2
+ARS	$	.	,	%u%n	2
+AWG	ƒ	,	.	%n %u	2
+AZN	₼	,	.	%u%n	2
+BAM	КМ	,	.	%u%n	2
+BBD	$	,	.	%u%n	2
+BDT	৳	,	.	%u%n	2
+BGN	лв.	,	.	%n %u	2
+BHD	د.ب	,	.	%u%n	3
+BIF	Fr	,	.	%n %u	0
+BMD	$	,	.	%u%n	2
+BND	$	,	.	%u%n	2
+BOB	Bs.	,	.	%u%n	2
+BRL	R$	.	,	%u%n	2
+BSD	$	,	.	%u%n	2
+BTN	Nu.	,	.	%n %u	2
+BWP	P	,	.	%u%n	2
+KMF	Fr	,	.	%n %u	0
+KPW	₩	,	.	%n %u	2
+KRW	₩	,	.	%u%n	0
+KWD	د.ك	,	.	%u%n	3
+KYD	$	,	.	%u%n	2
+KZT	₸	,	.	%n %u	2
+LAK	₭	,	.	%n %u	2
+LBP	ل.ل	,	.	%u%n	2
+LKR	₨	,	.	%n %u	2
+LRD	$	,	.	%n %u	2
+LSL	L	,	.	%n %u	2
+LYD	ل.د	,	.	%n %u	3
+MAD	د.م.	,	.	%n %u	2
+MDL	L	,	.	%n %u	2
+MGA	Ar	,	.	%u%n	1
+MKD	ден	,	.	%n %u	2
+MMK	K	,	.	%n %u	2
+MNT	₮	,	.	%n %u	2
+MOP	P	,	.	%n %u	2
+MRU	UM	,	.	%n %u	1
+MUR	₨	,	.	%u%n	2
+FKP	£	,	.	%n %u	2
+GEL	₾	,	.	%n %u	2
+GHS	₵	,	.	%u%n	2
+GIP	£	,	.	%u%n	2
+GMD	D	,	.	%n %u	2
+GNF	Fr	,	.	%n %u	0
+GTQ	Q	,	.	%u%n	2
+GYD	$	,	.	%n %u	2
+HKD	$	,	.	%u%n	2
+HNL	L	,	.	%u%n	2
+HTG	G	,	.	%n %u	2
+HUF	Ft	 	,	%n %u	0
+IDR	Rp	.	,	%u%n	2
+ILS	₪	,	.	%u%n	2
+INR	₹	,	.	%u%n	2
+IQD	ع.د	,	.	%n %u	3
+IRR	﷼	,	.	%u%n	2
+ISK	kr.	.	,	%n %u	0
+JMD	$	,	.	%u%n	2
+JOD	د.ا	,	.	%u%n	3
+KES	KSh	,	.	%u%n	2
+KGS	som	,	.	%n %u	2

@@ -1,7 +1,7 @@
 //! Stylesheets, scripts and images, under the same addresses as in the Rails app.
 //!
-//! Building them is not part of this program yet. `dev.sh` copies them from the Rails image: the folder has the
-//! files, `.manifest.json` with the file for each name, and `importmap.json` with the file for each script.
+//! `assets/build.mjs` makes the folder with them. It has the files, `.manifest.json` with the file for each name,
+//! and `importmap.json` with the file for each script.
 
 use std::collections::BTreeMap;
 use std::fs;
@@ -42,6 +42,13 @@ impl Assets {
             files,
             importmap: read("importmap.json")?,
         })
+    }
+
+    /// All scripts are needed on every page. Browsers would only find out one after the other what the scripts
+    /// import, so pages list them.
+    pub fn scripts(&self) -> impl Iterator<Item = String> {
+        let scripts = self.files.values().filter(|file| file.ends_with(".js"));
+        scripts.map(|file| format!("/assets/{file}"))
     }
 
     pub fn url(&self, name: &str) -> String {

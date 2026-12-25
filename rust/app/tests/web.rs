@@ -638,3 +638,101 @@ fn signing_up() {
     assert_eq!(server.value("SELECT count(*) FROM users"), 2);
     assert_eq!(server.value("SELECT count(*) FROM families"), 2);
 }
+
+/// An account of each household, with balances for all but the last days.
+const ACCOUNTS: &str = "
+    INSERT INTO accounts (id, family_id, name, accountable_type, balance, currency, created_at, updated_at) VALUES
+      (unhex(printf('%032x', 20)), unhex(printf('%032x', 1)), 'It''s <mine>', 'Depository', 12345000, 'USD', '', ''),
+      (unhex(printf('%032x', 21)), unhex(printf('%032x', 1)), 'Card', 'CreditCard', 1000000, 'USD', '', ''),
+      (unhex(printf('%032x', 22)), unhex(printf('%032x', 2)), 'Secret', 'Depository', 99990000, 'USD', '', '');
+    INSERT INTO balances (account_id, date, balance, start_cash_balance, flows_factor, created_at, updated_at) VALUES
+      (unhex(printf('%032x', 20)), '2020-01-01', 0, 12345000, 1, '', ''),
+      (unhex(printf('%032x', 21)), '2020-01-01', 0, 1000000, -1, '', ''),
+      (unhex(printf('%032x', 22)), '2020-01-01', 0, 99990000, 1, '', '');
+    INSERT INTO categories (family_id, name, created_at, updated_at)
+    VALUES (unhex(printf('%032x', 1)), 'Rent', '', '');";
+
+#[test]
+fn the_home_page_shows_only_our_own_accounts() {
+    let server = Server::start("home", &format!("{PEOPLE}{ACCOUNTS}"));
+    let mut browser = server.signed_in("admin@one.test");
+    let page = browser.get("/");
+    assert_eq!(page.status, 200);
+    assert!(page.body.contains("$1,134.50"), "assets minus debts");
+    assert!(page.body.contains("It&#39;s &#60;mine&#62;") && !page.body.contains("<mine>"));
+    assert!(page.body.contains("No cash flow data") && !page.body.contains("Secret"));
+    // Unknown periods are the usual one.
+    assert_eq!(browser.get("/?period=%27&cashflow_period=x").status, 200);
+
+    let own = browser.get("/accounts/00000000-0000-0000-0000-000000000015/sparkline");
+    assert!(
+        own.body.contains(r#""amount":"100.0""#),
+        "debts are positive"
+    );
+    for path in [
+        "/accounts/00000000-0000-0000-0000-000000000016/sparkline",
+        "/accounts/nonsense/sparkline",
+        "/accountable_sparklines/nonsense",
+    ] {
+        assert_eq!(browser.get(path).status, 404, "{path}");
+    }
+    let kind = browser.get("/accountable_sparklines/depository").body;
+    assert!(kind.contains(r#""amount":"1234.5""#) && !kind.contains("9999"));
+
+    let part = browser.send("GET", "/", "Turbo-Frame: cashflow_sankey_section\r\n", "");
+    assert!(part.body.contains("cashflow_period") && !part.body.contains("<html"));
+
+    let empty = Server::start("empty", PEOPLE);
+    let page = empty.signed_in("admin@one.test").get("/");
+    assert!(page.body.contains("No accounts yet"));
+}
+
+#[test]
+fn tabs_and_sidebars_are_remembered() {
+    let server = Server::start("layout", &format!("{PEOPLE}{ACCOUNTS}"));
+    let mut browser = server.signed_in("admin@one.test");
+    let headers = "Origin: http://maybe.test\r\nAccept: application/json\r\n";
+    let left = |page: &Page| {
+        let target = r#"" data-app-layout-target="leftSidebar""#;
+        let before = page.body.split(target).next().unwrap().to_owned();
+        before.rsplit(' ').next().unwrap().to_owned()
+    };
+    let page = browser.get("/");
+    assert!(
+        page.body
+            .contains(r#"<div data-id="liability" data-DS--tabs-target="panel" class="hidden">"#)
+    );
+    assert_eq!(left(&page), "w-full");
+
+    let tab = "current_session%5Btab_key%5D=account_sidebar_tab&current_session%5Btab_value%5D=";
+    for (value, wanted) in [
+        ("liability", "liability"),
+        ("nonsense", "liability"),
+        ("all", "all"),
+    ] {
+        let answer = browser.send("PUT", "/current_session", headers, &format!("{tab}{value}"));
+        assert_eq!((answer.status, answer.body.as_str()), (200, ""));
+        let open = format!(r#"<div data-id="{wanted}" data-DS--tabs-target="panel">"#);
+        assert!(browser.get("/").body.contains(&open), "{value}");
+    }
+    // The other tabs are remembered for one browser, the sidebars for the person.
+    let path = format!("/users/{ADMIN_ID}");
+    let answer = browser.send("PATCH", &path, headers, "user%5Bshow_sidebar%5D=false");
+    assert_eq!((answer.status, answer.body.as_str()), (200, ""));
+    let page = server.signed_in("admin@one.test").get("/");
+    assert_eq!(left(&page), "w-0");
+    assert!(
+        page.body
+            .contains(r#"<div data-id="asset" data-DS--tabs-target="panel">"#)
+    );
+    assert!(
+        !browser
+            .get("/")
+            .body
+            .contains("Your profile has been updated")
+    );
+
+    let other_site = "Origin: http://evil.test\r\n";
+    let answer = browser.send("PATCH", &path, other_site, "user%5Bshow_sidebar%5D=true");
+    assert_eq!(answer.status, 403);
+}

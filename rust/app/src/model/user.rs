@@ -22,12 +22,17 @@ pub struct User {
     pub onboarded: bool,
     pub preferences_done: bool,
     pub goals_done: bool,
+    pub show_sidebar: bool,
+    pub show_ai_sidebar: bool,
+    /// The key of the period that charts show first.
+    pub default_period: String,
 }
 
 const SELECT: &str = "
     SELECT u.id, u.family_id, coalesce(u.email, ''), u.unconfirmed_email, u.password_digest, u.first_name, u.last_name,
            u.role, coalesce(u.theme, 'system'), u.otp_secret, u.otp_required, u.onboarded_at IS NOT NULL,
-           u.set_onboarding_preferences_at IS NOT NULL, u.set_onboarding_goals_at IS NOT NULL
+           u.set_onboarding_preferences_at IS NOT NULL, u.set_onboarding_goals_at IS NOT NULL,
+           coalesce(u.show_sidebar, 1), coalesce(u.show_ai_sidebar, 1), coalesce(u.default_period, '')
     FROM users u";
 
 impl User {
@@ -197,6 +202,9 @@ impl User {
             onboarded: row.get(11)?,
             preferences_done: row.get(12)?,
             goals_done: row.get(13)?,
+            show_sidebar: row.get(14)?,
+            show_ai_sidebar: row.get(15)?,
+            default_period: row.get(16)?,
         })
     }
 }

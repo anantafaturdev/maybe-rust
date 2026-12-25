@@ -32,6 +32,20 @@
 </div>
 {% endmacro %}
 
+{% macro icon_button(icon, label, action) %}
+<button type="button" aria-label="{{ label }}" class="font-medium whitespace-nowrap inline-flex items-center gap-1 rounded-lg justify-center w-9 h-9 text-sm hover:bg-gray-100 theme-dark:hover:bg-gray-700" data-action="{{ action }}">{{ crate::web::ui::icon(icon, "w-5 h-5 fg-gray") }}</button>
+{% endmacro %}
+
+{# Opens in a dialog. `display` has the classes that decide where it is visible. #}
+{% macro primary_link(icon, text, path, display) %}
+<a class="font-medium whitespace-nowrap rounded-lg {{ display }} px-3 py-2 text-sm text-inverse bg-inverse hover:bg-inverse-hover" data-turbo-frame="modal" href="{{ path }}">{{ crate::web::ui::icon(icon, "w-5 h-5 fg-inverse") }} {{ text }}</a>
+{% endmacro %}
+
+{# The first letter of an account, in the colour of its kind. The logos of banks came from another site. #}
+{% macro account_logo(account) %}
+<div style="background-color: color-mix(in oklab, {{ account.kind.color }} 10%, transparent); border-color: color-mix(in oklab, {{ account.kind.color }} 10%, transparent); color: {{ account.kind.color }};" class="flex justify-center items-center shrink-0 w-6 h-6 rounded-full border"><span class="text-center font-medium uppercase text-xs">{{ account.initial() }}</span></div>
+{% endmacro %}
+
 {# A small cross that deletes something, after asking. #}
 {% macro delete_button(action, confirm) %}
 <form class="button_to" method="post" action="{{ action }}"><input type="hidden" name="_method" value="delete"><button aria-label="Delete" class="font-medium whitespace-nowrap inline-flex items-center gap-1 rounded-lg justify-center w-9 h-9 text-sm hover:bg-gray-100 theme-dark:hover:bg-gray-700" data-turbo-confirm="{{ confirm }}">{{ crate::web::ui::icon("x", "w-5 h-5 fg-gray") }}</button></form>

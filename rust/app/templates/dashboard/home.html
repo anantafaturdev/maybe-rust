@@ -1,0 +1,82 @@
+{% extends "layouts/app.html" %}
+{% import "dashboard/parts.html" as parts %}
+{% block content %}
+<div class="space-y-1 mb-6 flex gap-4 justify-between items-center lg:items-start">
+  <div class="space-y-1">
+    <h1 class="text-xl lg:text-3xl font-medium text-primary">Welcome back, {{ layout.current.user.first_name.as_deref().unwrap_or("") }}</h1>
+    <p class="text-sm lg:text-base text-secondary">Here's what's happening with your finances</p>
+  </div>
+  {% call ui::primary_link("plus", "New", "/accounts/new", "hidden lg:inline-flex items-center gap-1") %}{% endcall %}
+  <a class="font-medium whitespace-nowrap inline-flex items-center gap-1 rounded-full lg:hidden justify-center w-9 h-9 text-sm bg-inverse hover:bg-inverse-hover" data-turbo-frame="modal" href="/accounts/new" aria-label="New">{{ crate::web::ui::icon("plus", "w-5 h-5 fg-inverse") }}</a>
+</div>
+
+<div class="w-full space-y-6 pb-24">
+  {% if has_accounts %}
+  <section class="bg-container py-4 rounded-xl shadow-border-xs">
+    {% let trend = net_worth.trend() %}
+    <div id="net-worth-chart">
+      <div class="flex justify-between gap-4 px-4">
+        <div class="space-y-2">
+          <p class="text-sm text-secondary font-medium">Net Worth</p>
+          <p class="text-primary -space-x-0.5 text-3xl font-medium">{{ trend.current() }}</p>
+          <p class="text-sm" style="color: {{ trend.color() }}">
+            {% if trend.is_flat() %}
+            no change {{ period.comparison }}
+            {% else %}
+            <span class="font-mono">{{ trend.value() }}</span>
+            {% if trend.percent().is_some() %}<span class="font-mono">({{ crate::web::ui::icon(trend.icon(), "w-4 h-4 text-current mb-0.5 inline") }}{{ trend.percent_text() }})</span>{% endif %}
+            <span class="text-secondary">{{ period.comparison }}</span>
+            {% endif %}
+          </p>
+        </div>
+        <form data-controller="auto-submit-form" action="/" method="get">{% call parts::period_select("period", period.key) %}{% endcall %}</form>
+      </div>
+      <div id="netWorthChart" class="w-full flex-1 min-h-52" data-controller="time-series-chart" data-time-series-chart-data-value='{{ net_worth.json()|safe }}'></div>
+    </div>
+  </section>
+
+  <section>
+    <div class="space-y-4" id="balance-sheet">
+      {% for (name, icon, side) in layout.sheet.sides() %}
+      <div class="bg-container shadow-border-xs rounded-xl space-y-4 p-4">
+        <h2 class="text-lg font-medium inline-flex items-center gap-1.5">
+          <span>{{ name }}</span>
+          {% if !side.groups.is_empty() %}
+          <span class="text-secondary">&middot;</span>
+          <span class="text-secondary font-medium text-lg">{{ side.total.format_with(layout.sheet.currency, 0) }}</span>
+          {% endif %}
+        </h2>
+        {% if side.groups.is_empty() %}
+        <div class="py-10 flex flex-col items-center">
+          {% call parts::round_icon(icon) %}{% endcall %}
+          <p class="text-primary text-sm font-medium mb-1 mt-4">No {{ name }} yet</p>
+          <p class="text-secondary text-sm text-center">Add your {{ name }} accounts to see a full breakdown</p>
+        </div>
+        {% else %}
+        {% call parts::shares(side) %}{% endcall %}
+        {% call parts::table(side) %}{% endcall %}
+        {% endif %}
+      </div>
+      {% endfor %}
+    </div>
+    <style>
+      /* No line between an open group and the next one. */
+      details[open] + .group-ruler { display: none; }
+    </style>
+  </section>
+
+  {% include "dashboard/cashflow.html" %}
+  {% else %}
+  <section>
+    <div class="h-[300px] lg:h-[340px] bg-container shadow-border-xs rounded-xl py-4 flex flex-col items-center justify-center">
+      <div class="space-y-3 text-center flex flex-col items-center">
+        {% call parts::round_icon("layers") %}{% endcall %}
+        <p class="text-sm font-medium text-primary">No accounts yet</p>
+        <p class="text-secondary text-sm">Add accounts to display net worth data</p>
+        {% call ui::primary_link("plus", "Add account", "/accounts/new", "inline-flex items-center gap-1") %}{% endcall %}
+      </div>
+    </div>
+  </section>
+  {% endif %}
+</div>
+{% endblock %}

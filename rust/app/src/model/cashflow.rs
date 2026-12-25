@@ -1,0 +1,163 @@
+//! Where money came from and where it went in a period, by category.
+
+use rusqlite::{Connection, params};
+use serde_json::{Value, json};
+
+use super::family::Family;
+use super::period::Period;
+use crate::error::Result;
+use crate::id::Id;
+use crate::money::{Amount, Currency, Rate};
+
+const GREEN: &str = "var(--color-success)";
+
+pub struct Cashflow {
+    /// By category, without those that have nothing.
+    pub income: Vec<Total>,
+    pub expense: Vec<Total>,
+    pub currency: Currency,
+}
+
+/// A category with everything in its subcategories.
+#[derive(Clone)]
+pub struct Total {
+    pub name: String,
+    pub color: String,
+    pub amount: Amount,
+}
+
+struct Category {
+    id: Option<Id>,
+    parent: Option<Id>,
+    name: String,
+    color: String,
+}
+
+impl Cashflow {
+    pub fn load(db: &Connection, family: &Family, period: &Period) -> Result<Self> {
+        let mut statement = db.prepare(
+            "SELECT id, parent_id, name, color FROM categories WHERE family_id = ? ORDER BY created_at, id",
+        )?;
+        let rows = statement.query_map([family.id], |row| {
+            Ok(Category {
+                id: row.get(0)?,
+                parent: row.get(1)?,
+                name: row.get(2)?,
+                color: row.get(3)?,
+            })
+        })?;
+        let mut categories: Vec<Category> = rows.collect::<rusqlite::Result<_>>()?;
+        categories.push(Category {
+            id: None,
+            parent: None,
+            name: "Uncategorized".into(),
+            color: "#737373".into(),
+        });
+
+        // Transfers between own accounts are neither income nor an expense. Money that comes in is negative.
+        let mut statement = db.prepare(
+            "SELECT c.id, e.amount < 0, abs(sum(e.amount)), r.rate
+             FROM accounts a
+             JOIN entries e ON e.account_id = a.id AND e.entryable_type = 'Transaction'
+             JOIN transactions t ON t.id = e.entryable_id
+             LEFT JOIN categories c ON c.id = t.category_id
+             LEFT JOIN exchange_rates r ON r.date = e.date AND r.from_currency = e.currency AND r.to_currency = ?4
+             WHERE a.family_id = ?1 AND a.status IN ('draft', 'active') AND e.date BETWEEN ?2 AND ?3
+               AND e.excluded = 0 AND t.kind NOT IN ('funds_movement', 'one_time', 'cc_payment')
+             GROUP BY 1, 2, 4",
+        )?;
+        let mut sums: Vec<(Option<Id>, bool, Amount)> = Vec::new();
+        let mut rows = statement.query(params![
+            family.id,
+            period.start.to_string(),
+            period.end.to_string(),
+            family.currency
+        ])?;
+        while let Some(row) = rows.next()? {
+            let (id, is_income): (Option<Id>, bool) = (row.get(0)?, row.get(1)?);
+            let (amount, rate): (Amount, Option<Rate>) = (row.get(2)?, row.get(3)?);
+            sums.push((id, is_income, amount.times(rate.unwrap_or(Rate::ONE))?));
+        }
+
+        let totals = |wanted: bool| {
+            let roots = categories.iter().filter(|c| c.parent.is_none());
+            let totals = roots.map(|root| {
+                let belongs = |id: &Option<Id>| {
+                    *id == root.id
+                        || (id.is_some()
+                            && root.id.is_some()
+                            && categories
+                                .iter()
+                                .any(|c| c.id == *id && c.parent == root.id))
+                };
+                let matching = sums
+                    .iter()
+                    .filter(|(id, is_income, _)| *is_income == wanted && belongs(id));
+                Total {
+                    name: root.name.clone(),
+                    color: root.color.clone(),
+                    amount: matching.map(|(.., amount)| *amount).sum(),
+                }
+            });
+            totals.filter(|total| !total.amount.is_zero()).collect()
+        };
+        Ok(Self {
+            income: totals(true),
+            expense: totals(false),
+            currency: Currency::new(&family.currency, &family.locale),
+        })
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.income.is_empty() && self.expense.is_empty()
+    }
+
+    /// For sankey_chart_controller.js: income flows into the first node, and out of it into expenses and what is
+    /// left.
+    pub fn sankey(&self) -> Value {
+        let sum =
+            |totals: &[Total]| round(totals.iter().map(|t| t.amount).sum::<Amount>().to_f64(), 2);
+        let (income, expense) = (sum(&self.income), sum(&self.expense));
+        let node = |name: &str, value: f64, percentage: f64, color: &str| json!({ "name": name, "value": value, "percentage": percentage, "color": color });
+        let mut nodes = vec![node("Cash Flow", income, 100.0, GREEN)];
+        let mut links = Vec::new();
+        let mut add = |name: &str, value: f64, whole: f64, color: &str, is_income: bool| {
+            if value == 0.0 {
+                return;
+            }
+            let percentage = if whole == 0.0 {
+                0.0
+            } else {
+                round(value / whole * 100.0, 1)
+            };
+            let (source, target) = if is_income {
+                (nodes.len(), 0)
+            } else {
+                (0, nodes.len())
+            };
+            nodes.push(node(name, value, percentage, color));
+            links.push(json!({
+                "source": source, "target": target, "value": value, "color": color, "percentage": percentage
+            }));
+        };
+        for (totals, whole, is_income) in [
+            (&self.income, income, true),
+            (&self.expense, expense, false),
+        ] {
+            for total in totals {
+                let value = round(total.amount.to_f64(), 2);
+                add(&total.name, value, whole, &total.color, is_income);
+            }
+        }
+        let surplus = round(income - expense, 2);
+        if surplus > 0.0 {
+            add("Surplus", surplus, income, GREEN, false);
+        }
+        json!({ "nodes": nodes, "links": links, "currency_symbol": self.currency.symbol })
+    }
+}
+
+fn round(value: f64, digits: i32) -> f64 {
+    let unit = 10f64.powi(digits);
+    (value * unit).round() / unit
+}

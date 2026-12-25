@@ -1,0 +1,130 @@
+# Rust rewrite checklist
+
+Status: **draft, waiting for approval**. "Keep" and "Drop" are proposals.
+
+This lists what the live app contains: Maybe 0.6.0 plus the custom patches. It was built from the running image's routes, jobs, emails and settings. The switch to Rust only happens when every "Keep" item is done and checked against the reference app.
+
+Tick a box when the item works in the Rust app and its check passes.
+
+## To decide
+
+| # | Question | Proposal |
+|---|---|---|
+| 1 | Plaid (US and EU bank connections). Not used by the live install, needs a paid Plaid account, and is one of the larger parts | Keep, but build it last. Dropping it saves the most work |
+| 2 | API sign-in for the mobile app (`/api/v1/auth`), OAuth app pages. Not used by the live install | Keep, build late |
+| 3 | "What's new" and "Feedback" pages. They show Maybe's own releases and links | Drop |
+| 4 | Stock price lookup (Synth). The service no longer exists, so ticker search returns nothing today | Drop Synth. Keep typing a ticker by hand |
+| 5 | Members who are not admins can change the "Self hosting" settings today | Admins only |
+
+## Pages
+
+### Sign-in and access
+- [ ] Keep: sign in, sign out (`/sessions`)
+- [ ] Keep: register, with password rules and optional invite code (`/registration`). The first visit to an empty install opens this page
+- [ ] Keep: password reset by email (`/password_reset`), change password (`/password`)
+- [ ] Keep: confirm a changed email address (`/email_confirmation`)
+- [ ] Keep: two-factor login, backup codes, turning it off (`/mfa`)
+- [ ] Keep: accept an invitation (`/invitations/:id/accept`)
+- [ ] Keep: first-time setup: name, preferences, goals (`/onboarding`)
+- Drop: trial step (`/onboarding/trial`)
+
+### Dashboard and layout
+- [ ] Keep: net worth chart with period choice, assets and liabilities, cash flow diagram (`/`)
+- [ ] Keep: sidebar with account groups, tabs and small charts, remembered open or closed (`/accountable_sparklines`, `/accounts/:id/sparkline`, `/current_session`)
+- [ ] Keep: mobile layout, light and dark theme, installable app (`/manifest`, `/service-worker`)
+- [ ] Keep: live updates when a sync finishes or a chat answer arrives
+- [ ] Keep: small helper addresses used by the pages, such as the category menu in a list (`/category/dropdown`), currency details (`/currencies/:id`) and saving one budget amount (`/budgets/:month/budget_categories`)
+
+### Accounts
+- [ ] Keep: list, sync one or all, turn off, delete (`/accounts`)
+- [ ] Keep: account page with chart, activity, search, holdings or details
+- [ ] Keep: cash, investment, property (value and address steps), vehicle, other asset, credit card, loan, other liability
+- [ ] Keep: Bitcoin account from a BTC amount (`/cryptos`, custom)
+- [ ] Keep: ETF account from ticker and shares (`/etfs`, custom)
+- [ ] Keep: balance updates with a preview before saving (`/valuations`)
+- [ ] Keep: trades: buy, sell, deposit, withdrawal, interest (`/trades`)
+- [ ] Keep: holdings (`/holdings`)
+- [ ] Decide (1): bank connections (`/plaid_items`)
+
+### Transactions
+- [ ] Keep: list with totals, filters, remembered filters, page size (`/transactions`)
+- [ ] Keep: search by text, or by amount such as `24.400` (custom)
+- [ ] Keep: order within a day by dragging (`/transactions/reorder`, custom)
+- [ ] Keep: new transaction form: IDR amounts, date shortcuts, stays open on outside click (custom)
+- [ ] Keep: details: category, merchant, tags, notes, exclude, one-time, delete
+- [ ] Keep: change or delete many at once, with a clear message when deleting is blocked (part custom)
+- [ ] Keep: transfers, matching two transactions as a transfer, confirm or reject a match (`/transfers`, `/transfer_match`)
+- [ ] Keep: category and account shown on mobile rows (custom)
+
+### Budgets
+- [ ] Keep: monthly budget, amounts per category, month picker (`/budgets`)
+- [ ] Keep: comparison over 2 to 12 months (`/budget_compare`, custom)
+
+### Organising
+- [ ] Keep: categories with subcategories, default set, replace on delete, delete all (`/categories`)
+- [ ] Keep: tags with replace on delete, delete all (`/tags`)
+- [ ] Keep: merchants (`/family_merchants`)
+- [ ] Keep: rules with conditions, condition groups, actions, preview, apply, delete all, and the offer to create a rule after changing a category (`/rules`). Help text on the page is custom
+
+### Import and export
+- [ ] Keep: CSV import of transactions, trades and accounts, and Mint files: upload or paste, column setup, saved setup, fix rows, assign, publish, undo (`/imports`). At most 10,000 rows
+- [ ] Keep: sample CSV files
+- [ ] Keep: export everything as a zip of CSV and NDJSON files (`/family_exports`)
+
+### AI chat
+- [ ] Keep: chats in the sidebar and on mobile, rename, delete, retry, consent before first use (`/chats`)
+- [ ] Keep: answers appear while they are written. The AI can look up accounts, balance sheet, income statement and transactions
+- [ ] Keep: any OpenAI-compatible service, up to 5 lookup rounds, last 20 messages as history (custom)
+
+### Settings
+- [ ] Keep: profile, picture, household name, members, invitations, reset data, delete account (`/settings/profile`)
+- [ ] Keep: currency, language, time zone, date format, country, default period, theme (`/settings/preferences`)
+- [ ] Keep: security (`/settings/security`), API key (`/settings/api_key`)
+- [ ] Keep: self hosting: invite-only sign-up, email confirmation, invite codes, clear cached prices (`/settings/hosting`)
+- [ ] Decide (3): `/changelog`, `/feedback`
+
+## API
+
+- [ ] Keep: accounts, transactions (list, filter, create, change, delete), usage, chats and messages (`/api/v1`)
+- [ ] Keep: API keys with read or read and write access, rate limits and their headers
+- [ ] Decide (2): `/api/v1/auth` sign-up, login and refresh, OAuth with PKCE (`/oauth`)
+- [ ] Decide (1): Plaid webhooks (`/webhooks/plaid`, `/webhooks/plaid_eu`)
+- [ ] Keep: health check (`/up`), uploaded files
+
+## Background work
+
+| Job | When | |
+|---|---|---|
+| [ ] Sync balances and holdings, match transfers | After a change, or on request | Keep |
+| [ ] Clean up unfinished syncs | Every hour | Keep |
+| [ ] Import payment emails from Gmail | Every 15 minutes | Keep, custom |
+| [ ] Update Bitcoin value | Every hour | Keep, custom |
+| [ ] Update ETF value | Every hour | Keep, custom |
+| [ ] Apply rules, AI categories, AI merchants | After a sync, or on request | Keep |
+| [ ] CSV import and undo, export | On request | Keep |
+| [ ] AI chat answers | On request | Keep |
+| [ ] Delete an account, user or household data, clear cached prices | On request | Keep |
+| Import market data, check securities | Weekdays | Drop with Synth (4) |
+| Stripe events | On request | Drop |
+
+## Emails
+
+- [ ] Keep: password reset, confirm a new email address
+- [ ] Keep: invitation. Self-hosted installs do not send it today. They show a link to copy instead
+
+## Settings from the environment
+
+- [ ] Keep: database location, port, host name, HTTPS, SMTP, sender address, Plaid, AI service and models, Gmail import, S3 or R2 file storage, log level, encryption keys
+- Drop: Postgres, Redis, Sidekiq, Stripe, Synth, Intercom, Sentry, Logtail, Skylight, benchmarks
+
+## Dropped
+
+Stripe billing and `/subscription`, `/settings/billing`, support access to other users' accounts (`/impersonation_sessions`), Intercom, Sentry, Logtail, Skylight, the design system browser (`/design-system`), the Sidekiq dashboard (`/sidekiq`), the Redis error page, Rails' unused inbound email pages, the native app navigation helpers from Turbo, links to Maybe's own terms and privacy pages, one-time data migrations.
+
+## Behaviour to improve in the port
+
+Found while making this list. None of it changes calculated amounts.
+
+- Every page loads Plaid's script from the internet, even when Plaid is not used. Load it only on the bank connection page.
+- Merchant logos come from `logo.synthfinance.com`, which belongs to the closed Synth service. Show the coloured initial instead.
+- The import's assignment step turns text from the form into a Ruby class name. The port uses a fixed list.

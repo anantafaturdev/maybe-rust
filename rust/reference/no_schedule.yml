@@ -1,0 +1,3 @@
+# Replaces config/schedule.yml in the reference app: scheduled jobs would change data between runs.
+# Tests start these jobs themselves.
+{}

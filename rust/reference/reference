@@ -1,0 +1,202 @@
+#!/bin/bash
+# Runs the reference app: a private copy of today's app that the Rust version is compared with.
+# See README.md. Usage: ./reference <command>
+set -euo pipefail
+cd "$(dirname "$0")"
+
+# Private folder outside any git repository: it can hold copies of real data.
+export REFERENCE_DIR="${REFERENCE_DIR:-$HOME/maybe-reference}"
+export REFERENCE_IMAGE="${REFERENCE_IMAGE:-ghcr.io/maybe-finance/maybe:0.6.0-patched}"
+
+# Every run starts at this moment, so "today" is always the same day. It is the same date in
+# New York, UTC and Jakarta, the time zones used by the test data.
+START="2026-12-26T10:00:00Z"
+export CLOCK_OFFSET=$(( $(date -d "$START" +%s) - $(date +%s) ))
+
+# Several copies can run side by side, each with its own name, for example REFERENCE_STACK=copy2.
+export REFERENCE_STACK="${REFERENCE_STACK:-maybe-reference}"
+NETWORK="${REFERENCE_STACK}_ref"
+
+compose() { docker compose -f stack.yaml "$@"; }
+sql() { docker exec -i "$REFERENCE_STACK-db" psql -X -q -v ON_ERROR_STOP=1 -U reference -d "$1"; }
+fail() { echo "error: $*" >&2; exit 1; }
+
+prepare() {
+  umask 077
+  mkdir -p "$REFERENCE_DIR/tls"
+  ! git -C "$REFERENCE_DIR" rev-parse --is-inside-work-tree >/dev/null 2>&1 ||
+    fail "$REFERENCE_DIR is inside a git repository. Set REFERENCE_DIR to a folder outside of it."
+
+  # The certificate lets the fakes answer for the price sites. Only the reference containers trust it.
+  if [ ! -f "$REFERENCE_DIR/tls/fakes.pem" ]; then
+    openssl req -x509 -newkey rsa:2048 -nodes -days 3650 -subj "/CN=fakes" \
+      -addext "subjectAltName=DNS:api.coingecko.com,DNS:query1.finance.yahoo.com" \
+      -keyout "$REFERENCE_DIR/tls/fakes.key" -out "$REFERENCE_DIR/tls/fakes.pem" 2>/dev/null
+    chmod 755 "$REFERENCE_DIR/tls" && chmod 644 "$REFERENCE_DIR/tls/fakes.pem" # read by the rails user
+  fi
+
+  docker image inspect maybe-e2e >/dev/null 2>&1 || docker build -t maybe-e2e ../e2e
+}
+
+start_db() {
+  prepare
+  compose up -d --wait-timeout 60 db redis fakes >/dev/null 2>&1 || compose up -d db redis fakes
+  for _ in $(seq 60); do
+    docker exec "$REFERENCE_STACK-db" pg_isready -q -h 127.0.0.1 -U reference && return
+    sleep 1
+  done
+  fail "the database did not start"
+}
+
+stop_app() { compose rm -sf web worker >/dev/null 2>&1; }
+
+recreate_db() { # name [template]
+  sql postgres <<<"DROP DATABASE IF EXISTS \"$1\" WITH (FORCE); CREATE DATABASE \"$1\" ${2:+TEMPLATE \"$2\"};"
+}
+
+# Runs a Ruby file inside a one-off container of the reference app.
+rails_runner() { # environment database file [docker options...]
+  local env="$1" database="$2" file="$3"
+  shift 3
+  compose run --rm --no-deps -T -e RAILS_ENV="$env" -e POSTGRES_DB="$database" -e RAILS_LOG_LEVEL=error \
+    -v "$PWD:/reference:ro" "$@" --entrypoint "" web ./bin/rails runner "/reference/$file"
+}
+
+save_input() { # name
+  mkdir -p "$REFERENCE_DIR/$1"
+  docker exec "$REFERENCE_STACK-db" pg_dump -U reference -d "input_$1" -Fc --no-owner --no-privileges >"$REFERENCE_DIR/$1/input.dump"
+}
+
+load_demo() {
+  start_db
+  recreate_db input_demo
+  compose run --rm --no-deps -T -e RAILS_ENV=test -e POSTGRES_DB=input_demo --entrypoint "" web ./bin/rails db:prepare >/dev/null
+  rails_runner test input_demo demo_data.rb
+  save_input demo
+}
+
+# Copies a live database. The live one is only read.
+load_live() { # postgres container
+  start_db
+  recreate_db input_live
+  docker exec -e PGOPTIONS="-c default_transaction_read_only=on" "$1" \
+    sh -c 'pg_dump -U "$POSTGRES_USER" -d "$POSTGRES_DB" -Fc --no-owner --no-privileges' |
+    docker exec -i "$REFERENCE_STACK-db" pg_restore -U reference -d input_live --no-owner --no-privileges --exit-on-error
+  rails_runner production input_live open_copy.rb
+  save_input live
+}
+
+up() { # demo | live
+  [ -f "$REFERENCE_DIR/$1/input.dump" ] || fail "no data for '$1'. Run ./reference load-$1 first."
+  start_db
+  stop_app
+  if ! sql postgres <<<"SELECT 1/count(*) FROM pg_database WHERE datname = 'input_$1';" >/dev/null 2>&1; then
+    recreate_db "input_$1"
+    docker exec -i "$REFERENCE_STACK-db" pg_restore -U reference -d "input_$1" --no-owner --no-privileges --exit-on-error <"$REFERENCE_DIR/$1/input.dump"
+  fi
+  recreate_db work "input_$1"
+  # The app lists accounts without asking for an order, so the order depends on how Postgres plans the query, and that
+  # depends on these statistics. Otherwise they are made at a random moment, or never for a restored database.
+  sql work <<<"ANALYZE;"
+  docker exec "$REFERENCE_STACK-redis" redis-cli flushall >/dev/null
+  compose up -d web worker >/dev/null 2>&1
+  for _ in $(seq 90); do
+    # Checked without a web request, because memory is first measured before any request.
+    [[ "$(docker logs "$REFERENCE_STACK-web" 2>&1)" == *"Listening on"* ]] &&
+      [ "$(docker exec "$REFERENCE_STACK-redis" redis-cli -n 1 scard processes)" -ge 1 ] && return
+    sleep 1
+  done
+  docker logs --tail 30 "$REFERENCE_STACK-web" >&2
+  fail "the app did not start"
+}
+
+# Runs a command in the browser image, on the reference network.
+tools() { # docker options -- command
+  local options=()
+  while [ "$1" != "--" ]; do options+=("$1"); shift; done
+  shift
+  docker run --rm --init --network "$NETWORK" --memory 1200m --cpu-shares 256 --shm-size 256m \
+    -e CLOCK_OFFSET="$CLOCK_OFFSET" -e BASE_URL="${BASE_URL:-http://web:3000}" \
+    -v "$PWD/../e2e/tests:/e2e/tests:ro" -v "$PWD/../e2e/playwright.config.mjs:/e2e/playwright.config.mjs:ro" \
+    -v "$PWD:/reference:ro" "${options[@]}" maybe-e2e "$@"
+}
+
+# Waits until nothing is queued, running or syncing.
+wait_for_jobs() {
+  local quiet=0
+  for _ in $(seq 600); do
+    if [ "$(docker exec "$REFERENCE_STACK-db" psql -XAt -U reference -d work -c "SELECT count(*) FROM syncs WHERE status IN ('pending', 'syncing')")" = 0 ] &&
+      [ "$(docker exec "$REFERENCE_STACK-redis" redis-cli -n 1 --raw eval "
+        local n = 0
+        for _, q in ipairs(redis.call('smembers', 'queues')) do n = n + redis.call('llen', 'queue:' .. q) end
+        for _, p in ipairs(redis.call('smembers', 'processes')) do n = n + (tonumber(redis.call('hget', p, 'busy')) or 0) end
+        return n" 0)" = 0 ]; then
+      quiet=$((quiet + 1))
+      [ "$quiet" -ge 3 ] && return
+    else
+      quiet=0
+    fi
+    sleep 2
+  done
+  fail "the jobs did not finish"
+}
+
+# Saves what the reference app calculates and shows, in $REFERENCE_DIR/<demo or live>/<name>.
+capture() { # demo | live [name]
+  local out="$REFERENCE_DIR/$1/${2:-results}" logins
+  up "$1"
+  rm -rf "$out.new"
+  mkdir -p "$out.new"
+
+  echo "syncing everything"
+  rails_runner production work start_sync.rb >"$out.new/logins.txt"
+  logins="$(sed -n 's/^LOGINS //p' "$out.new/logins.txt")"
+  rm "$out.new/logins.txt"
+  wait_for_jobs
+  sql work <<<"ANALYZE;" # again, because the sync replaced many rows
+
+  echo "saving rows"
+  docker exec "$REFERENCE_STACK-db" sh -c 'rm -rf /tmp/rows && mkdir /tmp/rows && chown postgres /tmp/rows'
+  docker exec -i "$REFERENCE_STACK-db" psql -X -q -U reference -d work <rows.sql
+  docker cp -q "$REFERENCE_STACK-db":/tmp/rows "$out.new/rows"
+
+  echo "saving calculations"
+  rails_runner production work calculations.rb | sed -n '/^RESULT /,$p' | sed '1s/^RESULT //' >"$out.new/calculations.json"
+
+  echo "saving pages, API answers and exports"
+  tools -v "$out.new:/results" -e LOGINS="$logins" -- node /reference/capture.mjs /results
+  for zip in "$out.new"/export/*.zip; do
+    python3 -I -c 'import sys, zipfile; zipfile.ZipFile(sys.argv[1]).extractall(sys.argv[2])' "$zip" "${zip%.zip}" && rm "$zip"
+  done
+  sql "input_$1" <input_rows.sql | python3 -I clean_run_ids.py "$out.new"
+
+  rm -rf "$out"
+  mv "$out.new" "$out"
+  echo "saved in $out: $(du -sh "$out" | cut -f1), $(find "$out" -type f | wc -l) files"
+}
+
+main() {
+command="${1:-help}"
+shift || true
+case "$command" in
+  load-demo) load_demo ;;
+  load-live) load_live "${1:?name of the live Postgres container}" ;;
+  up) up "${1:?demo or live}" ;;
+  sql) sql "${1:-work}" ;;
+  tools) tools -- "$@" ;;
+  test)
+    # Browsers insist on https for the name "web", because .web is on their built-in https-only list.
+    # So the tests know the app by another name.
+    up demo && tools --link "$REFERENCE_STACK-web:reference" -e BASE_URL="${BASE_URL:-http://reference:3000}" \
+      -- npx playwright test "$@" ;;
+  capture) capture "${1:?demo or live}" "${2:-results}" ;;
+  measure) up demo && mkdir -p "$REFERENCE_DIR/demo" && python3 measure_memory.py | tee "$REFERENCE_DIR/demo/memory.txt" ;;
+  runner) rails_runner production work "${1:?file in this folder}" ;;
+  down) compose down >/dev/null 2>&1 ;;
+  destroy) compose down --volumes ;;
+  *) grep -E '^  [a-z-]+\)' "$0" | sed -E 's/\).*//; s/^ +/  /' ;;
+esac
+}
+
+# Read completely before it runs, so the file can be edited during a long command.
+main "$@"; exit

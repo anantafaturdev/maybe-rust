@@ -1,0 +1,9 @@
+{
+  "name": "maybe-e2e",
+  "private": true,
+  "type": "module",
+  "description": "Browser tests that run against both the Rails reference app and the Rust app",
+  "devDependencies": {
+    "@playwright/test": "1.66.1"
+  }
+}

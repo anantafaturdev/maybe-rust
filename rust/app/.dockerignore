@@ -1,0 +1,10 @@
+# Only what the Dockerfile copies.
+*
+!Cargo.toml
+!Cargo.lock
+!src
+!templates
+!assets
+assets/node_modules
+# Databases can hold real data.
+**/*.sqlite3*

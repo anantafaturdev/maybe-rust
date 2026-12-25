@@ -2,28 +2,33 @@ use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
-use app::config::Config;
+use app::config::{self, Config};
 use app::error::Result;
 use app::import::{self, Source};
 
 const USAGE: &str = "\
 Usage:
-  app serve FILE                                        run the web server on this SQLite file, which is made if needed
+  app serve [FILE]                                      run the web server on this SQLite file, which is made if needed
+  app health                                            ask the web server on this machine whether it works
   app import [--container NAME] [--database NAME] FILE   copy Postgres into a new SQLite file, then compare every value
   app check  [--container NAME] [--database NAME] FILE   compare an existing SQLite file with Postgres
 
-The web server reads its settings from the environment, see src/config.rs.
+The web server reads its settings from the environment, see README.md. Without FILE it uses DATABASE_PATH.
 
 Postgres is only read. With --container, it is read inside that Docker container.
 Otherwise psql runs here and uses PGHOST, PGUSER, PGPASSWORD and so on.
 ";
 
 fn main() -> ExitCode {
-    let Some((command, source, file)) = parse(std::env::args().skip(1)) else {
+    let result = if std::env::args().skip(1).eq(["health"]) {
+        Config::from_env().and_then(|config| app::web::check_health(config.port))
+    } else if let Some((command, source, file)) = parse(std::env::args().skip(1)) {
+        run(&command, &source, &file)
+    } else {
         eprint!("{USAGE}");
         return ExitCode::from(2);
     };
-    match run(&command, &source, &file) {
+    match result {
         Ok(true) => ExitCode::SUCCESS,
         Ok(false) => ExitCode::FAILURE,
         Err(error) => {
@@ -64,6 +69,9 @@ fn parse(mut args: impl Iterator<Item = String>) -> Option<(String, Source, Path
             _ if file.is_none() => file = Some(PathBuf::from(arg)),
             _ => return None,
         }
+    }
+    if command == "serve" {
+        file = file.or_else(config::database_path);
     }
     Some((command, source, file?))
 }

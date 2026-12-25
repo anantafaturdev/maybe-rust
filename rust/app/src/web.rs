@@ -12,9 +12,11 @@ mod settings;
 mod two_factor;
 mod ui;
 
-use std::net::{Ipv4Addr, SocketAddr};
+use std::io::{Read, Write};
+use std::net::{Ipv4Addr, SocketAddr, TcpStream};
 use std::path::Path;
 use std::sync::Arc;
+use std::time::Duration;
 
 use axum::Router;
 use axum::middleware::from_fn;
@@ -47,8 +49,13 @@ pub fn serve(file: &Path, config: Config) -> Result<()> {
     let database = if file.try_exists()? {
         Database::open(file)?
     } else {
-        Database::create(file)?
+        let database = Database::create(file)?;
+        println!("created a new, empty database: {}", file.display());
+        database
     };
+    database
+        .check_writable()
+        .map_err(|error| error.at(file.display()))?;
     let mut secret_file = file.as_os_str().to_owned();
     secret_file.push(".secret");
     let secret = Secret::load(Path::new(&secret_file))?;
@@ -57,6 +64,17 @@ pub fn serve(file: &Path, config: Config) -> Result<()> {
         .max_blocking_threads(WORKERS)
         .build()?;
     runtime.block_on(run(database, secret, config))
+}
+
+/// Whether the web server on this machine answers. The container has no other program that could ask.
+pub fn check_health(port: u16) -> Result<bool> {
+    let timeout = Duration::from_secs(3);
+    let mut connection = TcpStream::connect_timeout(&(Ipv4Addr::LOCALHOST, port).into(), timeout)?;
+    connection.set_read_timeout(Some(timeout))?;
+    connection.write_all(b"GET /up HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n")?;
+    let mut answer = String::new();
+    connection.read_to_string(&mut answer)?;
+    Ok(answer.starts_with("HTTP/1.1 200 "))
 }
 
 async fn run(database: Database, secret: Secret, config: Config) -> Result<()> {

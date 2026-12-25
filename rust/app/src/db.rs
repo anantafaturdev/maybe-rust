@@ -43,6 +43,17 @@ impl Database {
         Self::with_readers(path, writer)
     }
 
+    /// Fails if nothing can be saved, or if this is not a database of this app. SQLite opens a file that it
+    /// cannot write without a complaint, and then only the first change would fail.
+    pub fn check_writable(&self) -> Result<()> {
+        if self.writer.is_readonly("main")? {
+            return Err("this file cannot be written".into());
+        }
+        self.writer
+            .execute_batch("BEGIN IMMEDIATE; SELECT 1 FROM users LIMIT 0; ROLLBACK")?;
+        Ok(())
+    }
+
     fn with_readers(path: &Path, writer: Connection) -> Result<Self> {
         let reader = || connect(path, OpenFlags::SQLITE_OPEN_READ_ONLY);
         Ok(Self {
@@ -117,6 +128,27 @@ mod tests {
         db.execute_batch(SCHEMA).unwrap();
         db.pragma_update(None, "foreign_keys", true).unwrap();
         db
+    }
+
+    #[test]
+    fn notices_files_that_cannot_be_used() {
+        let file = std::env::temp_dir().join(format!("app-db-{}.sqlite3", std::process::id()));
+        let problem = |writer| {
+            let database = Database::with_readers(&file, writer).unwrap();
+            database.check_writable().map_err(|error| error.to_string())
+        };
+
+        std::fs::write(&file, "").unwrap();
+        let empty = problem(connect(&file, OpenFlags::SQLITE_OPEN_READ_WRITE).unwrap());
+        assert!(empty.unwrap_err().contains("no such table"));
+
+        std::fs::remove_file(&file).unwrap();
+        let database = Database::create(&file).unwrap();
+        database.check_writable().unwrap();
+        database.close().unwrap();
+        let read_only = problem(connect(&file, OpenFlags::SQLITE_OPEN_READ_ONLY).unwrap());
+        assert_eq!(read_only.unwrap_err(), "this file cannot be written");
+        std::fs::remove_file(&file).unwrap();
     }
 
     #[test]

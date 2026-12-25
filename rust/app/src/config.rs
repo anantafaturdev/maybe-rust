@@ -57,6 +57,11 @@ impl Config {
     }
 }
 
+/// The SQLite file, when the command does not name one.
+pub fn database_path() -> Option<PathBuf> {
+    text("DATABASE_PATH").map(PathBuf::from)
+}
+
 fn text(name: &str) -> Option<String> {
     env::var(name).ok().filter(|value| !value.is_empty())
 }

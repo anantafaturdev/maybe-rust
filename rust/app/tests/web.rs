@@ -736,3 +736,32 @@ fn tabs_and_sidebars_are_remembered() {
     let answer = browser.send("PATCH", &path, other_site, "user%5Bshow_sidebar%5D=true");
     assert_eq!(answer.status, 403);
 }
+
+/// How the container starts: no file on the command line, and nothing in the folder yet.
+#[test]
+fn first_start_and_health_check() {
+    let file = Path::new(env!("CARGO_TARGET_TMPDIR")).join("web-first-start.sqlite3");
+    for suffix in ["", "-wal", "-shm", ".secret"] {
+        let _ = fs::remove_file(format!("{}{suffix}", file.display()));
+    }
+    // A free port, because the health check has to know it.
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = listener.local_addr().unwrap().port().to_string();
+    drop(listener);
+    let command = |name: &str| {
+        let mut command = Command::new(env!("CARGO_BIN_EXE_app"));
+        command.arg(name).env_clear().env("PORT", &port);
+        command.env("DATABASE_PATH", &file);
+        command
+    };
+    let is_healthy = || command("health").output().unwrap().status.success();
+
+    assert!(!is_healthy());
+    let mut server = command("serve").stdout(Stdio::piped()).spawn().unwrap();
+    let mut lines = BufReader::new(server.stdout.take().unwrap()).lines();
+    let healthy = lines.any(|line| line.unwrap().starts_with("listening on")) && is_healthy();
+    server.kill().unwrap();
+    server.wait().unwrap();
+    assert!(healthy);
+    assert!(file.exists());
+}

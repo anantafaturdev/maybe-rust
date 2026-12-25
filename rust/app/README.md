@@ -1,0 +1,53 @@
+# Rust app
+
+The Rust version of the app: one program with its SQLite database. The plan is in [`docs/rust-rewrite-plan.md`](../../docs/rust-rewrite-plan.md). `./dev.sh` lists the commands for development and tests.
+
+## Docker
+
+```sh
+docker build -t maybe-rust rust/app
+
+docker run -d --name maybe-rust --restart unless-stopped \
+  -p 127.0.0.1:3000:3000 -v maybe-rust-data:/data \
+  -e APP_DOMAIN=finance.example.com \
+  maybe-rust
+```
+
+The app expects a reverse proxy that handles HTTPS. To try it without one, set `HTTPS=false` and leave out `APP_DOMAIN`, then open <http://localhost:3000>.
+
+The image is built on `distroless/static`: no shell and no packages, only a user without rights, `/tmp` and certificates. The program contains its C library (musl), so it needs nothing else, and it uses less memory than with glibc.
+
+To build for another processor, add `--platform linux/amd64` or `--platform linux/arm64`. Both work on either machine without emulation, because the compiler does the work.
+
+### Settings
+
+The names are those of the Rails app where it has the same setting.
+
+| Variable | Default | |
+|---|---|---|
+| `APP_DOMAIN` | `localhost:3000` | Address of the app without `https://`, for links in emails and invitations |
+| `HTTPS` | `true` | Browsers reach the app over HTTPS. With `true`, signing in does not work over plain HTTP |
+| `PORT` | `3000` | Port inside the container |
+| `DATABASE_PATH` | `/data/app.sqlite3` | The database file |
+| `SMTP_ADDRESS` | | Mail server. Without it, no email is sent |
+| `SMTP_PORT` | `587`, or `465` with `SMTP_TLS_ENABLED` | |
+| `SMTP_USERNAME`, `SMTP_PASSWORD` | | Only used when both are set |
+| `SMTP_TLS_ENABLED` | `false` | Encrypted from the start. With `false`, encryption is used if the server offers it |
+| `EMAIL_SENDER` | `sender@maybe.local` | Address that emails are sent from |
+| `REQUIRE_EMAIL_CONFIRMATION` | `true` | Until it is changed in the app |
+
+### Data
+
+Everything is in the volume `/data`: the database `app.sqlite3`, while the app runs also `app.sqlite3-wal` and `app.sqlite3-shm`, and `app.sqlite3.secret`, the key that signs sessions and links in emails. Without the key file the app makes a new one, and everybody has to sign in again.
+
+- **No database yet:** the app creates an empty one and says so in its log. This also happens when the wrong volume is mounted, so an app that suddenly asks for a first account probably has the wrong volume.
+- **Existing database:** it is used as it is.
+- **The volume or the file cannot be written, or the file is not a database of this app:** the app stops with an error that names the file. It does not change the file.
+
+The app runs as user 65532. A new named volume gets the right owner by itself. A folder of the host needs `chown 65532:65532 <folder>`, or start the container with `--user` and the owner of the folder.
+
+### Health and memory
+
+`docker ps` shows whether the app answers. The check is `/app health`, which asks for `/up`.
+
+`./dev.sh memory-check` builds the image, starts it with an empty database and fails if it uses more than 20 MiB at rest, before or after 600 requests. GitHub runs the same command for every change to `rust/app`. `./dev.sh image-test` runs the browser tests against the image with demo data, and also shows its memory.

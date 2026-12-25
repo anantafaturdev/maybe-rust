@@ -1,0 +1,28 @@
+{% extends "layouts/settings.html" %}
+{% import "ui.html" as ui %}
+{% block title %}Security{% endblock %}
+{% block content %}
+{% call ui::section_start("Two-Factor Authentication", "Add an extra layer of security to your account by requiring a code from your authenticator app when signing in") %}{% endcall %}
+<div class="p-3 shadow-border-xs bg-container rounded-lg md:flex md:justify-between md:items-center">
+  <div class="flex items-center gap-3">
+    <div class="w-9 h-9 rounded-full bg-gray-25 flex justify-center items-center">{{ crate::web::ui::icon("shield-check", "w-5 h-5 fg-gray") }}</div>
+    <div class="text-sm space-y-1">
+      {% if is_enabled %}
+      <p class="text-primary">Two-factor authentication is <span class="font-medium text-green-600">enabled</span></p>
+      <p class="text-secondary">Your account is protected with an additional layer of security.</p>
+      {% else %}
+      <p class="text-primary">Two-factor authentication is <span class="font-medium text-red-600">disabled</span></p>
+      <p class="text-secondary">Enable 2FA to add an extra layer of security to your account.</p>
+      {% endif %}
+    </div>
+  </div>
+  <div class="mt-4 md:mt-0">
+    {% if is_enabled %}
+    <form class="button_to" method="post" action="/mfa/disable"><input type="hidden" name="_method" value="delete"><button class="font-medium whitespace-nowrap inline-flex items-center gap-1 rounded-lg px-3 py-2 text-sm text-primary bg-gray-50 theme-dark:bg-gray-700 hover:bg-gray-100 theme-dark:hover:bg-gray-600" data-turbo-confirm="{{ confirm_disable }}">Disable 2FA</button></form>
+    {% else %}
+    <a class="font-medium whitespace-nowrap inline-flex items-center gap-1 rounded-lg px-3 py-2 text-sm text-inverse bg-inverse hover:bg-inverse-hover" href="/mfa/new">Enable 2FA</a>
+    {% endif %}
+  </div>
+</div>
+{% call ui::section_end() %}{% endcall %}
+{% endblock %}

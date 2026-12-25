@@ -1,0 +1,10 @@
+{% extends "layouts/auth.html" %}
+{% import "ui.html" as ui %}
+{% block title %}Two-Factor Authentication{% endblock %}
+{% block content %}
+<form class="space-y-4 mt-4 md:mt-0" data-turbo="false" action="/mfa/verify" method="post">
+  {# Not a number field as in the Rails app: backup codes have letters, which such a field does not accept. #}
+  {% call ui::field("code", "code", "text", "Verify Two-Factor Authentication", "", true, "autofocus autocomplete='one-time-code'") %}{% endcall %}
+  {% call ui::submit("Verify") %}{% endcall %}
+</form>
+{% endblock %}

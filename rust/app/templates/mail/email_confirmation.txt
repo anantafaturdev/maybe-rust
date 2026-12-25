@@ -1,0 +1,7 @@
+Hello!
+
+You recently requested to change your email address. Click the button below to confirm this change.
+
+Confirm email change: {{ link }}
+
+This link will expire in 24 hours.

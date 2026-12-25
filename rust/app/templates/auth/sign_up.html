@@ -1,0 +1,67 @@
+{% extends "layouts/auth.html" %}
+{% import "ui.html" as ui %}
+{% block title %}{% if let Some(invitation) = invitation %}Join {{ invitation.family_name }}{% else %}Create your account{% endif %}{% endblock %}
+{% block links %}
+<div class="space-y-3 md:hidden w-full my-4">
+  <div class="bg-surface-inset rounded-lg p-1 flex">
+    <a class="w-1/2 px-2 py-1 rounded-md text-sm text-center font-medium text-secondary" href="/sessions/new">Sign in</a>
+    <a class="w-1/2 px-2 py-1 rounded-md text-sm text-center font-medium bg-surface shadow-sm text-primary" href="/registration/new">Create account</a>
+  </div>
+</div>
+<p class="text-sm text-center text-gray-600 hidden md:block">
+  Already have an account? <a class="font-medium text-primary hover:underline transition" href="/sessions/new">Sign in</a>
+</p>
+{% endblock %}
+{% block content %}
+{% if is_first %}
+<div class="fixed inset-0 w-full h-fit bg-container p-5 border-b border-secondary flex flex-col gap-3 items-center text-center mb-12">
+  <h2 class="font-bold text-primary text-xl">Welcome to Self Hosted Maybe!</h2>
+  <p class="text-secondary text-sm">To get started, you must sign up for a new account. You will then be able to configure additional settings within the app.</p>
+</div>
+{% else if let Some(invitation) = invitation %}
+<div class="space-y-1 mb-6 text-center">
+  <p class="text-secondary">{{ invitation.inviter }} has invited you to join as {% if invitation.role == "admin" %}an administrator{% else %}a member{% endif %}</p>
+</div>
+{% endif %}
+
+{% call ui::problems(problems) %}{% endcall %}
+
+<form class="space-y-4" action="/registration" method="post">
+  {% if let Some(invitation) = invitation %}
+  {% call ui::field("user_email", "user[email]", "email", "Email", invitation.email, true, "disabled") %}{% endcall %}
+  <input type="hidden" name="user[invitation]" value="{{ invitation.token }}">
+  {% else %}
+  {% call ui::field("user_email", "user[email]", "email", "Email", email, true, "autocomplete='email' placeholder='you@example.com'") %}{% endcall %}
+  {% endif %}
+  {% if needs_code %}
+  {% call ui::field("user_invite_code", "user[invite_code]", "text", "Invite code", code, true) %}{% endcall %}
+  {% endif %}
+
+  <div data-controller="password-validator">
+    <div data-controller="password-visibility" class="relative">
+      {% call ui::field("user_password", "user[password]", "password", "Password", "", true, "autocomplete='new-password' placeholder='Enter your password' maxlength='72' data-password-validator-target='input' data-password-visibility-target='input' data-action='input->password-validator#validate'") %}{% endcall %}
+      <button type="button" class="absolute right-3 top-1/2 -translate-y-1/2 text-gray-500 hover:text-gray-700 focus:outline-none" data-action="click->password-visibility#toggle">
+        <div data-password-visibility-target="showIcon">{{ crate::web::ui::icon("eye", "w-5 h-5 fg-gray") }}</div>
+        <div data-password-visibility-target="hideIcon">{{ crate::web::ui::icon("eye-off", "w-5 h-5 fg-gray") }}</div>
+      </button>
+    </div>
+
+    <div class="flex gap-4 my-4">
+      {% for kind in ["length", "case", "number", "special"] %}
+      <div class="h-1 bg-gray-200 rounded-full flex-grow" data-password-validator-target="blockLine" data-requirement-type="{{ kind }}"></div>
+      {% endfor %}
+    </div>
+
+    <div class="space-y-1 my-4">
+      {% for (kind, text) in [("length", "Minimum 8 characters"), ("case", "Upper and lowercase letters"), ("number", "A number (0-9)"), ("special", "A special character (!, @, #, $, %, etc)")] %}
+      <div class="flex items-center gap-2 text-secondary text-sm" data-password-validator-target="requirementType" data-requirement-type="{{ kind }}">
+        {{ crate::web::ui::icon("check", "w-4 h-4 fg-gray") }}
+        <span>{{ text }}</span>
+      </div>
+      {% endfor %}
+    </div>
+  </div>
+
+  {% call ui::submit("Create account") %}{% endcall %}
+</form>
+{% endblock %}

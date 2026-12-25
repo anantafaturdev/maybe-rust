@@ -1,0 +1,9 @@
+{% extends "layouts/app.html" %}
+{% block content %}
+<div class="space-y-1 mb-6 flex gap-4 justify-between items-center lg:items-start">
+  <div class="space-y-1">
+    <h1 class="text-xl lg:text-3xl font-medium text-primary">Welcome back, {{ current.user.first_name.as_deref().unwrap_or("") }}</h1>
+    <p class="text-sm lg:text-base text-secondary">Here's what's happening with your finances</p>
+  </div>
+</div>
+{% endblock %}

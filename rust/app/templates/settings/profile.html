@@ -1,0 +1,81 @@
+{% extends "layouts/settings.html" %}
+{% import "ui.html" as ui %}
+{% block title %}Account{% endblock %}
+{% block content %}
+{% call ui::section_start("Profile", "Customize how you appear on Maybe") %}{% endcall %}
+<form class="space-y-4" action="/users/{{ current.user.id }}" method="post">
+  <input type="hidden" name="_method" value="patch">
+  <div>
+    {% call ui::field("user_email", "user[email]", "email", "Email", current.user.email, false, "placeholder='Email'") %}{% endcall %}
+    {% if let Some(email) = current.user.unconfirmed_email.as_deref() %}
+    <p class="mt-2 text-sm text-gray-600">You have requested to change your email to {{ email }}. Please go to your email and confirm for the change to take effect.</p>
+    {% endif %}
+    <div class="grid grid-cols-1 md:grid-cols-2 gap-4 mt-4">
+      {% call ui::field("user_first_name", "user[first_name]", "text", "First Name", current.user.first_name.as_deref().unwrap_or(""), false, "placeholder='First Name'") %}{% endcall %}
+      {% call ui::field("user_last_name", "user[last_name]", "text", "Last Name", current.user.last_name.as_deref().unwrap_or(""), false, "placeholder='Last Name'") %}{% endcall %}
+    </div>
+    <div class="flex justify-end mt-4">
+      <button class="font-medium whitespace-nowrap inline-flex items-center gap-1 rounded-lg md:w-auto w-full justify-center px-3 py-2 text-sm text-inverse bg-inverse hover:bg-inverse-hover">Save</button>
+    </div>
+  </div>
+</form>
+{% call ui::section_end() %}{% endcall %}
+
+{% call ui::section_start("Household", "Invite family members, partners and other inviduals. Invitees can login to your household and access your shared accounts.") %}{% endcall %}
+<div class="space-y-4">
+  <form class="space-y-4" data-controller="auto-submit-form" action="/users/{{ current.user.id }}" method="post">
+    <input type="hidden" name="_method" value="patch">
+    {% if current.user.is_admin() %}
+    {% call ui::field("user_family_attributes_name", "user[family_attributes][name]", "text", "Household name", current.family.name.as_deref().unwrap_or(""), false, "placeholder='Enter household name' data-auto-submit-form-target='auto'") %}{% endcall %}
+    {% else %}
+    {% call ui::field("user_family_attributes_name", "user[family_attributes][name]", "text", "Household name", current.family.name.as_deref().unwrap_or(""), false, "disabled") %}{% endcall %}
+    {% endif %}
+  </form>
+  <div class="bg-container-inset rounded-xl p-1">
+    <div class="px-4 py-2">
+      <p class="uppercase text-xs text-secondary font-medium">{{ current.family.name.as_deref().unwrap_or("") }} &middot; {{ members.len() }}</p>
+    </div>
+    {% for member in members %}
+    <div class="flex gap-2 mt-2 items-center bg-container p-4 shadow-border-xs rounded-lg">
+      <div class="w-9 h-9 shrink-0">{% call ui::avatar(member.initials()) %}{% endcall %}</div>
+      <p class="text-primary font-medium text-sm">{{ member.display_name() }}</p>
+      <div class="rounded-md bg-surface px-1.5 py-0.5">
+        <p class="uppercase text-secondary font-medium text-xs">{{ member.role }}</p>
+      </div>
+      {% if current.user.is_admin() && member.id != current.user.id %}
+      <div class="ml-auto">{% call ui::delete_button(format!("/settings/profile?user_id={}", member.id), crate::web::ui::confirm_delete(&member.display_name())) %}{% endcall %}</div>
+      {% endif %}
+    </div>
+    {% endfor %}
+    {% for invitation in invitations %}
+    <div class="flex gap-2 items-center justify-between bg-container p-4 border border-alpha-black-25 rounded-lg">
+      <div class="flex gap-2 items-center">
+        <div class="w-9 h-9 shrink-0">{% call ui::avatar(invitation.email.chars().next().unwrap_or(' ')) %}{% endcall %}</div>
+        <div class="flex">
+          <p class="text-primary font-medium text-sm">{{ invitation.email }}</p>
+          <div class="rounded-md bg-surface px-1.5 py-0.5">
+            <p class="uppercase text-secondary font-medium text-xs">Pending</p>
+          </div>
+        </div>
+      </div>
+      {% if current.user.is_admin() %}
+      <div class="flex items-center gap-4">
+        <div class="flex items-center gap-2" data-controller="clipboard">
+          <p class="text-secondary text-sm">Invitation link</p>
+          {% let link = invitation.link(base_url) %}
+          <span data-clipboard-target="source" class="hidden">{{ link }}</span>
+          <input type="text" readonly autocomplete="off" value="{{ link }}" aria-label="Invitation link" class="text-sm bg-gray-50 px-2 py-1 rounded border border-secondary w-72">
+          {% call ui::copy_button() %}{% endcall %}
+        </div>
+        {% call ui::delete_button(format!("/invitations/{}", invitation.id), crate::web::ui::confirm_delete(&invitation.email)) %}{% endcall %}
+      </div>
+      {% endif %}
+    </div>
+    {% endfor %}
+    {% if current.user.is_admin() %}
+    <a class="bg-container-inset flex items-center justify-center gap-2 text-secondary mt-1 hover:bg-container-inset-hover rounded-lg px-4 py-2 w-full text-center" data-turbo-frame="modal" href="/invitations/new">{{ crate::web::ui::icon("plus", "w-5 h-5 fg-gray") }} Add member</a>
+    {% endif %}
+  </div>
+</div>
+{% call ui::section_end() %}{% endcall %}
+{% endblock %}

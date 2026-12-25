@@ -8,3 +8,33 @@ publish = false
 [dependencies]
 # "bundled" builds SQLite into the program. The default features only add a cache for prepared statements.
 rusqlite = { version = "0.44.0", default-features = false, features = ["bundled"] }
+
+# Web server. Only HTTP/1.1, because a reverse proxy sits in front of it.
+axum = { version = "0.8.9", default-features = false, features = ["http1", "tokio"] }
+tokio = { version = "1.55.0", default-features = false, features = ["net", "rt", "signal", "time"] }
+# Pages, compiled into the program.
+askama = { version = "0.16.1", default-features = false, features = ["derive", "std"] }
+# Reads submitted forms and query strings. Already used by lettre.
+form_urlencoded = "1.2.2"
+# Reads the list of asset files, and writes the texts of confirmation dialogs.
+serde_json = "1.0"
+
+# Passwords, in the format of the existing database.
+bcrypt = { version = "0.19.3", default-features = false, features = ["alloc", "zeroize"] }
+# Signed cookies and links (SHA-256), and two-factor codes, which are defined with SHA-1.
+hmac = "0.13.0"
+sha1 = "0.11.0"
+sha2 = "0.11.3"
+# Random secrets, from the operating system. Already used by bcrypt.
+getrandom = "0.4.4"
+# The QR code for two-factor apps. Has no dependencies.
+qrcodegen = "1.8.0"
+
+# Sends email. TLS with rustls and built-in certificates, so the image needs no system packages.
+lettre = { version = "0.11.26", default-features = false, features = ["builder", "smtp-transport", "tokio1-rustls", "ring", "webpki-roots"] }
+
+# Hashing a password is slow on purpose. Without optimization it takes seconds, also in tests.
+[profile.dev.package.blowfish]
+opt-level = 3
+[profile.dev.package.bcrypt]
+opt-level = 3

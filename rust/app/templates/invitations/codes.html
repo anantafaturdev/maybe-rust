@@ -1,0 +1,17 @@
+{% import "ui.html" as ui %}
+<turbo-frame id="invite_codes">
+  {% for code in codes %}
+  <div class="invite_code pt-2">
+    <div class="flex items-center justify-between p-2 w-1/2 bg-gray-25 rounded-md" data-controller="clipboard">
+      <div><span data-clipboard-target="source" class="text-sm font-medium">{{ code }}</span></div>
+      {% call ui::copy_button() %}{% endcall %}
+    </div>
+  </div>
+  {% else %}
+  <div class="flex flex-col items-center w-full h-64 bg-container text-center justify-center">
+    {{ crate::web::ui::icon("binary", "w-6 h-6 fg-gray") }}
+    <p class="text-base pt-4">No codes to show</p>
+    <p class="text-sm text-secondary pt-2 w-2/3">Generate a new code to see it displayed here. Generated codes that have been used will no longer be shown.</p>
+  </div>
+  {% endfor %}
+</turbo-frame>

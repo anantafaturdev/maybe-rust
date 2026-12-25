@@ -2,13 +2,17 @@ use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
+use app::config::Config;
 use app::error::Result;
 use app::import::{self, Source};
 
 const USAGE: &str = "\
 Usage:
+  app serve FILE                                        run the web server on this SQLite file, which is made if needed
   app import [--container NAME] [--database NAME] FILE   copy Postgres into a new SQLite file, then compare every value
   app check  [--container NAME] [--database NAME] FILE   compare an existing SQLite file with Postgres
+
+The web server reads its settings from the environment, see src/config.rs.
 
 Postgres is only read. With --container, it is read inside that Docker container.
 Otherwise psql runs here and uses PGHOST, PGUSER, PGPASSWORD and so on.
@@ -31,6 +35,10 @@ fn main() -> ExitCode {
 
 fn run(command: &str, source: &Source, file: &Path) -> Result<bool> {
     let report = match command {
+        "serve" => {
+            app::web::serve(file, Config::from_env()?)?;
+            return Ok(true);
+        }
         "import" => import::import(source, file)?,
         _ => import::check(source, file)?,
     };
@@ -44,11 +52,12 @@ fn run(command: &str, source: &Source, file: &Path) -> Result<bool> {
 fn parse(mut args: impl Iterator<Item = String>) -> Option<(String, Source, PathBuf)> {
     let command = args
         .next()
-        .filter(|command| matches!(command.as_str(), "import" | "check"))?;
+        .filter(|command| matches!(command.as_str(), "serve" | "import" | "check"))?;
     let mut source = Source::default();
     let mut file = None;
     while let Some(arg) = args.next() {
         match arg.as_str() {
+            _ if command == "serve" && (file.is_some() || arg.starts_with('-')) => return None,
             "--container" => source.container = Some(args.next()?),
             "--database" => source.database = Some(args.next()?),
             option if option.starts_with('-') => return None,

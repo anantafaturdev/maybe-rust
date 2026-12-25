@@ -1,0 +1,34 @@
+{% extends "layouts/base.html" %}
+{% import "ui.html" as ui %}
+{% block body %}
+<div class="bg-surface flex flex-col h-full">
+  <header class="flex items-center justify-between p-8">
+    {% block previous %}{% endblock %}
+
+    <nav>
+      <ul class="hidden md:flex items-center gap-2">
+        {% for (number, name, path, is_done) in current.steps() %}
+        {% let is_current = path == page.path %}
+        <li class="flex items-center gap-2 group">
+          <a href="{{ path }}" class="flex items-center gap-3">
+            <div class="flex items-center gap-2 text-sm font-medium {% if is_current %}text-primary{% else if is_done %}text-green-600{% else %}text-secondary{% endif %}">
+              <span class="{% if is_current %}bg-surface-inset text-primary{% else if is_done %}bg-green-600/10 border-alpha-black-25{% else %}bg-container-inset{% endif %} w-7 h-7 rounded-full shrink-0 inline-flex items-center justify-center border border-transparent">
+                {% if is_done && !is_current %}{{ crate::web::ui::icon("check", "w-4 h-4 text-current") }}{% else %}{{ number }}{% endif %}
+              </span>
+              <span>{{ name }}</span>
+            </div>
+          </a>
+          <hr class="border border-secondary w-12 group-last:hidden">
+        </li>
+        {% endfor %}
+      </ul>
+    </nav>
+
+    <form class="button_to" method="post" action="/sessions/{{ current.session }}"><input type="hidden" name="_method" value="delete"><button class="font-medium whitespace-nowrap inline-flex items-center gap-1 rounded-lg px-3 py-2 text-sm text-primary bg-transparent hover:bg-gray-100 theme-dark:hover:bg-gray-700">Sign out {{ crate::web::ui::icon("log-out", "w-5 h-5 fg-gray") }}</button></form>
+  </header>
+
+  <main class="grow px-8 pt-12 pb-32 overflow-y-auto">
+    {% block content %}{% endblock %}
+  </main>
+</div>
+{% endblock %}

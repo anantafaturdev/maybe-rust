@@ -9,6 +9,13 @@
     )
 )]
 
+pub mod auth;
+pub mod clock;
+pub mod config;
 pub mod db;
 pub mod error;
+pub mod id;
 pub mod import;
+pub mod mail;
+pub mod model;
+pub mod web;

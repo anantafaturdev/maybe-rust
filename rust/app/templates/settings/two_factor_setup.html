@@ -1,0 +1,34 @@
+{% extends "layouts/settings.html" %}
+{% import "ui.html" as ui %}
+{% block title %}Two-Factor Authentication Setup{% endblock %}
+{% block content %}
+{% call ui::section_start("1. Scan QR Code", "Use an authenticator app like Google Authenticator or 1Password to scan this QR code") %}{% endcall %}
+<div class="space-y-6">
+  <div class="qrcode">{{ qr_code|safe }}</div>
+
+  <div class="mt-6">
+    <h3 class="text-sm font-medium text-primary">Manual Entry Code</h3>
+    <div class="mt-2 text-sm text-secondary">
+      <p>If you can't scan the QR code, enter this secret key manually in your authenticator app</p>
+    </div>
+    <div class="mt-2 flex items-center gap-2" data-controller="clipboard">
+      <span data-clipboard-target="source" class="hidden">{{ secret }}</span>
+      <input type="text" readonly autocomplete="off" value="{{ secret }}" aria-label="Manual Entry Code" class="text-sm bg-container px-2 py-1 rounded border border-secondary w-96 font-mono">
+      {% call ui::copy_button() %}{% endcall %}
+    </div>
+  </div>
+
+  <div>
+    <h3 class="text-lg font-medium leading-6 text-primary">2. Enter Verification Code</h3>
+    <div class="mt-2 text-sm text-secondary">
+      <p>Enter the 6-digit code from your authenticator app</p>
+    </div>
+  </div>
+
+  <form class="mt-5" data-turbo="false" action="/mfa" method="post">
+    {% call ui::field("code", "code", "text", "Verification Code", "", true, "autofocus autocomplete='one-time-code' inputmode='numeric' pattern='[0-9]*' placeholder='Enter 6-digit code'") %}{% endcall %}
+    <div class="flex justify-end mt-4">{% call ui::submit("Verify and Enable 2FA") %}{% endcall %}</div>
+  </form>
+</div>
+{% call ui::section_end() %}{% endcall %}
+{% endblock %}

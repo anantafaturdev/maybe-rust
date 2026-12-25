@@ -1,0 +1,10 @@
+{% extends "mail/layout.html" %}
+{% block content %}
+<h1>Hello!</h1>
+
+<p>You recently requested to change your email address. Click the button below to confirm this change.</p>
+
+<a class="button" href="{{ link }}">Confirm email change</a>
+
+<p class="footer">This link will expire in 24 hours.</p>
+{% endblock %}

@@ -72,7 +72,7 @@ What it costs: the app can only run on one server, and changes made after the sw
 
 ### 2. Features
 
-**The reference is the live app, not stock Maybe.** It runs Maybe 0.6.0 with 51 patch files on top (about 3,800 lines). The patches are in the deployment repo under `finance/patches`, not in this repo.
+**The reference is the live app, not stock Maybe.** It runs Maybe 0.6.0 with 51 patch files on top (about 3,900 lines). The patches are in the deployment repo under `finance/patches`, not in this repo.
 
 Custom features, all in scope:
 
@@ -166,16 +166,16 @@ The live app, with its patches, is the reference. The same data goes into both a
 
 Money rules: never floating point for stored amounts, and round half away from zero to four decimals, as the database does today. Exchange rates have no fixed precision in the current schema, so they are kept exactly as received. Amounts typed into a form are parsed once, on the server.
 
-### Bugs in the live app that should not be copied
+### Bugs fixed in the live app
 
-Found while reading the patches. The port fixes them, so they are expected differences when the two apps are compared.
+Found while reading the patches, and fixed in the live app on 26 December 2026. The port needs a test for each one, so they do not come back.
 
-| Bug | Cause | In the port |
-|---|---|---|
-| `Rp 1.250.000,50` in the transaction form is saved as 125,000,050. Whole amounts are fine | The amount is cleaned up twice, and the second pass removes the decimal point | Parsed once, on the server |
-| A deleted Gmail import comes back if the email is less than about two days old | Deleting the transaction also deletes the record that the email was handled | The record is kept |
-| The AI chat forgets earlier messages when you ask a follow-up question | The history is only kept in memory while one answer is written | History is read from the database |
-| The Gmail import marks emails as read | The mailbox is opened for writing | Opened read-only |
+| Bug | What the port must do |
+|---|---|
+| Amounts with decimals in the transaction form were saved too large: `Rp 1.250.000,50` became 125,000,050 | Parse the amount once, on the server |
+| A deleted Gmail import came back if its email was less than about two days old | Keep the record that the email was handled when the transaction is deleted |
+| The AI chat forgot earlier messages, and also its own earlier lookups within one answer | Read the last 20 messages from the database, and send every lookup back to the AI |
+| The Gmail import marked emails as read | Open the mailbox read-only |
 
 ### Existing behaviour to review
 

@@ -1,6 +1,6 @@
 # Rust rewrite plan
 
-Status: **Phase 1 (Skeleton) is 4 of 6 done** — SQLite schema and importer, sign-in and accounts of the app, layout with the asset build, and the dashboard are in `rust/app` and pass their tests against the reference app. Next: the Dockerfile and the memory test in CI. The checklist in `docs/rust-rewrite-checklist.md` still needs your answers to 5 questions. The database is decided: SQLite.
+Status: **Phase 1 (Skeleton) is done** — `rust/app` has the SQLite schema and importer, sign-in and the account flows, the layout with the asset build, the dashboard, and a 20.6 MB image that idles at 6.4 MiB. Phase 2 (money logic) is next. The checklist in `docs/rust-rewrite-checklist.md` still needs your answers to 5 questions. The database is decided: SQLite.
 
 ## Goal
 
@@ -220,10 +220,10 @@ The live install has no API keys, Plaid tokens, OAuth tokens or uploaded files t
 - [x] Registration, login, two-factor, password reset (access.spec.mjs 7/7)
 - [x] Layout, shared components, CSS and JavaScript build (Tailwind 4.1.8 built from sources in the repo, 67 KiB stylesheet)
 - [x] Dashboard, reading balances already computed by Rails (numbers match the Rails capture for both demo families)
-- [ ] Dockerfile for amd64 and arm64
-- [ ] Memory test in CI
+- [x] Dockerfile for amd64 and arm64 (distroless/static, musl, 20.6 MB, 6.4 MiB idle; arm64 tested here, amd64 builds here and was run under QEMU)
+- [x] Memory test in CI (`.github/workflows/rust-memory.yml`, fails over 20 MiB; the same check runs locally as `./dev.sh memory-check`; the workflow has not run on GitHub yet)
 
-**Done when:** the dashboard matches Rails and memory is within target.
+**Done when:** the dashboard matches Rails and memory is within target. — Both met (dashboard numbers match the Rails capture; 6.4 MiB idle against a 20 MiB target).
 
 ### Phase 2: Money logic
 - [ ] Money, currencies and exchange rates

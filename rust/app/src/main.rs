@@ -1,0 +1,60 @@
+use std::io::{self, Write};
+use std::path::{Path, PathBuf};
+use std::process::ExitCode;
+
+use app::error::Result;
+use app::import::{self, Source};
+
+const USAGE: &str = "\
+Usage:
+  app import [--container NAME] [--database NAME] FILE   copy Postgres into a new SQLite file, then compare every value
+  app check  [--container NAME] [--database NAME] FILE   compare an existing SQLite file with Postgres
+
+Postgres is only read. With --container, it is read inside that Docker container.
+Otherwise psql runs here and uses PGHOST, PGUSER, PGPASSWORD and so on.
+";
+
+fn main() -> ExitCode {
+    let Some((command, source, file)) = parse(std::env::args().skip(1)) else {
+        eprint!("{USAGE}");
+        return ExitCode::from(2);
+    };
+    match run(&command, &source, &file) {
+        Ok(true) => ExitCode::SUCCESS,
+        Ok(false) => ExitCode::FAILURE,
+        Err(error) => {
+            eprintln!("error: {error}");
+            ExitCode::FAILURE
+        }
+    }
+}
+
+fn run(command: &str, source: &Source, file: &Path) -> Result<bool> {
+    let report = match command {
+        "import" => import::import(source, file)?,
+        _ => import::check(source, file)?,
+    };
+    write!(io::stdout(), "{report}")?;
+    if command == "import" && !report.passed() {
+        eprintln!("The new file is kept as {}.unfinished", file.display());
+    }
+    Ok(report.passed())
+}
+
+fn parse(mut args: impl Iterator<Item = String>) -> Option<(String, Source, PathBuf)> {
+    let command = args
+        .next()
+        .filter(|command| matches!(command.as_str(), "import" | "check"))?;
+    let mut source = Source::default();
+    let mut file = None;
+    while let Some(arg) = args.next() {
+        match arg.as_str() {
+            "--container" => source.container = Some(args.next()?),
+            "--database" => source.database = Some(args.next()?),
+            option if option.starts_with('-') => return None,
+            _ if file.is_none() => file = Some(PathBuf::from(arg)),
+            _ => return None,
+        }
+    }
+    Some((command, source, file?))
+}

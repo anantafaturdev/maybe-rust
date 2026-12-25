@@ -1,0 +1,3 @@
+/target/
+# Databases can hold real data.
+*.sqlite3*

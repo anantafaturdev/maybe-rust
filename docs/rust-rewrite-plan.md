@@ -1,69 +1,115 @@
 # Rust rewrite plan
 
-Status: **draft, waiting for approval**. No code has been written yet.
+Status: **draft, waiting for approval to start Phase 0**. The database is decided: SQLite. No Rust code has been written yet.
 
 ## Goal
 
 Use as little RAM as possible when the app is running in containers. Effort is not a constraint. A smaller image is a side benefit.
 
-| | Today | Target with SQLite | Target with Postgres |
-|---|---|---|---|
-| Containers | 4 (web, worker, Postgres, Redis) | 1 | 2 (app, Postgres) |
-| Idle, whole stack | probably several hundred MB | under 20 MB | under 80 MB |
-| During a sync or import | unknown | under 60 MB | under 150 MB |
+| | Today | Target |
+|---|---|---|
+| Containers | 4 (web, worker, Postgres, Redis) | 1 |
+| Idle, whole stack | about 600 MiB, including 135 MiB swapped out | under 20 MiB |
+| During a sync or import | not measured yet | under 60 MiB |
 
-None of these numbers are measured. "Today" is an estimate, and the targets are goals. Phase 0 replaces the estimates with measurements, and the targets are adjusted then if needed.
+"Today" was measured on the live install on 26 December 2026: web 223 MiB, worker 324, Postgres 50 and Redis 7, each including swap.
+
+The targets are goals. The only Rust number so far comes from a small test program that ran the app's main queries on the converted live data: about 11 MiB in total, and 12 MiB at most during a sync-like write. The web server, templates and live updates come on top of that.
+
+## When the switch happens
+
+The Rust app replaces the live app only when all of this is true:
+
+1. **No feature is lost by accident.** Every page, API endpoint, background job and custom feature of the live app is on a checklist, marked keep or drop, and approved by you. Everything marked keep is done and checked.
+2. **The money is identical.** Balances, holdings, totals and charts match the live app on a copy of the real data.
+3. **One month side by side** (proposed length) showed no unexplained differences.
+
+This cannot promise zero bugs. The app has about 37,000 lines of code plus the patches, and tests never cover everything. That is why the old app and its database stay available after the switch, until you approve removing them.
 
 ## Decisions
 
-### 1. Database: SQLite or Postgres (open)
+### 1. Database: SQLite (decided)
 
-Final call at the end of Phase 0, once Postgres has been measured with low-memory settings. No data code is written before that.
+SQLite uses the least memory, because it runs inside the app. A trial on 26 December 2026 copied the live database into SQLite, without changing Postgres, and compared the two:
 
-| | SQLite | Postgres |
-|---|---|---|
-| Memory | Lowest: runs inside the app | Adds a server, roughly 30-60 MB idle when tuned (estimate), more under load |
-| Existing data | Needs a one-time conversion | Works as is, same schema |
-| Money values | No exact decimal type: stored as integers, with exact math in Rust | Exact decimals built in |
-| Existing SQL | About 8 files to rewrite | Mostly reused |
-| Checking against Rails | Convert the data first, then compare | Compare directly on copies of the same database |
-| Going back to Rails | Changes made after the switch are lost | Possible while the schema stays unchanged |
-| Backup | One database file plus uploads | `pg_dump` plus uploads |
-| Scaling | One server only | Several servers possible |
+- **Data:** every value in all 63 tables came back identical, including calculated columns. The conversion took under two seconds.
+- **Queries:** 12 kinds of query, rewritten for SQLite, gave the same results as Postgres. They cover charts, medians, monthly totals, search, transfer matching, net worth and the budget comparison. The slowest took 70 ms.
+- **Not covered:** trades, holdings, security prices, exchange rates, tags, Plaid and API keys, because the live database has no rows for them.
 
-**Recommendation:** SQLite, because lowest memory is the goal. Choose Postgres if there is already important data and the extra memory is affordable. It is the lower-risk option.
+What it costs: the app can only run on one server, and changes made after the switch do not reach the old Rails app. Values convert exactly in both directions, so a converter back to Postgres is possible, but it has not been built or tested.
 
-Either way, Rails, the separate worker and Redis all go away, and that is where most of the saving should come from.
+**How values are stored.** All tables are `STRICT`, so a value of the wrong type is an error.
 
-Postgres-only SQL that SQLite would need rewritten:
-
-| File | Uses |
+| Postgres | SQLite |
 |---|---|
-| `app/models/balance/chart_series_builder.rb` | `generate_series`, `LATERAL`, `ANY(array)` |
-| `app/models/income_statement/family_stats.rb`, `category_stats.rb` | `PERCENTILE_CONT`, `date_trunc` |
-| `app/models/account.rb`, `app/models/holding/portfolio_snapshot.rb` | `DISTINCT ON` |
-| `app/models/entry_search.rb`, `app/models/rule/condition_filter.rb`, `app/controllers/api/v1/transactions_controller.rb` | `ILIKE` (SQLite's `LIKE` only ignores case for ASCII letters) |
+| Money, `numeric(19,4)` | Integer, counted in units of 0.0001. Exact, up to about 922 trillion |
+| BTC amounts (8 decimals), ETF shares (6 decimals) | Integer, same idea |
+| Exchange rates, no fixed precision | Text, exactly as received |
+| `uuid` | 16-byte blob |
+| `timestamp` | Text, always with six decimals, so text order is time order |
+| `jsonb`, arrays | JSON text |
+| Calculated columns | Calculated columns with the same formulas |
 
-### 2. Features (proposed)
+**Postgres-only SQL to rewrite: 12 files.**
 
-Unused features cost almost no memory in Rust, so everything useful to a self-hoster stays.
+| File | Uses | In SQLite |
+|---|---|---|
+| `app/models/balance/chart_series_builder.rb` | `generate_series`, `LATERAL`, `ANY(array)` | Dates generated in Rust, subquery for the latest balance |
+| `app/models/income_statement/family_stats.rb`, `category_stats.rb` | `PERCENTILE_CONT`, `date_trunc` | Window functions, `strftime` |
+| `app/models/account.rb`, `app/models/holding/portfolio_snapshot.rb` | `DISTINCT ON` | `ROW_NUMBER()` |
+| `app/models/entry_search.rb`, `app/models/rule/condition_filter.rb`, `app/controllers/api/v1/transactions_controller.rb` | `ILIKE` | `LIKE` with `ESCAPE` |
+| `app/models/concerns/enrichable.rb` | `jsonb` operator `?\|` | `json_each` |
+| `app/models/family/auto_transfer_matchable.rb` | Date arithmetic | `date()`, `julianday()` |
+| `app/models/mobile_device.rb` | `interval` | Calculated in Rust |
+| `budget_compare_controller.rb` (custom) | `to_char` | `substr()` |
+
+**Differences to watch:**
+
+- One month after May 31 is July 1 in SQLite, but June 30 in Postgres. Rust generates these dates instead.
+- `LIKE` only ignores case for the letters A to Z. That is enough for the live data today. A small Rust function can replace it if that changes.
+- Dividing two integers drops the remainder. Averages and ratios are calculated in Rust with exact decimals.
+- Only one write runs at a time. WAL mode lets pages read while a sync writes.
+
+### 2. Features
+
+**The reference is the live app, not stock Maybe.** It runs Maybe 0.6.0 with 51 patch files on top (about 3,800 lines). The patches are in the deployment repo under `finance/patches`, not in this repo.
+
+Custom features, all in scope:
+
+| Feature | What it does |
+|---|---|
+| Gmail import | Every 15 minutes, reads payment emails over IMAP and creates transactions: QR payments, outgoing transfers, deposit interest and online shopping paid by card. Skips emails it already handled. Rules run first, then AI categorises what is left |
+| Bitcoin accounts | Stores an amount in BTC. The value in IDR is updated every hour |
+| ETF accounts | Stores a ticker and a number of shares. The value in IDR is updated every hour |
+| Order within a day | Transactions can be dragged into a different order within the same day, and the order is saved |
+| Budget comparison | Spending per category over 2 to 12 months, with this month compared to the average |
+| Amount search | Searching for `24.400` or `24400` also finds that amount |
+| Transaction form | Always IDR, accepts amounts like `Rp32.200`, has date shortcut buttons, and stays open when you click outside it |
+| AI endpoint | Works with any OpenAI-compatible service. Address and models come from environment variables. Chat can call tools for up to 5 rounds |
+| Smaller changes | Category and account on mobile rows, help text on the rules page, a clear message when a bulk delete is blocked |
+
+They add two tables (`gmail_messages`, `etfs`) and two columns (`cryptos.bitcoin_amount`, `entries.manual_position`).
+
+Stock features (proposed). Unused features cost almost no memory in Rust, so everything useful to a self-hoster stays.
 
 - **Keep:** accounts, transactions, trades, holdings, budgets, categories, tags, merchants, rules, transfers, CSV and Mint import, export, two-factor login, invitations and invite codes, email, Plaid, AI chat, public API with OAuth and API keys.
 - **Drop:** Stripe billing, impersonation, Intercom, Sentry, Skylight, Logtail, Lookbook, the Sidekiq dashboard. Logs go to standard output.
 
+**This repo is public.** Bank and shop names, account names, merchant rules, sample emails and anything taken from the live data stay out of it. The Gmail import reads its personal rules from a private config file.
+
 ### 3. Market data (proposed)
 
-The current provider, Synth, is gone: `api.synthfinance.com` no longer resolves.
+The stock provider, Synth, is gone: `api.synthfinance.com` no longer resolves. The live install only uses IDR, and the two sources already used by the patches are enough. Neither needs a key.
 
-- **Exchange rates:** Frankfurter. Free, no key, 30 currencies.
-- **Security prices:** Twelve Data. The free tier allows 800 requests a day and mainly covers US stocks and ETFs.
-- Both sit behind one interface so they can be swapped.
+- **Bitcoin price:** CoinGecko, directly in IDR.
+- **ETF prices and the USD rate:** Yahoo Finance, delayed. The endpoint is unofficial, so it may change or stop working. If a price cannot be fetched, the last value stays.
+- **Later, only if needed:** Frankfurter for other exchange rates (free, no key, 30 currencies), and Twelve Data for stock prices (free tier of 800 requests a day, mainly US stocks and ETFs).
 
-Still needed: the currencies and stock exchanges you use.
+All of them sit behind one interface so they can be swapped.
 
-### 4. Name (open, only matters if published)
+### 4. Name (open)
 
-The port stays under AGPLv3. The README says forks cannot use the "Maybe" name or logo, and must state that they are based on Maybe Finance but not affiliated with it.
+The port stays under AGPLv3. The README says forks cannot use the "Maybe" name or logo, and must state that they are based on Maybe Finance but not affiliated with it. This repo is already public and still uses the name, so it needs a new name and its own README.
 
 ## Architecture
 
@@ -72,11 +118,13 @@ The code lives in a new `rust/` folder. The Rails app stays untouched as the ref
 | Today | Rust version |
 |---|---|
 | Puma and Sidekiq, two Rails processes | One program (axum, tokio) |
-| Active Record | rusqlite for SQLite, or sqlx for Postgres |
+| Active Record, Postgres | rusqlite, with SQLite built into the program |
 | ERB, ViewComponent (332 templates) | Askama templates, compiled into the program |
 | Sidekiq, sidekiq-cron, Redis | Jobs table in the database plus a built-in scheduler |
 | Action Cable | WebSocket feeding Turbo Streams |
 | Doorkeeper | OAuth with PKCE and refresh tokens, same endpoints |
+| Net::IMAP, Mail | Rust libraries for IMAP and for reading emails |
+| ruby-openai | HTTP requests with streaming. Chat uses Chat Completions, categorisation and merchant detection use the Responses API |
 | libvips | Resizing in the browser |
 | Turbo, Stimulus, D3, Tailwind | Kept, with small changes where the server side differs |
 
@@ -88,14 +136,14 @@ Live updates use one WebSocket per page with a small reconnect script. Server-se
 2. **One job at a time:** a sync and an import never peak together.
 3. **Streaming:** Rails reads whole CSV uploads and builds the export zip in memory. The Rust version processes both row by row, using files.
 4. **No image decoding on the server:** a 10 MB photo, today's limit, can take well over 100 MB once decoded. The browser shrinks it before upload, and the server rejects anything too large.
-5. **Small caches:** fixed database cache size and few connections. Results are recomputed instead of cached unless a page proves slow.
+5. **Small caches:** one write and two read connections with a 2 MB database cache each, as in the trial. Results are recomputed instead of cached unless a page proves slow.
 6. **Allocator chosen by measurement** in Phase 1.
 7. **Minimal image:** a static binary with no shell or operating system packages.
 8. **Memory test in CI:** the build fails when the target is exceeded.
 
 ### How memory is measured
 
-Per container on Linux: the cgroup figure without reclaimable file cache, plus the process's own resident memory. The same script runs against both apps:
+Per container on Linux: the cgroup figure without reclaimable file cache, plus swap, and the process's own resident memory. Swap has to be included, or the current app looks 135 MiB smaller than it is. The same script runs against both apps:
 
 1. After startup, before any request
 2. Idle, after visiting every main page
@@ -105,49 +153,69 @@ Per container on Linux: the cgroup figure without reclaimable file cache, plus t
 
 ## Correctness
 
-The Rails app is the reference. The same data goes into both apps and the results are compared.
+The live app, with its patches, is the reference. The same data goes into both apps and the results are compared.
 
 - **Balances and holdings:** every stored row must be identical.
 - **Totals and charts:** identical at the four decimal places the database stores.
 - **API responses:** identical JSON, apart from generated IDs and timestamps.
-- **Pages:** the same browser tests run against both apps.
+- **Pages:** the same browser tests run against both apps. Only 59 exist and none cover the custom features, so the missing ones are written first.
+- **Gmail import:** the same emails must give the same transactions.
 - **Tests:** about 5,000 lines of existing tests cover the money logic. They are ported before the code they cover.
 - **External services:** the repo has recorded Plaid and OpenAI responses in `test/vcr_cassettes`. Real accounts still need a manual check.
+- **Features without live data** (trades, holdings, foreign currencies, tags, Plaid, API keys) can only be checked with demo data and tests.
 
-Money rules: never floating point for stored amounts, and round half away from zero to four decimals, as the database does today. Exchange rates have no fixed precision in the current schema, so they are kept exactly as received.
+Money rules: never floating point for stored amounts, and round half away from zero to four decimals, as the database does today. Exchange rates have no fixed precision in the current schema, so they are kept exactly as received. Amounts typed into a form are parsed once, on the server.
+
+### Bugs in the live app that should not be copied
+
+Found while reading the patches. The port fixes them, so they are expected differences when the two apps are compared.
+
+| Bug | Cause | In the port |
+|---|---|---|
+| `Rp 1.250.000,50` in the transaction form is saved as 125,000,050. Whole amounts are fine | The amount is cleaned up twice, and the second pass removes the decimal point | Parsed once, on the server |
+| A deleted Gmail import comes back if the email is less than about two days old | Deleting the transaction also deletes the record that the email was handled | The record is kept |
+| The AI chat forgets earlier messages when you ask a follow-up question | The history is only kept in memory while one answer is written | History is read from the database |
+| The Gmail import marks emails as read | The mailbox is opened for writing | Opened read-only |
 
 ### Existing behaviour to review
 
-Income and spending totals treat a missing exchange rate as 1:1 without saying so. With Synth gone, new foreign-currency transactions are probably affected already. The port matches this first so that results can be compared, then shows a warning when a rate is missing.
+- **Missing exchange rates:** income and spending totals treat a missing exchange rate as 1:1 without saying so. The live install is not affected, because everything is in IDR. The port matches this first so that results can be compared, then shows a warning when a rate is missing.
+- **Time zones:** pages use the family's time zone, but background jobs use UTC. In time zones ahead of UTC, jobs still use yesterday's date in the early hours. The port matches this first, then jobs switch to the family's time zone.
 
 ## Existing data
+
+A one-time importer reads the Postgres database without changing it, then compares every value, as in the trial.
 
 | Data | Handling |
 |---|---|
 | Passwords, two-factor secrets | Keep working (bcrypt and TOTP are standard) |
 | Login sessions | Everyone signs in once more |
+| Gmail import history | Carried over, so no email is imported twice |
 | API keys | Encrypted with keys normally derived from `SECRET_KEY_BASE`, so that value is needed to read them |
 | Plaid tokens | Stored unencrypted on self-hosted installs without Rails credentials. The Rust version encrypts them |
 | OAuth tokens | Stored as hashes and carried over |
 | Uploaded files | Copied from the storage volume |
 
-With SQLite, a one-time importer reads the Postgres database without changing it.
+The live install has no API keys, Plaid tokens, OAuth tokens or uploaded files today. The importer checks this again at the switch, and stops if it finds something it cannot convert.
 
 `compose.example.yml` ships a public default `SECRET_KEY_BASE`. The Rust version generates its own secret on first start instead.
 
 ## Phases
 
 ### Phase 0: Baseline
-- [ ] Install Rust, Colima and the Docker CLI
-- [ ] Run the current app and load the demo data with a fixed seed (the generator refuses to run in production mode, so load it in another mode first)
-- [ ] Record memory per container using the script above
-- [ ] Measure Postgres with low-memory settings
-- [ ] Save reference results: balances, holdings, API responses, pages
+- [x] Measure idle memory per container on the live install
+- [x] Decide the database, with a trial conversion of the live data
+- [ ] Write the checklist of pages, API endpoints, jobs and custom features, marked keep or drop
+- [ ] Run the reference app from the patched image, separate from the live containers, with a copy of the live data
+- [ ] Load the demo data with a fixed seed for features without live data (the generator refuses to run in production mode, so load it in another mode first)
+- [ ] Record memory during a sync, an import and an export, using the script above
+- [ ] Write the missing browser tests, and pass them on the reference app
+- [ ] Save reference results: balances, holdings, API responses, pages. Results from live data stay out of this repo
 
-**Done when:** the targets are based on real numbers and the database is decided.
+**Done when:** you have approved the checklist, and the targets are based on real numbers.
 
 ### Phase 1: Skeleton
-- [ ] Schema and, for SQLite, the importer
+- [ ] SQLite schema, and the importer with its value-by-value check
 - [ ] Registration, login, two-factor, password reset
 - [ ] Layout, shared components, CSS and JavaScript build
 - [ ] Dashboard, reading balances already computed by Rails
@@ -160,16 +228,18 @@ With SQLite, a one-time importer reads the Postgres database without changing it
 - [ ] Money, currencies and exchange rates
 - [ ] Forward and reverse balance calculation
 - [ ] Forward and reverse holdings calculation
+- [ ] Bitcoin and ETF values
 - [ ] Balance sheet, income statement, chart data
 - [ ] Transfer matching
 
-**Done when:** all rows and totals match Rails on the demo data.
+**Done when:** all rows and totals match Rails, on both the live copy and the demo data.
 
 ### Phase 3: Screens
-- [ ] Accounts, all types
-- [ ] Transactions, search, bulk edit, transfers
+- [ ] Accounts, all types, including Bitcoin and ETF
+- [ ] Transactions, search including amounts, bulk edit, transfers, order within a day
+- [ ] Transaction form with IDR amounts and date shortcuts
 - [ ] Trades, holdings, valuations
-- [ ] Categories, tags, merchants, budgets, rules
+- [ ] Categories, tags, merchants, budgets, budget comparison, rules
 - [ ] Settings, invitations, onboarding
 
 **Done when:** the browser tests pass against both apps.
@@ -177,25 +247,28 @@ With SQLite, a one-time importer reads the Postgres database without changing it
 ### Phase 4: Background work
 - [ ] Job queue and scheduler, with unfinished jobs resumed after a restart
 - [ ] Sync, with live page updates
-- [ ] Market data
+- [ ] Gmail import, with personal rules in a private config file
+- [ ] Hourly Bitcoin and ETF prices
 - [ ] CSV and Mint import, export
 - [ ] Email, and S3 or R2 file storage
 
-**Done when:** a full sync and a 10,000-row import stay within target.
+**Done when:** a full sync and a 10,000-row import stay within target, and the same emails give the same transactions in both apps.
 
 ### Phase 5: Integrations
+- [ ] AI chat, auto-categorization, merchant detection, with any OpenAI-compatible service
 - [ ] Plaid, US and EU
-- [ ] AI chat, auto-categorization, merchant detection
 - [ ] Public API, OAuth, API keys, rate limits
 
 **Done when:** recorded responses pass and you have checked real accounts.
 
 ### Phase 6: Cutover
-- [ ] Trial run on a copy of your data
+- [ ] Side by side for one month: every night, convert the latest live data, let the Rust app recalculate it, and report every difference. Its Gmail import only logs what it would create, and must find the same transactions
+- [ ] You use the Rust app on the copy and confirm the checklist
 - [ ] New compose file and upgrade guide
-- [ ] Backup command and tested restore
+- [ ] Backup: replace the Postgres dump in the backup script with a SQLite copy made by `VACUUM INTO`, and test a restore
+- [ ] Switch: stop the Rails app, run the importer one last time, compare every value, start the Rust app
 - [ ] Final memory comparison with Phase 0
-- [ ] Remove the Rails code, after your approval
+- [ ] Remove the Rails code and the old database, after your approval
 
 **Done when:** you have used it with your own data and approved the switch.
 
@@ -203,15 +276,19 @@ With SQLite, a one-time importer reads the Postgres database without changing it
 
 | Risk | Response |
 |---|---|
+| A feature is forgotten | Checklist approved in Phase 0 and confirmed before the switch |
 | Money calculations differ slightly | Port tests first, compare every row with Rails |
+| SQLite behaves differently from Postgres | Known differences are listed above, and the trial's comparisons run again on every import |
 | Behaviour hidden in Rails defaults is missed | Compare pages and API responses, not only database rows |
 | Mistakes in login, sessions or OAuth | Use established libraries, port the existing tests, separate security review before cutover |
 | Data lost during the switch | The importer only reads, and the old database is kept |
-| Free market data does not cover your stocks | Swappable provider, manual prices as fallback |
+| The old app is needed again after the switch | The old database is kept, but newer changes are not in it. Decide before the switch whether to build a converter back to Postgres |
+| A price source stops working | Swappable provider, the last value stays, manual values as fallback |
+| Personal data ends up in this public repo | Personal rules in a private config file, reference results from live data kept elsewhere |
 
 ## Needed from you
 
-1. Approval to start Phase 0, including installing Rust, Colima and the Docker CLI on this Mac
-2. SQLite or Postgres: now, or after the Phase 0 measurements
-3. Whether there is an existing install with real data, and how much RAM its server has
-4. The currencies and stock exchanges you need
+1. Approval to start Phase 0
+2. Where to run the reference app: on the Mac (needs Rust, Colima and the Docker CLI) or on the server (has Rust and Docker). Recommended: the Mac, because a second copy of the Rails stack needs about 600 MiB and the server has little to spare
+3. Approval of the checklist during Phase 0. Dropping features you do not use saves the most work
+4. A new name for the project

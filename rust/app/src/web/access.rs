@@ -4,10 +4,10 @@ use std::time::Duration;
 
 use askama::Template;
 use axum::http::StatusCode;
-use axum::response::{IntoResponse, Response};
+use axum::response::Response;
 
 use super::request::{Current, Request, redirect};
-use super::ui::{Page, sentence, show, show_problems};
+use super::ui::{Page, sentence, show, show_problems, show_with};
 use crate::auth::{password, token::Purpose};
 use crate::error::Result;
 use crate::id::Id;
@@ -21,11 +21,8 @@ const CONFIRMATION_VALID_FOR: Duration = Duration::from_secs(24 * 60 * 60);
 const TAKEN: &str = "Email has already been taken";
 
 #[derive(Template)]
-#[template(path = "home.html")]
-struct Home<'a> {
-    page: Page<'a>,
-    current: &'a Current,
-}
+#[template(path = "missing.html")]
+struct Missing;
 
 #[derive(Template)]
 #[template(path = "auth/sign_in.html")]
@@ -62,15 +59,9 @@ struct ResetPassword<'a> {
     problems: String,
 }
 
-/// The dashboard comes later. For now this is where people arrive after signing in.
-pub fn home(request: &mut Request, current: &Current) -> Result<Response> {
-    let page = request.page(Some(current));
-    show(&Home { page, current })
-}
-
 /// Any address without a page. Only signed-in users find out that it does not exist.
 pub fn missing(_: &mut Request, _: &Current) -> Result<Response> {
-    Ok((StatusCode::NOT_FOUND, "This page does not exist.").into_response())
+    show_with(StatusCode::NOT_FOUND, &Missing)
 }
 
 pub fn sign_in_page(request: &mut Request) -> Result<Response> {

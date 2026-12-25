@@ -1,0 +1,8 @@
+/* Variable font */
+@font-face {
+  font-family: 'Geist Mono';
+  src: url('./geist_mono/GeistMono[wght].woff2') format('woff2-variations');
+  font-weight: 100 950;
+  font-style: normal;
+  font-display: swap;
+}

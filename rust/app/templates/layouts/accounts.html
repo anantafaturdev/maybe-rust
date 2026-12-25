@@ -1,0 +1,78 @@
+{% import "ui.html" as ui %}
+{# The list of accounts next to the page. It is in every page twice, because on phones it covers the page. #}
+
+{% macro tabs(layout, path, prefix) %}
+<div id="account-sidebar-tabs">
+  <div data-controller="DS--tabs" data-testid="account-sidebar-tabs" data-DS--tabs-session-key-value="account_sidebar_tab" data-DS--tabs-nav-btn-active-class="bg-white theme-dark:bg-gray-700 text-primary shadow-sm" data-DS--tabs-nav-btn-inactive-class="text-secondary hover:bg-surface-inset-hover">
+    <nav class="flex bg-surface-inset p-1 rounded-lg mb-4">
+      {% for tab in layout.tabs() %}
+      <button id="{{ tab.id }}" type="button" class="w-full inline-flex justify-center items-center text-sm font-medium px-2 py-1 rounded-md transition-colors duration-200 {% if tab.is_open %}bg-white theme-dark:bg-gray-700 text-primary shadow-sm{% else %}text-secondary hover:bg-surface-inset-hover{% endif %}" data-id="{{ tab.id }}" data-action="DS--tabs#show" data-DS--tabs-target="navBtn">{{ tab.name }}</button>
+      {% endfor %}
+    </nav>
+    {% for tab in layout.tabs() %}
+    <div data-id="{{ tab.id }}" data-DS--tabs-target="panel"{% if !tab.is_open %} class="hidden"{% endif %}>
+      <div class="space-y-2">
+        {% call new_link(tab.new, "/accounts/new", tab.new_query) %}{% endcall %}
+        <div>
+          {% for group in tab.groups %}
+          <div id="{{ prefix }}{{ tab.id }}_{{ group.kind.key }}">{% call group(group, path) %}{% endcall %}</div>
+          {% endfor %}
+        </div>
+      </div>
+    </div>
+    {% endfor %}
+  </div>
+</div>
+{% endmacro %}
+
+{% macro new_link(text, path, query) %}
+<a class="font-medium whitespace-nowrap inline-flex items-center gap-1 rounded-lg justify-start w-full px-3 py-2 text-sm text-primary bg-transparent hover:bg-gray-100 theme-dark:hover:bg-gray-700" data-turbo-frame="modal" href="{{ path }}?{{ query }}">{{ crate::web::ui::icon("plus", "w-5 h-5 fg-gray") }} {{ text }}</a>
+{% endmacro %}
+
+{% macro group(group, path) %}
+<details class="group"{% if group.contains(path) %} open{% endif %}>
+  <summary class="px-3 py-2 rounded-xl cursor-pointer flex items-center justify-between bg-surface">
+    <div class="flex items-center gap-3">
+      {{ crate::web::ui::icon("chevron-right", "w-5 h-5 fg-gray group-open:transform group-open:rotate-90") }}
+      <span class="text-sm text-primary font-medium">{{ group.kind.title }}</span>
+    </div>
+    <div class="ml-auto text-right grow">
+      <p class="text-sm font-medium text-primary">{{ group.total_text }}</p>
+      {% let id = format!("{}_sparkline", group.kind.key) %}
+      {% let source = format!("/accountable_sparklines/{}", group.kind.key) %}
+      {% call lazy_sparkline(id, source) %}{% endcall %}
+    </div>
+  </summary>
+  <div class="mt-2">
+    <div class="space-y-1">
+      {% for row in group.accounts %}
+      {% let id = row.account.id.to_string() %}
+      {% let address = format!("/accounts/{id}") %}
+      <a class="block flex items-center gap-2 px-3 py-2 rounded-lg {% if path.starts_with(address.as_str()) %}bg-container{% else %}hover:bg-surface-hover{% endif %}" title="{{ row.account.name }}" href="{{ address }}">
+        {% call ui::account_logo(row.account) %}{% endcall %}
+        <div class="min-w-0 grow">
+          <div class="flex items-center gap-2 mb-0.5"><p class="text-sm text-primary font-medium truncate">{{ row.account.name }}</p></div>
+          <p class="text-sm text-secondary truncate">{{ row.account.label }}</p>
+        </div>
+        <div class="ml-auto text-right grow h-10">
+          <p class="text-sm font-medium text-primary whitespace-nowrap">{{ row.balance }}</p>
+          {% let frame = format!("sparkline_account_{id}") %}
+          {% let source = format!("/accounts/{id}/sparkline") %}
+          {% call lazy_sparkline(frame, source) %}{% endcall %}
+        </div>
+      </a>
+      {% endfor %}
+    </div>
+    <div class="my-2">
+      {% let text = format!("New {}", group.kind.singular) %}
+      {% let new_path = format!("/{}/new", group.kind.path) %}
+      {% call new_link(text, new_path, "step=method_select") %}{% endcall %}
+    </div>
+  </div>
+</details>
+{% endmacro %}
+
+{# Loads when it becomes visible. #}
+{% macro lazy_sparkline(id, source) %}
+<turbo-frame loading="lazy" data-controller="turbo-frame-timeout" data-turbo-frame-timeout-timeout-value="10000" id="{{ id }}" src="{{ source }}"><div class="flex items-center w-8 h-4 ml-auto"><div class="w-6 h-px bg-loader"></div></div></turbo-frame>
+{% endmacro %}

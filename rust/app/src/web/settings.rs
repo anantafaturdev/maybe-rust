@@ -158,6 +158,9 @@ pub fn update_user(request: &mut Request, current: &Current) -> Result<Response>
     if !email.is_empty() && email != user.email {
         return change_email(request, current, &email);
     }
+    if request.wants_json() {
+        return Ok(StatusCode::OK.into_response());
+    }
     let to = match request.text("user[redirect_to]") {
         "onboarding_preferences" => "/onboarding/preferences",
         "goals" => "/onboarding/goals",
@@ -227,6 +230,12 @@ fn changes(request: &Request, user: &User) -> Option<Changes> {
         changes
             .user
             .push(("theme", listed(theme, &options::THEMES)?));
+    }
+    for column in ["show_sidebar", "show_ai_sidebar"] {
+        if let Some(value) = request.param(&format!("user[{column}]")) {
+            let value = if value == "true" { "1" } else { "0" };
+            changes.user.push((column, Some(value.to_owned())));
+        }
     }
     if request.param("user[goals][]").is_some() {
         let chosen: Vec<&str> = request.all("user[goals][]").collect();

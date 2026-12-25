@@ -1,0 +1,26 @@
+{% import "ui.html" as ui %}
+{% import "dashboard/parts.html" as parts %}
+<turbo-frame id="cashflow_sankey_section">
+  <section class="bg-container py-4 rounded-xl shadow-border-xs">
+    <div id="cashflow-sankey-chart">
+      <div class="flex justify-between items-center gap-4 px-4 mb-4">
+        <h2 class="text-lg font-medium inline-flex items-center gap-1.5">Cashflow</h2>
+        <form data-controller="auto-submit-form" data-turbo-frame="cashflow_sankey_section" action="/" method="get">{% call parts::period_select("cashflow_period", cashflow.period.key) %}{% endcall %}</form>
+      </div>
+      {% if cashflow.is_empty %}
+      <div class="h-[300px] lg:h-[340px] bg-container py-4 flex flex-col items-center justify-center">
+        <div class="space-y-3 text-center flex flex-col items-center">
+          {% call parts::round_icon("activity") %}{% endcall %}
+          <p class="text-sm font-medium text-primary">No cash flow data for this time period</p>
+          <p class="text-secondary text-sm">Add transactions to display cash flow data or expand the time period</p>
+          {% call ui::primary_link("plus", "Add transaction", "/transactions/new", "inline-flex items-center gap-1") %}{% endcall %}
+        </div>
+      </div>
+      {% else %}
+      <div class="w-full h-96">
+        <div data-controller="sankey-chart" data-sankey-chart-data-value='{{ cashflow.json()?|safe }}' data-sankey-chart-currency-symbol-value="{{ cashflow.symbol }}" class="w-full h-full"></div>
+      </div>
+      {% endif %}
+    </div>
+  </section>
+</turbo-frame>

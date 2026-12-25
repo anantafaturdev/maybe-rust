@@ -8,8 +8,9 @@ use axum::Extension;
 use axum::body::{Body, to_bytes};
 use axum::extract::{ConnectInfo, RawPathParams, Request as HttpRequest, State};
 use axum::http::header::{
-    CACHE_CONTROL, CONTENT_TYPE, COOKIE, HOST, HeaderName, LOCATION, ORIGIN, REFERRER_POLICY,
-    SET_COOKIE, STRICT_TRANSPORT_SECURITY, USER_AGENT, X_CONTENT_TYPE_OPTIONS, X_FRAME_OPTIONS,
+    ACCEPT, CACHE_CONTROL, CONTENT_TYPE, COOKIE, HOST, HeaderName, LOCATION, ORIGIN,
+    REFERRER_POLICY, SET_COOKIE, STRICT_TRANSPORT_SECURITY, USER_AGENT, X_CONTENT_TYPE_OPTIONS,
+    X_FRAME_OPTIONS,
 };
 use axum::http::{HeaderMap, HeaderValue, Method, StatusCode};
 use axum::middleware::Next;
@@ -37,7 +38,8 @@ const SESSION_DAYS: u32 = 400;
 struct Form(Vec<(String, String)>);
 
 /// Runs before the address is looked up. Stops forms that another site sends in the name of the user, and
-/// reads the hidden `_method` field, because browsers cannot send PATCH and DELETE from a form.
+/// reads the hidden `_method` field, because browsers cannot send PATCH and DELETE from a form. Scripts
+/// can, and also PUT.
 pub async fn prepare(mut request: HttpRequest, next: Next) -> Response {
     if request.method().is_safe() {
         return next.run(request).await;
@@ -54,13 +56,14 @@ pub async fn prepare(mut request: HttpRequest, next: Next) -> Response {
         .get(CONTENT_TYPE)
         .and_then(|value| value.to_str().ok())
         .is_some_and(|value| value.starts_with("application/x-www-form-urlencoded"));
-    if request.method() == Method::POST && is_form {
+    if is_form {
         let body = std::mem::take(request.body_mut());
         let Ok(bytes) = to_bytes(body, MAX_FORM).await else {
             return StatusCode::PAYLOAD_TOO_LARGE.into_response();
         };
         let form = Form(form_urlencoded::parse(&bytes).into_owned().collect());
-        match last(&form.0, "_method") {
+        let is_post = request.method() == Method::POST;
+        match last(&form.0, "_method").filter(|_| is_post) {
             Some("patch") => *request.method_mut() = Method::PATCH,
             Some("delete") => *request.method_mut() = Method::DELETE,
             _ => {}
@@ -253,6 +256,12 @@ impl Request {
     /// The part of the page that a link asks for, with the name of a `<turbo-frame>`.
     pub fn frame(&self) -> Option<&str> {
         self.headers.get("turbo-frame")?.to_str().ok()
+    }
+
+    /// Scripts that save something in the background do not need a page.
+    pub fn wants_json(&self) -> bool {
+        let accept = self.headers.get(ACCEPT);
+        accept.is_some_and(|value| value.as_bytes().starts_with(b"application/json"))
     }
 
     pub fn user_agent(&self) -> Option<&str> {

@@ -22,3 +22,21 @@ pub fn end(db: &Connection, id: Id, user: Id) -> Result<()> {
     )?;
     Ok(())
 }
+
+/// The tab of the account list that was open last.
+pub fn account_tab(db: &Connection, id: Id) -> Result<Option<String>> {
+    Ok(db.query_row(
+        "SELECT data ->> '$.tab_preferences.account_sidebar_tab' FROM sessions WHERE id = ?",
+        [id],
+        |row| row.get(0),
+    )?)
+}
+
+pub fn set_account_tab(db: &Connection, id: Id, tab: &str) -> Result<()> {
+    db.execute(
+        "UPDATE sessions SET updated_at = ?3, data = json_patch(coalesce(data, '{}'),
+             json_object('tab_preferences', json_object('account_sidebar_tab', ?2))) WHERE id = ?1",
+        params![id, tab, now()],
+    )?;
+    Ok(())
+}

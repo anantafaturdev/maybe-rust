@@ -3,16 +3,18 @@
   <head>
     <title>Maybe</title>
     <link rel="stylesheet" href="{{ page.assets.url("tailwind.css") }}" data-turbo-track="reload">
-    <link rel="stylesheet" href="{{ page.assets.url("hotwire_combobox.css") }}">
     {% if !page.assets.importmap.is_empty() %}
-    {# The scripts of the Rails app, until they get their own build. #}
     <script type="importmap" data-turbo-track="reload">{{ page.assets.importmap|safe }}</script>
+    {% for script in page.assets.scripts() %}<link rel="modulepreload" href="{{ script }}">
+    {% endfor %}
     <script type="module">import "application"</script>
     {% endif %}
     <meta name="turbo-refresh-method" content="morph">
     <meta name="turbo-refresh-scroll" content="preserve">
     <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, viewport-fit=cover">
     <meta name="theme-color" content="#F9F9F9">
+    <link rel="icon" type="image/png" href="{{ page.assets.url("favicon-32x32.png") }}">
+    <link rel="apple-touch-icon" href="{{ page.assets.url("logo-pwa.png") }}">
   </head>
 
   <body class="h-full overflow-hidden lg:overflow-auto antialiased">

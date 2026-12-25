@@ -3,7 +3,9 @@
 
 mod access;
 mod assets;
+mod dashboard;
 mod invitations;
+mod layout;
 mod onboarding;
 mod request;
 mod settings;
@@ -88,11 +90,21 @@ fn routes() -> Router<Arc<App>> {
     use Handler::{Public, SignedIn};
     const GET: MethodFilter = MethodFilter::GET;
     const POST: MethodFilter = MethodFilter::POST;
+    const PUT: MethodFilter = MethodFilter::PUT;
     const PATCH: MethodFilter = MethodFilter::PATCH;
     const DELETE: MethodFilter = MethodFilter::DELETE;
 
     Router::new()
-        .route("/", on(GET, SignedIn(access::home)))
+        .route("/", on(GET, SignedIn(dashboard::home)))
+        .route(
+            "/accountable_sparklines/{kind}",
+            on(GET, SignedIn(dashboard::kind_sparkline)),
+        )
+        .route(
+            "/accounts/{id}/sparkline",
+            on(GET, SignedIn(dashboard::account_sparkline)),
+        )
+        .route("/current_session", on(PUT, SignedIn(layout::save_tab)))
         .route("/sessions/new", on(GET, Public(access::sign_in_page)))
         .route("/sessions", on(POST, Public(access::sign_in)))
         .route("/sessions/{id}", on(DELETE, SignedIn(access::sign_out)))
@@ -156,7 +168,10 @@ fn routes() -> Router<Arc<App>> {
         .route("/up", axum::routing::get(|| async { "ok" }))
         .route(
             "/{*other}",
-            on(GET.or(POST).or(PATCH).or(DELETE), SignedIn(access::missing)),
+            on(
+                GET.or(POST).or(PUT).or(PATCH).or(DELETE),
+                SignedIn(access::missing),
+            ),
         )
 }
 

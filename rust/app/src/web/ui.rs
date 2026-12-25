@@ -45,7 +45,7 @@ pub fn show_problems(template: &impl Template) -> Result<Response> {
     show_with(StatusCode::UNPROCESSABLE_ENTITY, template)
 }
 
-fn show_with(status: StatusCode, template: &impl Template) -> Result<Response> {
+pub fn show_with(status: StatusCode, template: &impl Template) -> Result<Response> {
     Ok((status, Html(template.render()?)).into_response())
 }
 
@@ -106,30 +106,58 @@ mod tests {
         assert!(json["title"].as_str().unwrap().contains("\"A\" & B?"));
     }
 
+    fn templates(folder: &std::path::Path) -> String {
+        let entries = std::fs::read_dir(folder).unwrap();
+        let read = |path: std::path::PathBuf| match path.is_dir() {
+            true => templates(&path),
+            false => std::fs::read_to_string(path).unwrap(),
+        };
+        entries.map(|entry| read(entry.unwrap().path())).collect()
+    }
+
     #[test]
     fn every_icon_in_a_template_exists() {
-        fn templates(folder: &std::path::Path, found: &mut String) {
-            for entry in std::fs::read_dir(folder).unwrap() {
-                let path = entry.unwrap().path();
-                if path.is_dir() {
-                    templates(&path, found);
-                } else {
-                    found.push_str(&std::fs::read_to_string(path).unwrap());
-                }
-            }
-        }
-        let mut text = String::new();
-        let folder = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
-        templates(&folder.join("templates"), &mut text);
-        let mut names: Vec<&str> = text
-            .split("icon(\"")
-            .skip(1)
-            .filter_map(|rest| rest.split('"').next())
-            .collect();
+        let text = templates(&std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("templates"));
+        // The first argument of `icon` itself, and of the macros that pass it on.
+        let mut names: Vec<&str> = [
+            "icon(\"",
+            "icon_button(\"",
+            "round_icon(\"",
+            "primary_link(\"",
+        ]
+        .iter()
+        .flat_map(|start| text.split(start).skip(1))
+        .filter_map(|rest| rest.split('"').next())
+        .collect();
         names.extend(crate::model::options::GOALS.map(|(_, icon, _)| icon));
+        names.extend([
+            "arrow-up",
+            "arrow-down",
+            "minus",
+            "plus",
+            "pie-chart",
+            "credit-card",
+            "map",
+        ]);
         assert!(names.len() > 20);
         for name in names {
             assert!(icon(name, "").0.contains("><"), "no icon {name}");
+        }
+    }
+
+    #[test]
+    fn every_script_in_a_template_exists() {
+        let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
+        let text = templates(&root.join("templates"));
+        let names = text.split("data-controller=\"").skip(1);
+        let names = names.filter_map(|rest| rest.split('"').next());
+        let names: std::collections::BTreeSet<&str> =
+            names.flat_map(str::split_whitespace).collect();
+        assert!(names.len() > 10);
+        for name in names {
+            let file = name.replace("--", "/").replace('-', "_");
+            let file = format!("assets/js/controllers/{file}_controller.js");
+            assert!(root.join(&file).is_file(), "no script {file}");
         }
     }
 

@@ -1,0 +1,7 @@
+{% let trend = series.trend() %}
+<turbo-frame id="{{ frame }}">
+  <div class="flex items-center justify-end gap-1">
+    <div class="w-8 {{ height }}"><div id="{{ chart }}" class="h-full w-full" data-controller="time-series-chart" data-time-series-chart-data-value='{{ series.json()|safe }}' data-time-series-chart-stroke-width-value="1" data-time-series-chart-use-labels-value="false" data-time-series-chart-use-tooltip-value="false"></div></div>
+    <p style="color: {{ trend.color() }}" class="font-mono text-right text-xs font-medium text-primary">{{ trend.percent_text() }}</p>
+  </div>
+</turbo-frame>

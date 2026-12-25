@@ -1,3 +1,4 @@
 /target/
+/assets/node_modules/
 # Databases can hold real data.
 *.sqlite3*

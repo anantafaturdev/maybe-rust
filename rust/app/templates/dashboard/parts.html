@@ -1,0 +1,84 @@
+{% import "ui.html" as ui %}
+
+{% macro period_select(name, selected) %}
+<select data-auto-submit-form-target="auto" class="bg-container border border-secondary font-medium rounded-lg px-3 py-2 text-sm pr-7 cursor-pointer text-primary focus:outline-hidden focus:ring-0" name="{{ name }}" id="{{ name }}" aria-label="Period">
+  {% for (key, label, _) in crate::model::period::PERIODS %}<option value="{{ key }}"{% if key == selected %} selected{% endif %}>{{ label }}</option>
+  {% endfor %}
+</select>
+{% endmacro %}
+
+{% macro round_icon(name) %}
+<div class="flex justify-center items-center shrink-0 w-8 h-8 rounded-lg bg-container-inset">{{ crate::web::ui::icon(name, "w-5 h-5 text-current") }}</div>
+{% endmacro %}
+
+{# A bar with a part for each group, and what the colours mean. #}
+{% macro shares(side) %}
+<div class="space-y-4">
+  <div class="flex gap-1">
+    {% for group in side.groups %}<div class="h-1.5 rounded-sm" style="width: {{ group.weight.0 }}%; background-color: {{ group.kind.color }};"></div>
+    {% endfor %}
+  </div>
+  <div class="flex flex-wrap gap-4">
+    {% for group in side.groups %}
+    <div class="flex items-center gap-2 text-sm">
+      <div class="h-2.5 w-2.5 rounded-full" style="background-color: {{ group.kind.color }};"></div>
+      <p class="text-secondary">{{ group.kind.title }}</p>
+      <p class="text-primary font-mono">{{ group.weight.format(0) }}</p>
+    </div>
+    {% endfor %}
+  </div>
+</div>
+{% endmacro %}
+
+{% macro weight(weight, color) %}
+<div class="w-28 shrink-0 flex items-center justify-end gap-2">
+  <div class="w-full flex items-center justify-between gap-2">
+    <div class="flex gap-[3px]">{% for is_lit in weight.bars() %}<div class="w-0.5 h-2.5 rounded-lg{% if !is_lit %} opacity-20{% endif %}" style="background-color: {{ color }};"></div>{% endfor %}</div>
+    <p class="text-sm">{{ weight.format(2) }}</p>
+  </div>
+</div>
+{% endmacro %}
+
+{% macro table(side) %}
+<div class="bg-surface rounded-xl p-1 space-y-1 overflow-x-auto">
+  <div class="px-4 py-2 flex items-center uppercase text-xs font-medium text-secondary">
+    <div class="w-40">Name</div>
+    <div class="ml-auto text-right flex items-center gap-6">
+      <div class="w-24"><p>Weight</p></div>
+      <div class="w-40"><p>Value</p></div>
+    </div>
+  </div>
+  <div class="shadow-border-xs rounded-lg bg-container font-medium text-sm min-w-fit">
+    {% for group in side.groups %}
+    <details class="group open:bg-surface{% if loop.first %} rounded-t-lg{% endif %}{% if loop.last %} rounded-b-lg{% endif %}">
+      <summary class="cursor-pointer p-4 group-open:bg-surface rounded-lg flex items-center justify-between">
+        <div class="w-40 shrink-0 flex items-center gap-4">
+          {{ crate::web::ui::icon("chevron-right", "w-5 h-5 fg-gray group-open:rotate-90") }}
+          <p>{{ group.kind.title }}</p>
+        </div>
+        <div class="flex items-center justify-between text-right gap-6">
+          {% call weight(group.weight, group.kind.color) %}{% endcall %}
+          <div class="w-40 shrink-0"><p>{{ group.total_text }}</p></div>
+        </div>
+      </summary>
+      <div>
+        {% for row in group.accounts %}
+        <div class="pl-12 pr-4 py-3 flex items-center justify-between text-sm font-medium">
+          <div class="flex items-center gap-3">
+            {% call ui::account_logo(row.account) %}{% endcall %}
+            <a href="/accounts/{{ row.account.id }}">{{ row.account.name }}</a>
+          </div>
+          <div class="ml-auto flex items-center text-right gap-6">
+            {% call weight(row.weight, group.kind.color) %}{% endcall %}
+            <div class="w-40 shrink-0"><p>{{ row.balance }}</p></div>
+          </div>
+        </div>
+        {% if !loop.last %}<hr class="border-divider ml-21 mr-4">{% endif %}
+        {% endfor %}
+      </div>
+    </details>
+    {% if !loop.last %}<hr class="border-divider mx-4 group-ruler">{% endif %}
+    {% endfor %}
+  </div>
+</div>
+{% endmacro %}

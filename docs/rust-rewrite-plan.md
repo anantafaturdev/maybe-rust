@@ -1,6 +1,6 @@
 # Rust rewrite plan
 
-Status: **Phase 0 is done, except the checklist, which needs your answers to 5 questions in `docs/rust-rewrite-checklist.md`**. The database is decided: SQLite. No Rust code has been written yet.
+Status: **Phase 1 (Skeleton) is 4 of 6 done** — SQLite schema and importer, sign-in and accounts of the app, layout with the asset build, and the dashboard are in `rust/app` and pass their tests against the reference app. Next: the Dockerfile and the memory test in CI. The checklist in `docs/rust-rewrite-checklist.md` still needs your answers to 5 questions. The database is decided: SQLite.
 
 ## Goal
 
@@ -216,10 +216,10 @@ The live install has no API keys, Plaid tokens, OAuth tokens or uploaded files t
 **Done when:** you have approved the checklist. The targets now rest on the measurements at the top of this document.
 
 ### Phase 1: Skeleton
-- [ ] SQLite schema, and the importer with its value-by-value check
-- [ ] Registration, login, two-factor, password reset
-- [ ] Layout, shared components, CSS and JavaScript build
-- [ ] Dashboard, reading balances already computed by Rails
+- [x] SQLite schema, and the importer with its value-by-value check (63 tables; 1,043,078 values compared, 0 differ)
+- [x] Registration, login, two-factor, password reset (access.spec.mjs 7/7)
+- [x] Layout, shared components, CSS and JavaScript build (Tailwind 4.1.8 built from sources in the repo, 67 KiB stylesheet)
+- [x] Dashboard, reading balances already computed by Rails (numbers match the Rails capture for both demo families)
 - [ ] Dockerfile for amd64 and arm64
 - [ ] Memory test in CI
 

@@ -1,6 +1,6 @@
 # Rust rewrite plan
 
-Status: **draft, waiting for approval to start Phase 0**. The database is decided: SQLite. No Rust code has been written yet.
+Status: **Phase 0 is done, except the checklist, which needs your answers to 5 questions in `docs/rust-rewrite-checklist.md`**. The database is decided: SQLite. No Rust code has been written yet.
 
 ## Goal
 
@@ -9,10 +9,10 @@ Use as little RAM as possible when the app is running in containers. Effort is n
 | | Today | Target |
 |---|---|---|
 | Containers | 4 (web, worker, Postgres, Redis) | 1 |
-| Idle, whole stack | about 600 MiB, including 135 MiB swapped out | under 20 MiB |
-| During a sync or import | not measured yet | under 60 MiB |
+| Idle, whole stack | about 600 MiB live; 523 MiB at startup and 648 MiB after visiting every page on the reference stack | under 20 MiB |
+| During a sync or import | 981 MiB during a full sync, 1,515 MiB during a 10,000-row import, 1,426 MiB during a full export (reference stack, demo data) | under 60 MiB |
 
-"Today" was measured on the live install on 26 December 2026: web 223 MiB, worker 324, Postgres 50 and Redis 7, each including swap.
+"Today" was measured on the live install on 26 December 2026: web 223 MiB, worker 324, Postgres 50 and Redis 7, each including swap. The reference stack, running the same image on the demo family, was measured with the same script: startup 523 MiB, after 44 pages 648, full sync 981 (248 s), CSV import of 10,000 rows 1,515 (611 s), full export 1,426 (21 s, 1,422 KiB zip).
 
 The targets are goals. The only Rust number so far comes from a small test program that ran the app's main queries on the converted live data: about 11 MiB in total, and 12 MiB at most during a sync-like write. The web server, templates and live updates come on top of that.
 
@@ -181,6 +181,7 @@ Found while reading the patches, and fixed in the live app on 26 December 2026. 
 
 - **Missing exchange rates:** income and spending totals treat a missing exchange rate as 1:1 without saying so. The live install is not affected, because everything is in IDR. The port matches this first so that results can be compared, then shows a warning when a rate is missing.
 - **Time zones:** pages use the family's time zone, but background jobs use UTC. In time zones ahead of UTC, jobs still use yesterday's date in the early hours. The port matches this first, then jobs switch to the family's time zone.
+- **PWA manifest:** `/manifest` returns 500 in the reference app (`MissingTemplate`: the controller renders HTML and there is no template), and the browser asks for it on every page. The live app runs the same image, so it is likely the same there. The port should serve a manifest, or drop the link.
 
 ## Existing data
 
@@ -205,14 +206,14 @@ The live install has no API keys, Plaid tokens, OAuth tokens or uploaded files t
 ### Phase 0: Baseline
 - [x] Measure idle memory per container on the live install
 - [x] Decide the database, with a trial conversion of the live data
-- [ ] Write the checklist of pages, API endpoints, jobs and custom features, marked keep or drop
-- [ ] Run the reference app from the patched image, separate from the live containers, with a copy of the live data
-- [ ] Load the demo data with a fixed seed for features without live data (the generator refuses to run in production mode, so load it in another mode first)
-- [ ] Record memory during a sync, an import and an export, using the script above
-- [ ] Write the missing browser tests, and pass them on the reference app
-- [ ] Save reference results: balances, holdings, API responses, pages. Results from live data stay out of this repo
+- [ ] Write the checklist of pages, API endpoints, jobs and custom features, marked keep or drop (written as `docs/rust-rewrite-checklist.md`; 5 questions are waiting for your answers)
+- [x] Run the reference app from the patched image, separate from the live containers, with a copy of the live data
+- [x] Load the demo data with a fixed seed for features without live data (the generator refuses to run in production mode, so load it in another mode first)
+- [x] Record memory during a sync, an import and an export, using the script above
+- [x] Write the missing browser tests, and pass them on the reference app (8 files, 54 tests, green twice in a row)
+- [x] Save reference results: balances, holdings, API responses, pages. Results from live data stay out of this repo (demo captured twice, 672 files, byte-identical; live captured twice, 557 files, results kept in `~/maybe-reference/live`)
 
-**Done when:** you have approved the checklist, and the targets are based on real numbers.
+**Done when:** you have approved the checklist. The targets now rest on the measurements at the top of this document.
 
 ### Phase 1: Skeleton
 - [ ] SQLite schema, and the importer with its value-by-value check

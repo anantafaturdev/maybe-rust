@@ -1,0 +1,33 @@
+{% extends "layouts/wizard.html" %}
+{% import "ui.html" as ui %}
+{% block previous %}{% let back = "/onboarding" %}{% include "onboarding/back.html" %}{% endblock %}
+{% block content %}
+<div class="grow max-w-lg w-full mx-auto bg-surface flex flex-col justify-center md:py-0 py-6 px-4 md:px-0" data-controller="onboarding">
+  <div>
+    <div class="space-y-1 mb-6">
+      <h1 class="text-2xl font-medium">Configure your preferences</h1>
+      <p class="text-secondary text-sm">Let's configure your preferences.</p>
+    </div>
+
+    {# The example account comes here, once amounts can be written in every currency. #}
+
+    <form data-turbo="false" action="/users/{{ current.user.id }}" method="post">
+      <input type="hidden" name="_method" value="patch">
+      <input type="hidden" name="user[set_onboarding_preferences_at]" value="now">
+      <input type="hidden" name="user[redirect_to]" value="goals">
+
+      <div class="mb-4">
+        {% call ui::select("user_theme", "user[theme]", "Color theme", crate::model::options::THEMES, current.user.theme, "data-action='onboarding#setTheme'") %}{% endcall %}
+      </div>
+
+      <div class="space-y-4 mb-4">
+        {% call ui::select("user_family_attributes_locale", "user[family_attributes][locale]", "Language", crate::model::options::LANGUAGES, *locale, "data-action='onboarding#setLocale'") %}{% endcall %}
+        {% call ui::currency_select(*currency, "data-action='onboarding#setCurrency'") %}{% endcall %}
+        {% call ui::select("user_family_attributes_date_format", "user[family_attributes][date_format]", "Date format", crate::model::options::DATE_FORMATS, *date_format, "data-action='onboarding#setDateFormat'") %}{% endcall %}
+      </div>
+
+      {% call ui::submit("Complete") %}{% endcall %}
+    </form>
+  </div>
+</div>
+{% endblock %}

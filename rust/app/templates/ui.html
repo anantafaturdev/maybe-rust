@@ -1,0 +1,105 @@
+{# The parts that pages share. The classes are those of the components in the Rails app (app/components/DS). #}
+
+{% macro star() %}<span class="text-red-500 ml-0.5">*</span>{% endmacro %}
+
+{# `more` holds further attributes, and is written into the page as it is. #}
+{% macro field(id, name, kind, label, value = "", required = false, more = "", container = "") %}
+<div class="form-field {{ container }}"><div class="form-field__body"><label class="form-field__label" for="{{ id }}">{{ label }}{% if required %}{% call star() %}{% endcall %}{% endif %}</label><input class="form-field__input" type="{{ kind }}" name="{{ name }}" id="{{ id }}" value="{{ value }}" {% if required %}required{% endif %} {{ more|safe }}></div></div>
+{% endmacro %}
+
+{% macro select(id, name, label, options, selected, more = "") %}
+<div class="form-field"><div class="form-field__body"><label class="form-field__label" for="{{ id }}">{{ label }}</label><select class="form-field__input" name="{{ name }}" id="{{ id }}" {{ more|safe }}>
+  {% for (value, text) in options.iter() %}<option value="{{ value }}"{% if value == selected %} selected{% endif %}>{{ text }}</option>
+  {% endfor %}</select></div></div>
+{% endmacro %}
+
+{# Currencies are shown with their code. #}
+{% macro currency_select(selected, more = "") %}
+<div class="form-field"><div class="form-field__body"><label class="form-field__label" for="user_family_attributes_currency">Currency</label><select class="form-field__input" name="user[family_attributes][currency]" id="user_family_attributes_currency" {{ more|safe }}>
+  {% for (code, name) in crate::model::options::CURRENCIES.iter() %}<option value="{{ code }}"{% if code == selected %} selected{% endif %}>{{ name }} ({{ code }})</option>
+  {% endfor %}</select></div></div>
+{% endmacro %}
+
+{% macro submit(text) %}
+<button class="font-medium whitespace-nowrap inline-flex items-center gap-1 rounded-lg w-full justify-center px-3 py-2 text-sm text-inverse bg-inverse hover:bg-inverse-hover disabled:bg-gray-500 theme-dark:disabled:bg-gray-400" data-turbo-submits-with="Submitting...">{{ text }}</button>
+{% endmacro %}
+
+{% macro toggle(name, checked, disabled) %}
+<div class="relative inline-block select-none">
+  <input type="hidden" name="setting[{{ name }}]" value="0">
+  <input type="checkbox" name="setting[{{ name }}]" id="setting_{{ name }}" value="1" class="sr-only peer" data-auto-submit-form-target="auto"{% if checked %} checked{% endif %}{% if disabled %} disabled{% endif %}>
+  <label class="block w-9 h-5 cursor-pointer rounded-full bg-gray-100 theme-dark:bg-gray-700 transition-colors duration-300 after:content-[''] after:block after:bg-white after:absolute after:rounded-full after:top-0.5 after:left-0.5 after:w-4 after:h-4 after:transition-transform after:duration-300 after:ease-in-out peer-checked:bg-green-600 peer-checked:after:translate-x-4 peer-disabled:opacity-70 peer-disabled:cursor-not-allowed" for="setting_{{ name }}">&nbsp;</label>
+</div>
+{% endmacro %}
+
+{# A small cross that deletes something, after asking. #}
+{% macro delete_button(action, confirm) %}
+<form class="button_to" method="post" action="{{ action }}"><input type="hidden" name="_method" value="delete"><button aria-label="Delete" class="font-medium whitespace-nowrap inline-flex items-center gap-1 rounded-lg justify-center w-9 h-9 text-sm hover:bg-gray-100 theme-dark:hover:bg-gray-700" data-turbo-confirm="{{ confirm }}">{{ crate::web::ui::icon("x", "w-5 h-5 fg-gray") }}</button></form>
+{% endmacro %}
+
+{% macro problems(text) %}
+{% if !text.is_empty() %}
+<div class="text-red-600 flex items-center gap-2">
+  {{ crate::web::ui::icon("circle-alert", "w-5 h-5 fg-gray") }}
+  <p class="text-sm">{{ text }}</p>
+</div>
+{% endif %}
+{% endmacro %}
+
+{# Text that can be copied with a button. #}
+{% macro copy_button() %}
+<button type="button" data-action="clipboard#copy" aria-label="Copy" class="text-secondary hover:text-gray-700">
+  <span data-clipboard-target="iconDefault">{{ crate::web::ui::icon("copy", "w-5 h-5 fg-gray") }}</span>
+  <span class="hidden" data-clipboard-target="iconSuccess">{{ crate::web::ui::icon("check", "w-5 h-5 fg-gray") }}</span>
+</button>
+{% endmacro %}
+
+{% macro section_start(title, subtitle = "") %}
+<section class="bg-container shadow-border-xs rounded-xl p-4 space-y-4">
+  <div>
+    <h2 class="text-lg font-medium text-primary">{{ title }}</h2>
+    {% if !subtitle.is_empty() %}<p class="text-secondary text-sm mt-1">{{ subtitle }}</p>{% endif %}
+  </div>
+  <div>
+{% endmacro %}
+
+{% macro section_end() %}
+  </div>
+</section>
+{% endmacro %}
+
+{% macro avatar(initials) %}
+<div class="w-full h-full bg-surface-inset hover:bg-surface-inset-hover text-secondary rounded-full flex items-center justify-center text-lg uppercase">{{ initials }}</div>
+{% endmacro %}
+
+{% macro user_menu(current, placement, offset) %}
+<div data-testid="user-menu">
+  <div data-controller="DS--menu" data-DS--menu-placement-value="{{ placement }}" data-DS--menu-offset-value="{{ offset }}">
+    <button data-DS--menu-target="button" aria-label="Account menu">
+      <div class="w-9 h-9 cursor-pointer">{% call avatar(current.user.initials()) %}{% endcall %}</div>
+    </button>
+    <div data-DS--menu-target="content" class="px-2 lg:px-0 max-w-full hidden z-50">
+      <div class="mx-auto min-w-[200px] shadow-border-xs bg-container rounded-lg">
+        <div class="border-b border-tertiary">
+          <div class="px-4 py-3 flex items-center gap-3">
+            <div class="w-9 h-9 shrink-0">{% call avatar(current.user.initials()) %}{% endcall %}</div>
+            <div class="overflow-hidden text-ellipsis text-sm">
+              <p class="font-medium">{{ current.user.display_name() }}</p>
+              {% if current.user.display_name() != current.user.email %}<p class="text-secondary">{{ current.user.email }}</p>{% endif %}
+            </div>
+          </div>
+        </div>
+        <div class="py-1">
+          <div class="px-1">
+            <a class="flex items-center gap-2 p-2 rounded-md w-full hover:bg-container-hover" href="/settings/profile">{{ crate::web::ui::icon("settings", "w-5 h-5 fg-gray") }}<span class="text-sm text-primary">Settings</span></a>
+          </div>
+          <hr class="border-divider my-1">
+          <div class="px-1">
+            <form class="button_to" method="post" action="/sessions/{{ current.session }}"><input type="hidden" name="_method" value="delete"><button class="flex items-center gap-2 p-2 rounded-md w-full hover:bg-red-tint-5 theme-dark:hover:bg-red-tint-10">{{ crate::web::ui::icon("log-out", "w-5 h-5 text-destructive") }}<span class="text-sm text-destructive">Log out</span></button></form>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+{% endmacro %}

@@ -1,0 +1,15 @@
+{% extends "layouts/settings.html" %}
+{% import "ui.html" as ui %}
+{% block title %}Backup Codes{% endblock %}
+{% block content %}
+{% call ui::section_start("Your Backup Codes", "Each code can only be used once. Keep these codes safe and secure.") %}{% endcall %}
+<div class="space-y-6">
+  <div class="grid grid-cols-2 gap-4">
+    {% for code in codes %}
+    <div class="p-3 bg-surface-inset rounded-lg font-mono text-lg">{{ code }}</div>
+    {% endfor %}
+  </div>
+  <a class="font-medium whitespace-nowrap inline-flex items-center gap-1 rounded-lg w-full justify-center px-3 py-2 text-sm text-inverse bg-inverse hover:bg-inverse-hover" href="/settings/security">Continue to Security Settings</a>
+</div>
+{% call ui::section_end() %}{% endcall %}
+{% endblock %}

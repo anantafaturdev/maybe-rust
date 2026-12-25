@@ -1,0 +1,33 @@
+{% extends "layouts/wizard.html" %}
+{% import "ui.html" as ui %}
+{% block previous %}{% let back = "/onboarding/preferences" %}{% include "onboarding/back.html" %}{% endblock %}
+{% block content %}
+<div class="grow max-w-lg w-full mx-auto bg-surface flex flex-col justify-center md:py-0 py-6 px-4 md:px-0">
+  <div>
+    <div class="space-y-1 mb-6 text-center">
+      <h1 class="text-2xl font-medium md:text-2xl">What brings you to Maybe?</h1>
+      <p class="text-secondary text-sm">Select one or more goals that you have with using Maybe as your personal finance tool.</p>
+    </div>
+
+    <form action="/users/{{ current.user.id }}" method="post">
+      <input type="hidden" name="_method" value="patch">
+      <input type="hidden" name="user[redirect_to]" value="home">
+      <input type="hidden" name="user[set_onboarding_goals_at]" value="now">
+      <input type="hidden" name="user[onboarded_at]" value="now">
+      <input type="hidden" name="user[goals][]" value="">
+
+      <div class="space-y-3">
+        {% for (value, icon, text) in crate::model::options::GOALS %}
+        <label class="flex items-center gap-2.5 p-4 rounded-lg border border-tertiary cursor-pointer hover:bg-container transition-colors [&:has(input:checked)]:border-solid [&:has(input:checked)]:bg-container">
+          <input class="sr-only" type="checkbox" name="user[goals][]" id="user_goals_{{ value }}" value="{{ value }}">
+          {{ crate::web::ui::icon(icon, "w-5 h-5 fg-gray") }}
+          <span class="text-primary text-sm">{{ text }}</span>
+        </label>
+        {% endfor %}
+      </div>
+
+      <div class="mt-6">{% call ui::submit("Next") %}{% endcall %}</div>
+    </form>
+  </div>
+</div>
+{% endblock %}

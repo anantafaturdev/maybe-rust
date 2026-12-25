@@ -3,9 +3,10 @@
 use std::fs::OpenOptions;
 use std::os::unix::fs::OpenOptionsExt;
 use std::path::Path;
+use std::sync::{Mutex, MutexGuard, PoisonError, TryLockError};
 use std::time::Duration;
 
-use rusqlite::{Connection, OpenFlags};
+use rusqlite::{Connection, OpenFlags, TransactionBehavior};
 
 use crate::error::{Error, Result};
 
@@ -58,6 +59,45 @@ impl Database {
         self.writer.close().map_err(|(_, error)| error)?;
         Ok(())
     }
+}
+
+/// The connections, for use by several threads.
+pub struct Pool {
+    readers: [Mutex<Connection>; 2],
+    writer: Mutex<Connection>,
+}
+
+impl Pool {
+    pub fn new(database: Database) -> Self {
+        Self {
+            readers: database.readers.map(Mutex::new),
+            writer: Mutex::new(database.writer),
+        }
+    }
+
+    pub fn read<T>(&self, work: impl FnOnce(&Connection) -> Result<T>) -> Result<T> {
+        let [first, second] = &self.readers;
+        let reader = match first.try_lock() {
+            Ok(reader) => reader,
+            Err(TryLockError::Poisoned(reader)) => reader.into_inner(),
+            Err(TryLockError::WouldBlock) => lock(second),
+        };
+        work(&reader)
+    }
+
+    /// Saves everything that `work` changes, or nothing if it fails.
+    pub fn write<T>(&self, work: impl FnOnce(&Connection) -> Result<T>) -> Result<T> {
+        let mut writer = lock(&self.writer);
+        let transaction = writer.transaction_with_behavior(TransactionBehavior::Immediate)?;
+        let result = work(&transaction)?;
+        transaction.commit()?;
+        Ok(result)
+    }
+}
+
+/// A thread that crashed while it had the connection leaves it usable, because its transaction was undone.
+fn lock(connection: &Mutex<Connection>) -> MutexGuard<'_, Connection> {
+    connection.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
 fn connect(path: &Path, mode: OpenFlags) -> Result<Connection> {

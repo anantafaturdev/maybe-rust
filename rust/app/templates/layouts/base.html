@@ -1,0 +1,33 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="{{ page.theme() }}" data-controller="theme" data-theme-user-preference-value="{{ page.theme() }}" class="h-full text-primary overflow-hidden lg:overflow-auto font-sans">
+  <head>
+    <title>Maybe</title>
+    <link rel="stylesheet" href="{{ page.assets.url("tailwind.css") }}" data-turbo-track="reload">
+    <link rel="stylesheet" href="{{ page.assets.url("hotwire_combobox.css") }}">
+    {% if !page.assets.importmap.is_empty() %}
+    {# The scripts of the Rails app, until they get their own build. #}
+    <script type="importmap" data-turbo-track="reload">{{ page.assets.importmap|safe }}</script>
+    <script type="module">import "application"</script>
+    {% endif %}
+    <meta name="turbo-refresh-method" content="morph">
+    <meta name="turbo-refresh-scroll" content="preserve">
+    <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, viewport-fit=cover">
+    <meta name="theme-color" content="#F9F9F9">
+  </head>
+
+  <body class="h-full overflow-hidden lg:overflow-auto antialiased">
+    <div class="fixed z-50 top-6 md:top-4 left-1/2 -translate-x-1/2 w-full md:w-80 px-4 md:px-0 mx-auto md:mx-0 md:right-auto mt-safe">
+      <div id="notification-tray" class="space-y-1 w-full">
+        {% if let Some(flash) = page.flash %}{% include "layouts/flash.html" %}{% endif %}
+        <div id="cta"></div>
+      </div>
+    </div>
+
+    <turbo-frame id="modal"></turbo-frame>
+    <turbo-frame id="drawer"></turbo-frame>
+
+    {% include "layouts/confirm_dialog.html" %}
+
+    {% block body %}{% endblock %}
+  </body>
+</html>

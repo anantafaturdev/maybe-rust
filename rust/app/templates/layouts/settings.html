@@ -1,0 +1,32 @@
+{% extends "layouts/base.html" %}
+{% import "ui.html" as ui %}
+{% block body %}
+<div class="flex flex-col lg:flex-row h-full bg-surface">
+  <div class="p-4 w-full md:w-96 shrink-0 md:h-full md:overflow-y-auto">
+    <div class="space-y-4">
+      <a class="font-medium whitespace-nowrap inline-flex items-center gap-1 rounded-lg px-3 py-2 text-sm text-primary bg-transparent hover:bg-gray-100 theme-dark:hover:bg-gray-700" href="/">{{ crate::web::ui::icon("chevron-left", "w-5 h-5 fg-gray") }} Back</a>
+      <nav class="space-y-4">
+        <ul class="flex md:block space-y-1 overflow-x-auto">
+          {% for (name, path, icon) in [("Account", "/settings/profile", "circle-user"), ("Preferences", "/settings/preferences", "bolt"), ("Security", "/settings/security", "shield-check"), ("Self hosting", "/settings/hosting", "database")] %}
+          <li>
+            <a href="{{ path }}"{% if *path == page.path %} aria-current="page"{% endif %} class="flex items-center gap-2 whitespace-nowrap px-3 py-2 rounded-lg text-sm {% if *path == page.path %}text-primary bg-container shadow-border-xs{% else %}text-secondary hover:bg-surface-hover border-transparent{% endif %}">{{ crate::web::ui::icon(icon, "w-5 h-5 fg-gray") }} {{ name }}</a>
+          </li>
+          {% endfor %}
+        </ul>
+        {% if let Some(current) = page.current %}
+        <form class="button_to" method="post" action="/sessions/{{ current.session }}"><input type="hidden" name="_method" value="delete"><button class="flex items-center gap-2 px-3 py-2 rounded-lg text-sm text-destructive hover:bg-surface-hover w-full">{{ crate::web::ui::icon("log-out", "w-5 h-5 text-current") }} <span>Logout</span></button></form>
+        {% endif %}
+      </nav>
+    </div>
+  </div>
+
+  <main class="px-4 pt-2 md:py-4 md:px-10 grow flex h-full overflow-y-auto">
+    <div class="relative max-w-4xl mx-auto flex flex-col w-full h-full">
+      <div class="grow space-y-4 overflow-y-auto -mx-1 px-1 pb-12">
+        <h1 class="text-primary text-3xl md:text-xl font-medium">{% block title %}{% endblock %}</h1>
+        {% block content %}{% endblock %}
+      </div>
+    </div>
+  </main>
+</div>
+{% endblock %}

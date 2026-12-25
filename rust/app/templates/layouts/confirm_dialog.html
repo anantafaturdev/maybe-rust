@@ -1,0 +1,27 @@
+{# Shown before a button with `data-turbo-confirm` does its work. confirm_dialog_controller.js fills in the texts. #}
+<div>
+  <dialog id="confirm-dialog" class="w-full h-full bg-transparent theme-dark:backdrop:bg-alpha-black-900 backdrop:bg-overlay lg:p-1" data-controller="DS--dialog hotkey confirm-dialog" data-DS--dialog-auto-open-value="false" data-DS--dialog-reload-on-close-value="false" data-action="mousedown->DS--dialog#clickOutside" data-hotkey="esc:DS--dialog#close">
+    <div class="flex h-full w-full items-center justify-center">
+      <div class="flex flex-col bg-container rounded-xl shadow-border-xs mx-3 lg:mx-0 w-full overflow-hidden max-h-full lg:max-w-[300px]" data-DS--dialog-target="content">
+        <div class="grow overflow-y-auto py-4 space-y-4 flex flex-col">
+          <div class="px-4 grow">
+            <form method="dialog" class="space-y-4">
+              <div class="space-y-2">
+                <div class="flex items-center justify-between gap-2">
+                  <h3 class="font-medium text-primary" data-confirm-dialog-target="title">Are you sure?</h3>
+                  <button type="submit" value="cancel" aria-label="Cancel" class="font-medium whitespace-nowrap inline-flex items-center gap-1 rounded-lg justify-center w-9 h-9 text-sm hover:bg-gray-100 theme-dark:hover:bg-gray-700">{{ crate::web::ui::icon("x", "w-5 h-5 fg-gray") }}</button>
+                </div>
+                <p class="text-sm text-secondary" data-confirm-dialog-target="subtitle">This action cannot be undone.</p>
+              </div>
+              <div>
+                <button autofocus value="confirm" hidden class="font-medium whitespace-nowrap inline-flex items-center gap-1 rounded-lg w-full justify-center px-3 py-2 text-sm text-inverse bg-inverse hover:bg-inverse-hover" data-variant="primary" data-confirm-dialog-target="confirmButton">Confirm</button>
+                <button autofocus value="confirm" hidden class="font-medium whitespace-nowrap inline-flex items-center gap-1 rounded-lg w-full justify-center px-3 py-2 text-sm text-destructive border border-secondary bg-transparent hover:bg-gray-100 theme-dark:hover:bg-gray-700" data-variant="outline-destructive" data-confirm-dialog-target="confirmButton">Confirm</button>
+                <button autofocus value="confirm" hidden class="font-medium whitespace-nowrap inline-flex items-center gap-1 rounded-lg w-full justify-center px-3 py-2 text-sm text-inverse bg-red-500 theme-dark:bg-red-400 hover:bg-red-600 theme-dark:hover:bg-red-500" data-variant="destructive" data-confirm-dialog-target="confirmButton">Confirm</button>
+              </div>
+            </form>
+          </div>
+        </div>
+      </div>
+    </div>
+  </dialog>
+</div>

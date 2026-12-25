@@ -1,0 +1,25 @@
+{% extends "layouts/auth.html" %}
+{% import "ui.html" as ui %}
+{% block title %}Sign in to your account{% endblock %}
+{% block links %}
+<div class="space-y-3 md:hidden w-full my-4">
+  <div class="bg-surface-inset rounded-lg p-1 flex">
+    <a class="w-1/2 px-2 py-1 rounded-md text-sm text-center font-medium bg-surface shadow-sm text-primary" href="/sessions/new">Sign in</a>
+    <a class="w-1/2 px-2 py-1 rounded-md text-sm text-center font-medium text-secondary" href="/registration/new">Create account</a>
+  </div>
+</div>
+<p class="text-sm text-center hidden md:block">
+  <span class="text-secondary">New to Maybe?</span> <a class="font-medium text-primary hover:underline transition" href="/registration/new">Create account</a>
+</p>
+{% endblock %}
+{% block content %}
+<form class="space-y-4" data-turbo="false" action="/sessions" method="post">
+  {% call ui::field("email", "email", "email", "Email address", email, true, "autocomplete='email' placeholder='you@example.com'") %}{% endcall %}
+  {% call ui::field("password", "password", "password", "Password", "", true, "autocomplete='current-password' placeholder='Enter your password'") %}{% endcall %}
+  {% call ui::submit("Log in") %}{% endcall %}
+</form>
+
+<div class="mt-6 text-center">
+  <a class="font-medium text-sm text-primary hover:underline transition" href="/password_reset/new">Forgot your password?</a>
+</div>
+{% endblock %}

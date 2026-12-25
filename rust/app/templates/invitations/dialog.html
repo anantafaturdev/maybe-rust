@@ -1,0 +1,25 @@
+{% import "ui.html" as ui %}
+<turbo-frame id="modal">
+  <dialog class="w-full h-full bg-transparent theme-dark:backdrop:bg-alpha-black-900 backdrop:bg-overlay lg:p-1" data-controller="DS--dialog hotkey" data-DS--dialog-auto-open-value="true" data-DS--dialog-reload-on-close-value="false" data-action="mousedown->DS--dialog#clickOutside" data-hotkey="esc:DS--dialog#close">
+    <div class="flex h-full w-full items-center justify-center">
+      <div class="flex flex-col bg-container rounded-xl shadow-border-xs mx-3 lg:mx-0 w-full overflow-hidden max-h-full lg:max-w-[550px]" data-DS--dialog-target="content">
+        <div class="grow overflow-y-auto py-4 space-y-4 flex flex-col">
+          <header class="px-4 flex flex-col gap-2">
+            <div class="flex items-center justify-between gap-2">
+              <h2 class="font-medium text-primary">Invite Someone</h2>
+              <button type="button" tabindex="-1" aria-label="Close" data-action="DS--dialog#close" class="ml-auto font-medium whitespace-nowrap inline-flex items-center gap-1 rounded-lg justify-center w-9 h-9 text-sm hover:bg-gray-100 theme-dark:hover:bg-gray-700">{{ crate::web::ui::icon("x", "w-5 h-5 fg-gray") }}</button>
+            </div>
+            <p class="text-sm text-secondary">Send an invitation to join your family account on Maybe</p>
+          </header>
+          <div class="px-4 grow">
+            <form class="space-y-4" data-turbo="false" action="/invitations" method="post">
+              {% call ui::field("invitation_email", "invitation[email]", "email", "Email Address", "", true, "placeholder='Enter email address'") %}{% endcall %}
+              <div class="form-field"><div class="form-field__body"><label class="form-field__label" for="invitation_role">Role</label><select class="form-field__input" name="invitation[role]" id="invitation_role"><option value="member">Member</option><option value="admin">Administrator</option></select></div></div>
+              <div class="w-full">{% call ui::submit("Send Invitation") %}{% endcall %}</div>
+            </form>
+          </div>
+        </div>
+      </div>
+    </div>
+  </dialog>
+</turbo-frame>

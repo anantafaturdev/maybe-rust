@@ -1,0 +1,35 @@
+{% extends "layouts/settings.html" %}
+{% import "ui.html" as ui %}
+
+{% macro switch(name, title, text, checked, disabled) %}
+  <div class="flex items-center justify-between">
+    <div class="space-y-1">
+      <p class="text-sm">{{ title }}</p>
+      <p class="text-secondary text-sm">{{ text }}</p>
+    </div>
+    <form action="/settings/hosting" method="post" data-controller="auto-submit-form" data-auto-submit-form-trigger-event-value="change">
+      <input type="hidden" name="_method" value="patch">
+      {% call ui::toggle(name, checked, disabled) %}{% endcall %}
+    </form>
+  </div>
+{% endmacro %}
+
+{% block title %}Self-Hosting{% endblock %}
+{% block content %}
+{% call ui::section_start("Invite Codes") %}{% endcall %}
+<div class="space-y-4">
+  {% call switch("require_invite_for_signup", "Require invite code for signup", "Every new user that joins your instance of Maybe can only do so via an invite code", require_invite, !is_admin) %}{% endcall %}
+  {% call switch("require_email_confirmation", "Require email confirmation", "When enabled, users must confirm their email address when changing it.", require_confirmation, !is_admin) %}{% endcall %}
+
+  {% if require_invite && is_admin %}
+  <div class="flex items-center justify-between mb-4">
+    <div><span class="text-primary text-base font-medium">Generated codes</span></div>
+    <div>
+      <form class="button_to" method="post" action="/invite_codes"><button class="flex gap-1 bg-gray-50 text-primary text-sm rounded-lg px-3 py-2">Generate new code</button></form>
+    </div>
+  </div>
+  <div><turbo-frame id="invite_codes" src="/invite_codes"></turbo-frame></div>
+  {% endif %}
+</div>
+{% call ui::section_end() %}{% endcall %}
+{% endblock %}

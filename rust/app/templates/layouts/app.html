@@ -1,0 +1,28 @@
+{% extends "layouts/base.html" %}
+{% import "ui.html" as ui %}
+{# The navigation, sidebars and breadcrumbs come with the shared layout. This has the user menu, in the same places. #}
+{% block body %}
+<div class="flex flex-col lg:flex-row h-full bg-surface">
+  {% if let Some(current) = page.current %}
+  <nav class="lg:hidden flex justify-between items-center p-3">
+    <a class="block" href="/"><img class="w-9 h-9 mx-auto" src="{{ page.assets.url("logomark-color.svg") }}" alt="Home"></a>
+    {% call ui::user_menu(current, "bottom-end", 12) %}{% endcall %}
+  </nav>
+
+  <div class="hidden lg:block">
+    <nav class="h-full flex flex-col shrink-0 w-[84px] py-4 mr-3">
+      <div class="pl-2 mb-3">
+        <a class="block" href="/"><img class="w-9 h-9 mx-auto" src="{{ page.assets.url("logomark-color.svg") }}" alt="Home"></a>
+      </div>
+      <div class="pl-2 mt-auto mx-auto flex flex-col gap-2">
+        {% call ui::user_menu(current, "right-start", 16) %}{% endcall %}
+      </div>
+    </nav>
+  </div>
+  {% endif %}
+
+  <main class="grow overflow-y-auto px-3 lg:px-10 py-4 w-full mx-auto max-w-5xl">
+    {% block content %}{% endblock %}
+  </main>
+</div>
+{% endblock %}

@@ -1,0 +1,409 @@
+//! What every request goes through: form fields, the check against foreign sites, signing in, and messages for
+//! the next page.
+
+use std::net::{IpAddr, SocketAddr};
+use std::sync::Arc;
+
+use axum::Extension;
+use axum::body::{Body, to_bytes};
+use axum::extract::{ConnectInfo, RawPathParams, Request as HttpRequest, State};
+use axum::http::header::{
+    CACHE_CONTROL, CONTENT_TYPE, COOKIE, HOST, HeaderName, LOCATION, ORIGIN, REFERRER_POLICY,
+    SET_COOKIE, STRICT_TRANSPORT_SECURITY, USER_AGENT, X_CONTENT_TYPE_OPTIONS, X_FRAME_OPTIONS,
+};
+use axum::http::{HeaderMap, HeaderValue, Method, StatusCode};
+use axum::middleware::Next;
+use axum::response::{IntoResponse, Response};
+use axum::routing::{MethodFilter, MethodRouter};
+
+use super::App;
+use super::ui::Page;
+use crate::auth::token::Purpose;
+use crate::error::Result;
+use crate::id::Id;
+use crate::model::family::Family;
+use crate::model::user::User;
+
+/// Nothing that people type into a form comes close to this.
+const MAX_FORM: usize = 64 * 1024;
+const SESSION_COOKIE: &str = "session_token";
+const TWO_FACTOR_COOKIE: &str = "two_factor";
+const FLASH_COOKIE: &str = "flash";
+/// The longest that browsers keep a cookie.
+const SESSION_DAYS: u32 = 400;
+
+/// The fields of a form that was sent.
+#[derive(Clone, Default)]
+struct Form(Vec<(String, String)>);
+
+/// Runs before the address is looked up. Stops forms that another site sends in the name of the user, and
+/// reads the hidden `_method` field, because browsers cannot send PATCH and DELETE from a form.
+pub async fn prepare(mut request: HttpRequest, next: Next) -> Response {
+    if request.method().is_safe() {
+        return next.run(request).await;
+    }
+    if !is_own_site(request.headers()) {
+        return (
+            StatusCode::FORBIDDEN,
+            "This form was sent from another site.",
+        )
+            .into_response();
+    }
+    let is_form = request
+        .headers()
+        .get(CONTENT_TYPE)
+        .and_then(|value| value.to_str().ok())
+        .is_some_and(|value| value.starts_with("application/x-www-form-urlencoded"));
+    if request.method() == Method::POST && is_form {
+        let body = std::mem::take(request.body_mut());
+        let Ok(bytes) = to_bytes(body, MAX_FORM).await else {
+            return StatusCode::PAYLOAD_TOO_LARGE.into_response();
+        };
+        let form = Form(form_urlencoded::parse(&bytes).into_owned().collect());
+        match last(&form.0, "_method") {
+            Some("patch") => *request.method_mut() = Method::PATCH,
+            Some("delete") => *request.method_mut() = Method::DELETE,
+            _ => {}
+        }
+        request.extensions_mut().insert(form);
+    }
+    next.run(request).await
+}
+
+/// Browsers say where a request comes from, and pages cannot change that. New ones do it with Sec-Fetch-Site,
+/// but only over HTTPS. All of them send Origin with a form.
+fn is_own_site(headers: &HeaderMap) -> bool {
+    let text = |name: HeaderName| headers.get(name).map(|value| value.to_str().unwrap_or(""));
+    if let Some(site) = text(HeaderName::from_static("sec-fetch-site")) {
+        return matches!(site, "same-origin" | "none");
+    }
+    match text(ORIGIN) {
+        // Not a browser, so there is no signed-in user to abuse.
+        None => true,
+        Some(origin) => origin
+            .split_once("://")
+            .is_some_and(|(_, host)| text(HOST) == Some(host)),
+    }
+}
+
+/// Runs on a worker thread, because it may use the database.
+#[derive(Clone, Copy)]
+pub enum Handler {
+    /// Everybody can open this.
+    Public(fn(&mut Request) -> Result<Response>),
+    /// Others are sent to the sign-in page, and new users to the first-time setup.
+    SignedIn(fn(&mut Request, &Current) -> Result<Response>),
+}
+
+/// Who is signed in.
+pub struct Current {
+    pub session: Id,
+    pub user: User,
+    pub family: Family,
+}
+
+pub struct Request {
+    pub app: Arc<App>,
+    pub path: String,
+    method: Method,
+    headers: HeaderMap,
+    address: IpAddr,
+    /// From the path, the query and the form.
+    params: Vec<(String, String)>,
+    flash: Option<Flash>,
+    next_flash: Option<Flash>,
+    cookies: Vec<HeaderValue>,
+}
+
+/// A message that the next page shows.
+pub struct Flash {
+    pub is_alert: bool,
+    pub text: String,
+}
+
+pub fn on(filter: MethodFilter, handler: Handler) -> MethodRouter<Arc<App>> {
+    axum::routing::on(
+        filter,
+        move |State(app): State<Arc<App>>,
+              ConnectInfo(address): ConnectInfo<SocketAddr>,
+              form: Option<Extension<Form>>,
+              path_params: RawPathParams,
+              request: HttpRequest<Body>| async move {
+            let (parts, _) = request.into_parts();
+            let own = |(name, value): (&str, &str)| (name.to_owned(), value.to_owned());
+            let mut params: Vec<_> = path_params.iter().map(own).collect();
+            let query = parts.uri.query().unwrap_or("");
+            params.extend(form_urlencoded::parse(query.as_bytes()).into_owned());
+            params.extend(form.map(|Extension(form)| form.0).unwrap_or_default());
+            let request = Request {
+                app,
+                path: parts.uri.path().to_owned(),
+                method: parts.method,
+                headers: parts.headers,
+                address: address.ip(),
+                params,
+                flash: None,
+                next_flash: None,
+                cookies: Vec::new(),
+            };
+            tokio::task::spawn_blocking(move || request.answer(handler))
+                .await
+                .unwrap_or_else(|_| failed())
+        },
+    )
+}
+
+impl Request {
+    fn answer(mut self, handler: Handler) -> Response {
+        let secret = &self.app.secret;
+        let had_flash = self.cookie(FLASH_COOKIE).is_some();
+        self.flash = self
+            .cookie(FLASH_COOKIE)
+            .and_then(|token| secret.verify(Purpose::Flash, token))
+            .map(|text| match text.strip_prefix('!') {
+                Some(alert) => Flash::new(true, alert),
+                None => Flash::new(false, &text),
+            });
+        let mut response = self.run(handler).unwrap_or_else(|error| {
+            // Without the query, which can contain a token.
+            eprintln!("{} {}: {error}", self.method, self.path);
+            failed()
+        });
+
+        if let Some(flash) = self.next_flash.take() {
+            let text = format!("{}{}", if flash.is_alert { "!" } else { "" }, flash.text);
+            let token = self.app.secret.sign(Purpose::Flash, &text, None);
+            self.set_cookie(FLASH_COOKIE, &token, "");
+        } else if had_flash {
+            self.set_cookie(FLASH_COOKIE, "", "; Max-Age=0");
+        }
+        let headers = response.headers_mut();
+        for cookie in self.cookies {
+            headers.append(SET_COOKIE, cookie);
+        }
+        for (name, value) in [
+            (CACHE_CONTROL, "private, max-age=0, must-revalidate"),
+            (X_CONTENT_TYPE_OPTIONS, "nosniff"),
+            (X_FRAME_OPTIONS, "SAMEORIGIN"),
+            (REFERRER_POLICY, "strict-origin-when-cross-origin"),
+        ] {
+            headers.insert(name, HeaderValue::from_static(value));
+        }
+        if self.app.config.https {
+            let value = HeaderValue::from_static("max-age=63072000");
+            headers.insert(STRICT_TRANSPORT_SECURITY, value);
+        }
+        response
+    }
+
+    fn run(&mut self, handler: Handler) -> Result<Response> {
+        let handler = match handler {
+            Handler::Public(handler) => return handler(self),
+            Handler::SignedIn(handler) => handler,
+        };
+        let session = self.signed_cookie(SESSION_COOKIE, Purpose::Session);
+        let app = self.app.clone();
+        let current = app.db.read(|db| {
+            let Some(session) = session else {
+                return Ok(None);
+            };
+            let Some(user) = User::find_by_session(db, session)? else {
+                return Ok(None);
+            };
+            let family = Family::find(db, user.family_id)?;
+            Ok(Some(Current {
+                session,
+                user,
+                family,
+            }))
+        })?;
+        match current {
+            None if app.db.read(User::any)? => redirect("/sessions/new"),
+            None => redirect("/registration/new"),
+            // The setup itself needs a few pages. Everything that is not a page still works, such as signing out.
+            Some(current)
+                if !current.user.onboarded
+                    && self.method == Method::GET
+                    && !self.path.starts_with("/onboarding")
+                    && !self.path.starts_with("/settings") =>
+            {
+                redirect("/onboarding")
+            }
+            Some(current) => handler(self, &current),
+        }
+    }
+
+    /// A field from the path, the query or the form. The last one counts if there are several, because a
+    /// checkbox is sent after a hidden field with its value when it is not checked.
+    pub fn param(&self, name: &str) -> Option<&str> {
+        last(&self.params, name)
+    }
+
+    /// Like `param`, but empty if it is missing.
+    pub fn text(&self, name: &str) -> &str {
+        self.param(name).unwrap_or("")
+    }
+
+    /// All values of a field that can be sent several times.
+    pub fn all(&self, name: &str) -> impl Iterator<Item = &str> {
+        let matching = self.params.iter().filter(move |(known, _)| known == name);
+        matching.map(|(_, value)| value.as_str())
+    }
+
+    /// The part of the page that a link asks for, with the name of a `<turbo-frame>`.
+    pub fn frame(&self) -> Option<&str> {
+        self.headers.get("turbo-frame")?.to_str().ok()
+    }
+
+    pub fn user_agent(&self) -> Option<&str> {
+        self.headers.get(USER_AGENT)?.to_str().ok()
+    }
+
+    /// The address of the browser. A proxy in front of us adds it to X-Forwarded-For, at the end.
+    pub fn ip(&self) -> String {
+        let is_proxy = |address: &IpAddr| match address {
+            IpAddr::V4(address) => address.is_private() || address.is_loopback(),
+            IpAddr::V6(address) => address.is_unique_local() || address.is_loopback(),
+        };
+        let forwarded = self.headers.get("x-forwarded-for");
+        let forwarded = forwarded.and_then(|value| value.to_str().ok());
+        let client = forwarded
+            .filter(|_| is_proxy(&self.address))
+            .into_iter()
+            .flat_map(|list| list.rsplit(','))
+            .map_while(|address| address.trim().parse::<IpAddr>().ok())
+            .find(|address| !is_proxy(address));
+        client.unwrap_or(self.address).to_string()
+    }
+
+    /// What the layout of a page needs.
+    pub fn page<'a>(&'a self, current: Option<&'a Current>) -> Page<'a> {
+        let flash = self.flash.as_ref();
+        Page::new(&self.app.assets, &self.path, current, flash)
+    }
+
+    /// Shows a message on the page that is written now, instead of the next one.
+    pub fn alert_now(&mut self, text: &str) {
+        self.flash = Some(Flash::new(true, text));
+    }
+
+    pub fn notice(&mut self, text: &str) {
+        self.next_flash = Some(Flash::new(false, text));
+    }
+
+    pub fn alert(&mut self, text: &str) {
+        self.next_flash = Some(Flash::new(true, text));
+    }
+
+    pub fn start_session(&mut self, session: Id) {
+        let token = self
+            .app
+            .secret
+            .sign(Purpose::Session, &session.to_string(), None);
+        let days = format!("; Max-Age={}", SESSION_DAYS * 24 * 60 * 60);
+        self.set_cookie(SESSION_COOKIE, &token, &days);
+    }
+
+    pub fn end_session(&mut self) {
+        self.set_cookie(SESSION_COOKIE, "", "; Max-Age=0");
+    }
+
+    /// Remembers who gave the right password and still has to give a two-factor code.
+    pub fn start_two_factor(&mut self, user: Id) {
+        let ten_minutes = Some(std::time::Duration::from_secs(600));
+        let token = self
+            .app
+            .secret
+            .sign(Purpose::TwoFactor, &user.to_string(), ten_minutes);
+        self.set_cookie(TWO_FACTOR_COOKIE, &token, "");
+    }
+
+    pub fn two_factor_user(&self) -> Option<Id> {
+        self.signed_cookie(TWO_FACTOR_COOKIE, Purpose::TwoFactor)
+    }
+
+    pub fn end_two_factor(&mut self) {
+        self.set_cookie(TWO_FACTOR_COOKIE, "", "; Max-Age=0");
+    }
+
+    fn signed_cookie(&self, name: &str, purpose: Purpose) -> Option<Id> {
+        let value = self.app.secret.verify(purpose, self.cookie(name)?)?;
+        value.parse().ok()
+    }
+
+    fn cookie(&self, name: &str) -> Option<&str> {
+        self.headers
+            .get_all(COOKIE)
+            .iter()
+            .filter_map(|header| header.to_str().ok())
+            .flat_map(|header| header.split(';'))
+            .filter_map(|cookie| cookie.trim().split_once('='))
+            .find_map(|(known, value)| (known == name && !value.is_empty()).then_some(value))
+    }
+
+    /// Scripts cannot read our cookies, and other sites cannot make a browser send them with a form.
+    fn set_cookie(&mut self, name: &str, value: &str, lifetime: &str) {
+        let secure = if self.app.config.https {
+            "; Secure"
+        } else {
+            ""
+        };
+        let cookie = format!("{name}={value}; Path=/; HttpOnly; SameSite=Lax{secure}{lifetime}");
+        self.cookies.extend(HeaderValue::try_from(cookie));
+    }
+}
+
+impl Flash {
+    fn new(is_alert: bool, text: &str) -> Self {
+        let text = text.to_owned();
+        Self { is_alert, text }
+    }
+}
+
+fn last<'a>(params: &'a [(String, String)], name: &str) -> Option<&'a str> {
+    let found = params.iter().rev().find(|(known, _)| known == name);
+    found.map(|(_, value)| value.as_str())
+}
+
+/// Tells the browser to load another page with GET.
+pub fn redirect(to: &str) -> Result<Response> {
+    Ok((StatusCode::SEE_OTHER, [(LOCATION, to)]).into_response())
+}
+
+fn failed() -> Response {
+    let text = "Something went wrong. The log of the app says what.";
+    (StatusCode::INTERNAL_SERVER_ERROR, text).into_response()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn headers(list: &[(&'static str, &'static str)]) -> HeaderMap {
+        let own = |(name, value): &(&'static str, &'static str)| {
+            let name = HeaderName::from_static(name);
+            (name, HeaderValue::from_static(value))
+        };
+        list.iter().map(own).collect()
+    }
+
+    #[test]
+    fn forms_from_other_sites_are_refused() {
+        let host = ("host", "maybe.test:3000");
+        for (allowed, sent) in [
+            (true, vec![host]),
+            (true, vec![host, ("origin", "http://maybe.test:3000")]),
+            (true, vec![host, ("origin", "https://maybe.test:3000")]),
+            (false, vec![host, ("origin", "http://maybe.test")]),
+            (false, vec![host, ("origin", "http://evil.test")]),
+            (false, vec![host, ("origin", "null")]),
+            (false, vec![("origin", "http://maybe.test:3000")]),
+            (true, vec![host, ("sec-fetch-site", "same-origin")]),
+            (true, vec![host, ("sec-fetch-site", "none")]),
+            (false, vec![host, ("sec-fetch-site", "cross-site")]),
+            (false, vec![host, ("sec-fetch-site", "same-site")]),
+        ] {
+            assert_eq!(is_own_site(&headers(&sent)), allowed, "{sent:?}");
+        }
+    }
+}

@@ -1,0 +1,17 @@
+{% extends "layouts/settings.html" %}
+{% import "ui.html" as ui %}
+{% block title %}Preferences{% endblock %}
+{% block content %}
+{% call ui::section_start("General", "Configure your preferences") %}{% endcall %}
+<form class="space-y-4" data-controller="auto-submit-form" action="/users/{{ current.user.id }}" method="post">
+  <input type="hidden" name="_method" value="patch">
+  <input type="hidden" name="user[redirect_to]" value="preferences">
+  {% let auto = "data-auto-submit-form-target='auto'" %}
+  {% call ui::currency_select(current.family.currency, "disabled") %}{% endcall %}
+  {% call ui::select("user_family_attributes_locale", "user[family_attributes][locale]", "Language", crate::model::options::LANGUAGES, current.family.locale, auto) %}{% endcall %}
+  {% call ui::select("user_family_attributes_date_format", "user[family_attributes][date_format]", "Date format", crate::model::options::DATE_FORMATS, current.family.date_format, auto) %}{% endcall %}
+  {% call ui::select("user_family_attributes_country", "user[family_attributes][country]", "Country", crate::model::options::COUNTRIES, current.family.country, auto) %}{% endcall %}
+  {% call ui::select("user_theme", "user[theme]", "Theme", crate::model::options::THEMES, current.user.theme, auto) %}{% endcall %}
+</form>
+{% call ui::section_end() %}{% endcall %}
+{% endblock %}

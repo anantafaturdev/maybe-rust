@@ -7,6 +7,11 @@ use std::process::Command;
 
 use app::import::Source;
 
+/// Condition for the holdings that can be calculated: all but those that the bank of a linked account reports today.
+#[allow(dead_code)] // not every test needs it
+pub const CALCULATED: &str =
+    "date < '2026-12-26' OR account_id IN (SELECT id FROM accounts WHERE plaid_account_id IS NULL)";
+
 /// The untouched demo data. `./reference up` copies it to the database that the app works in, which tests change.
 pub fn demo() -> Option<Source> {
     let stack = std::env::var("REFERENCE_STACK").unwrap_or_else(|_| "maybe-reference".into());

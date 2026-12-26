@@ -767,15 +767,34 @@ fn first_start_and_health_check() {
 }
 
 #[test]
-fn calculates_missing_balances_at_the_start() {
+fn calculates_what_is_missing_at_the_start() {
     let server = Server::start(
         "balances",
         "INSERT INTO families (id, created_at, updated_at) VALUES (zeroblob(16), '', '');
          INSERT INTO accounts (id, family_id, accountable_type, currency, balance, created_at, updated_at)
              VALUES (zeroblob(16), zeroblob(16), 'Depository', 'USD', 0, '', '');
          INSERT INTO entries (account_id, entryable_type, entryable_id, amount, currency, date, name, created_at, updated_at)
-             VALUES (zeroblob(16), 'Transaction', randomblob(16), -50000, 'USD', '2026-01-02', '', '', '');",
+             VALUES (zeroblob(16), 'Transaction', randomblob(16), -50000, 'USD', '2026-01-02', '', '', '');
+
+         -- Bought two shares for three dollars each. Has balances, but they are from before the holdings.
+         INSERT INTO accounts (id, family_id, accountable_type, currency, balance, created_at, updated_at)
+             VALUES (unhex(printf('%032x', 1)), zeroblob(16), 'Investment', 'USD', 0, '', '');
+         INSERT INTO securities (id, ticker, created_at, updated_at) VALUES (zeroblob(16), 'TEST', '', '');
+         INSERT INTO trades (id, security_id, qty, price, currency, created_at, updated_at)
+             VALUES (zeroblob(16), zeroblob(16), 20000, 30000, 'USD', '', '');
+         INSERT INTO entries (account_id, entryable_type, entryable_id, amount, currency, date, name, created_at, updated_at)
+             VALUES (unhex(printf('%032x', 1)), 'Trade', zeroblob(16), 60000, 'USD', '2026-01-02', '', '', '');
+         INSERT INTO balances (account_id, date, balance, created_at, updated_at)
+             VALUES (unhex(printf('%032x', 1)), '2026-01-02', 7, '', '');",
     );
-    assert_eq!(server.value("SELECT count(*) FROM balances"), 2);
-    assert_eq!(server.value("SELECT balance FROM accounts"), 50_000);
+    let count = "SELECT count(*) FROM balances WHERE account_id = zeroblob(16)";
+    assert_eq!(server.value(count), 2);
+    let balance = "SELECT balance FROM accounts WHERE id = zeroblob(16)";
+    assert_eq!(server.value(balance), 50_000);
+    for value in [
+        "SELECT amount FROM holdings WHERE date = '2026-01-02'",
+        "SELECT end_non_cash_balance FROM balances WHERE account_id <> zeroblob(16) AND date = '2026-01-02'",
+    ] {
+        assert_eq!(server.value(value), 60_000);
+    }
 }

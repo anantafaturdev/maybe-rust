@@ -7,12 +7,12 @@ use app::db::{Database, Pool};
 use app::id::Id;
 use app::import::import;
 use app::model::account::Account;
-use app::model::balance;
 use app::model::balance_sheet::BalanceSheet;
 use app::model::cashflow::Cashflow;
 use app::model::family::Family;
 use app::model::period::{PERIODS, Period};
 use app::model::series::Series;
+use app::model::sync;
 use app::money::Currency;
 use rusqlite::{Connection, params};
 
@@ -68,11 +68,17 @@ fn numbers_are_those_of_the_balances() {
     let file = demo::new_file("dashboard.sqlite3");
     assert!(import(&source, &file).unwrap().passed());
     let today = TODAY.parse().unwrap();
-    // Without the balances that Rails calculated.
+    // Without the balances and holdings that Rails calculated.
     let db = Database::open(&file).unwrap();
-    db.writer.execute_batch("DELETE FROM balances").unwrap();
+    let delete = format!(
+        "DELETE FROM balances; DELETE FROM holdings WHERE {}",
+        demo::CALCULATED
+    );
+    db.writer.execute_batch(&delete).unwrap();
     let db = Pool::new(db);
-    assert_eq!(balance::update_all(&db, today, true).unwrap().new, 31_368);
+    let done = sync::update_missing(&db, today).unwrap().unwrap();
+    assert_eq!((done.holdings.new, done.balances.new), (7_071, 31_368));
+    assert_eq!(sync::update_missing(&db, today).unwrap(), None);
     drop(db);
     let db = Database::open(&file).unwrap().writer;
 

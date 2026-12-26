@@ -30,7 +30,7 @@ use crate::config::Config;
 use crate::db::{Database, Pool};
 use crate::error::{Error, Result};
 use crate::mail::Mailer;
-use crate::model::{balance, period};
+use crate::model::{period, sync};
 use assets::Assets;
 use request::{Handler, on};
 
@@ -59,9 +59,9 @@ pub fn serve(file: &Path, config: Config) -> Result<()> {
         .map_err(|error| error.at(file.display()))?;
     let db = Pool::new(database);
     // Rails leaves an account without balances until something in it changes. The import copies it like that.
-    let changes = balance::update_all(&db, period::today(None), true)?;
-    if changes.accounts > 0 {
-        println!("accounts without balances: {changes}");
+    if let Some(done) = sync::update_missing(&db, period::today(None))? {
+        println!("holdings that were missing: {}", done.holdings);
+        println!("balances that were missing: {}", done.balances);
     }
     let mut secret_file = file.as_os_str().to_owned();
     secret_file.push(".secret");

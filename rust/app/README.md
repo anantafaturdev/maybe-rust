@@ -46,9 +46,11 @@ Everything is in the volume `/data`: the database `app.sqlite3`, while the app r
 
 The app runs as user 65532. A new named volume gets the right owner by itself. A folder of the host needs `chown 65532:65532 <folder>`, or start the container with `--user` and the owner of the folder.
 
-### Balances
+### Holdings and balances
 
-The charts read the table `balances`, which the app calculates from entries, holdings and exchange rates. At the start it does so for accounts that have no balances yet. `app balances FILE` calculates all of them and prints how many rows were new, changed or removed. Rows that are already right are left alone, so on a file that was just imported, those numbers are the differences from the Rails app.
+The charts read the table `balances`, which the app calculates from entries, holdings and exchange rates. The holdings, how many shares an account has every day and their value, are calculated from trades and prices before that. At the start the app does both for accounts that were never calculated.
+
+`app holdings FILE` and `app balances FILE` calculate all accounts, and print how many rows were new, changed or removed. Run them in this order, because balances depend on holdings. Rows that are already right are left alone, so on a file that was just imported, those numbers are the differences from the Rails app.
 
 ### Health and memory
 

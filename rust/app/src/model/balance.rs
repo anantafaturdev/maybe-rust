@@ -13,7 +13,7 @@ use jiff::ToSpan;
 use jiff::civil::Date;
 use rusqlite::{Connection, OptionalExtension, params};
 
-use super::{now, to_date};
+use super::{account, now, to_date};
 use crate::db::Pool;
 use crate::error::Result;
 use crate::id::Id;
@@ -204,18 +204,10 @@ pub fn update(db: &Connection, account: Id, today: Date) -> Result<Changes> {
     Ok(changes)
 }
 
-/// Every account, or only those without any balance, each saved on its own.
-pub fn update_all(db: &Pool, today: Date, only_missing: bool) -> Result<Changes> {
-    let accounts: Vec<Id> = db.read(|db| {
-        let mut statement = db.prepare(
-            "SELECT id FROM accounts
-             WHERE NOT ? OR NOT EXISTS (SELECT 1 FROM balances WHERE account_id = accounts.id)",
-        )?;
-        let rows = statement.query_map([only_missing], |row| row.get(0))?;
-        Ok(rows.collect::<rusqlite::Result<_>>()?)
-    })?;
+/// Every account, each saved on its own. Reads the holdings as they are.
+pub fn update_all(db: &Pool, today: Date) -> Result<Changes> {
     let mut changes = Changes::default();
-    for account in accounts {
+    for account in db.read(account::ids)? {
         changes += db.write(|db| update(db, account, today))?;
     }
     Ok(changes)

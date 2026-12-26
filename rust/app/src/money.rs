@@ -26,6 +26,11 @@ pub struct Rate(i128);
 impl Rate {
     pub const ONE: Self = Self(10i128.pow(RATE));
 
+    /// A number of shares, which the database stores in ten-thousandths. Their price times this is their value.
+    pub fn of_shares(units: i64) -> Self {
+        Self(i128::from(units) * 10i128.pow(RATE - STORED))
+    }
+
     /// Reads a plain decimal number, as Postgres and Rails write it.
     pub fn parse(text: &str) -> Option<Self> {
         let (whole, decimals) = text.split_once('.').unwrap_or((text, ""));
@@ -266,6 +271,16 @@ mod tests {
         assert_eq!(store(stored(-1).times(rate("1.5")).unwrap()).unwrap(), -2);
         assert_eq!(store(stored(1).times(rate("1.4")).unwrap()).unwrap(), 1);
         assert!(store(stored(i64::MAX) + stored(1)).is_err());
+    }
+
+    #[test]
+    fn shares_have_a_value() {
+        let value = |price, units| stored(price).times(Rate::of_shares(units)).unwrap();
+        // 1.2345 shares of 2.0001 are 2.46912345.
+        assert_eq!(value(20_001, 12_345).to_string(), "2.46912345");
+        assert_eq!(value(20_001, 12_345).round(), stored(24_691));
+        assert_eq!(value(5, -10_000), -stored(5));
+        assert!(stored(i64::MAX).times(Rate::of_shares(i64::MAX)).is_err());
     }
 
     #[test]

@@ -25,7 +25,7 @@ fn every_row_is_the_one_that_rails_stored() {
 
     let calculate = || {
         let db = Pool::new(Database::open(&file).unwrap());
-        update_all(&db, TODAY, false).unwrap()
+        update_all(&db, TODAY).unwrap()
     };
     let expected = Changes {
         accounts: 30,

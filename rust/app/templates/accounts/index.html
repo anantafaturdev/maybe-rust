@@ -57,10 +57,32 @@
 </div>
 {% else %}
 <div class="space-y-2">
-  {% for (name, accounts) in banks.iter() %}
+  {% for bank in banks.iter() %}
   <details open class="group bg-container p-4 shadow-border-xs rounded-xl">
-    <summary class="flex items-center gap-2 focus-visible:outline-hidden">{{ crate::web::ui::icon("chevron-right", "w-5 h-5 fg-gray group-open:transform group-open:rotate-90") }}<div class="flex items-center justify-center h-8 w-8 bg-blue-600/10 rounded-full"><p class="text-blue-600 text-xs font-medium uppercase">{{ name.chars().next().unwrap_or(' ') }}</p></div><span class="pl-1 mr-auto text-sm font-medium text-primary">{{ name }}</span></summary>
-    {% call groups(accounts) %}{% endcall %}
+    <summary class="flex items-center justify-between gap-2 focus-visible:outline-hidden">
+      <div class="flex items-center gap-2">
+        {{ crate::web::ui::icon("chevron-right", "w-5 h-5 fg-gray group-open:transform group-open:rotate-90") }}
+        <div class="flex items-center justify-center h-8 w-8 bg-blue-600/10 rounded-full"><p class="text-blue-600 text-xs font-medium uppercase">{{ bank.name.chars().next().unwrap_or(' ') }}</p></div>
+        <div class="pl-1 text-sm">
+          <div class="flex items-center gap-2"><p class="font-medium text-primary">{{ bank.name }}</p>{% if bank.is_leaving %}<p class="text-destructive text-sm animate-pulse">(deletion in progress...)</p>{% endif %}</div>
+          {% match bank.state %}
+          {% when State::Syncing %}<p class="text-secondary animate-pulse">Syncing...</p>
+          {% when State::RequiresUpdate %}<p class="text-warning">Requires re-authentication</p>
+          {% when State::Failed %}<p class="text-destructive">Error syncing data. Try again.</p>
+          {% when State::Synced with (ago) %}<p class="text-secondary">Last synced {{ ago }} ago</p>
+          {% when State::Never %}<p class="text-secondary">Never synced</p>
+          {% endmatch %}
+        </div>
+      </div>
+      <div class="flex items-center gap-2">
+        {% if matches!(bank.state, State::RequiresUpdate) %}<a class="font-medium whitespace-nowrap inline-flex items-center gap-1 rounded-lg px-3 py-2 text-sm text-primary border border-secondary bg-transparent hover:bg-surface-hover" data-turbo-frame="modal" href="/plaid_items/{{ bank.id }}/edit">Update</a>{% endif %}
+        <form class="button_to" method="post" action="/plaid_items/{{ bank.id }}/sync"><button aria-label="Sync" title="Sync" class="inline-flex items-center justify-center w-8 h-8 rounded-md hover:bg-gray-100 theme-dark:hover:bg-gray-700">{{ crate::web::ui::icon("refresh-cw", "w-4 h-4 fg-gray") }}</button></form>
+        <form class="button_to" method="post" action="/plaid_items/{{ bank.id }}"><input type="hidden" name="_method" value="delete"><button aria-label="Delete connection" title="Delete connection" class="inline-flex items-center justify-center w-8 h-8 rounded-md hover:bg-red-tint-5" data-turbo-confirm="{{ crate::web::ui::confirm_delete(&bank.name) }}">{{ crate::web::ui::icon("trash-2", "w-4 h-4 text-destructive") }}</button></form>
+      </div>
+    </summary>
+    {% if !bank.is_leaving %}
+    {% if bank.groups.is_empty() %}<p class="p-4 text-center text-secondary text-sm">No accounts yet. They appear after the first sync.</p>{% else %}{% call groups(bank.groups) %}{% endcall %}{% endif %}
+    {% endif %}
   </details>
   {% endfor %}
   {% if !manual.is_empty() %}

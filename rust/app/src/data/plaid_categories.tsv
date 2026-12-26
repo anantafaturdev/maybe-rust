@@ -1,0 +1,93 @@
+income_dividends	dividend|stock income|dividend income|dividend earnings	income|revenue|earnings
+income_interest_earned	interest|bank interest|interest earned|interest income	income|revenue|earnings
+income_retirement_pension	retirement|pension	income|revenue|earnings
+income_tax_refund	tax refund	income|revenue|earnings
+income_unemployment	unemployment	income|revenue|earnings
+income_wages	wage|salary|paycheck	income|revenue|earnings
+income_other_income	other income|misc income	income|revenue|earnings
+loan_payments_car_payment	car payment|auto loan	loan payment|debt payment|loan|debt|payment
+loan_payments_credit_card_payment	credit card|card payment	loan payment|debt payment|loan|debt|payment
+loan_payments_personal_loan_payment	personal loan|loan payment	loan payment|debt payment|loan|debt|payment
+loan_payments_mortgage_payment	mortgage|home loan	loan payment|debt payment|loan|debt|payment
+loan_payments_student_loan_payment	student loan|education loan	loan payment|debt payment|loan|debt|payment
+loan_payments_other_payment	loan|loan payment	loan payment|debt payment|loan|debt|payment
+bank_fees_atm_fees	atm fee|withdrawal fee	bank fee|service charge|fee|misc fees
+bank_fees_foreign_transaction_fees	foreign fee|international fee	bank fee|service charge|fee|misc fees
+bank_fees_insufficient_funds	nsf fee|overdraft	bank fee|service charge|fee|misc fees
+bank_fees_interest_charge	interest charge|finance charge	bank fee|service charge|fee|misc fees
+bank_fees_overdraft_fees	overdraft fee	bank fee|service charge|fee|misc fees
+bank_fees_other_bank_fees	bank fee|service charge	bank fee|service charge|fee|misc fees
+entertainment_casinos_and_gambling	casino|gambling	entertainment|recreation
+entertainment_music_and_audio	music|concert	entertainment|recreation
+entertainment_sporting_events_amusement_parks_and_museums	event|amusement|museum	entertainment|recreation
+entertainment_tv_and_movies	movie|streaming	entertainment|recreation
+entertainment_video_games	game|gaming	entertainment|recreation
+entertainment_other_entertainment	entertainment|recreation	entertainment|recreation
+food_and_drink_beer_wine_and_liquor	alcohol|liquor|beer|wine|bar|pub	food|dining|food and drink|food & drink
+food_and_drink_coffee	coffee|cafe|coffee shop	food|dining|food and drink|food & drink
+food_and_drink_fast_food	fast food|takeout	food|dining|food and drink|food & drink
+food_and_drink_groceries	grocery|supermarket|grocery store	food|dining|food and drink|food & drink
+food_and_drink_restaurant	restaurant|dining	food|dining|food and drink|food & drink
+food_and_drink_vending_machines	vending	food|dining|food and drink|food & drink
+food_and_drink_other_food_and_drink	food|drink	food|dining|food and drink|food & drink
+general_merchandise_bookstores_and_newsstands	book|newsstand	shopping|retail
+general_merchandise_clothing_and_accessories	clothing|apparel	shopping|retail
+general_merchandise_convenience_stores	convenience	shopping|retail
+general_merchandise_department_stores	department store	shopping|retail
+general_merchandise_discount_stores	discount store	shopping|retail
+general_merchandise_electronics	electronic|computer	shopping|retail
+general_merchandise_gifts_and_novelties	gift|souvenir	shopping|retail
+general_merchandise_office_supplies	office supply	shopping|retail
+general_merchandise_online_marketplaces	online shopping	shopping|retail
+general_merchandise_pet_supplies	pet supply|pet food	shopping|retail
+general_merchandise_sporting_goods	sporting good|sport	shopping|retail
+general_merchandise_superstores	superstore|retail	shopping|retail
+general_merchandise_tobacco_and_vape	tobacco|smoke	shopping|retail
+general_merchandise_other_general_merchandise	shopping|merchandise	shopping|retail
+home_improvement_furniture	furniture|furnishing	home|house|house renovation|home improvement|renovation
+home_improvement_hardware	hardware|tool	home|house|house renovation|home improvement|renovation
+home_improvement_repair_and_maintenance	repair|maintenance	home|house|house renovation|home improvement|renovation
+home_improvement_security	security|alarm	home|house|house renovation|home improvement|renovation
+home_improvement_other_home_improvement	home improvement|renovation	home|house|house renovation|home improvement|renovation
+medical_dental_care	dental|dentist	medical|healthcare|health
+medical_eye_care	eye|optometrist	medical|healthcare|health
+medical_nursing_care	nursing|care	medical|healthcare|health
+medical_pharmacies_and_supplements	pharmacy|prescription	medical|healthcare|health
+medical_primary_care	doctor|medical	medical|healthcare|health
+medical_veterinary_services	vet|veterinary	medical|healthcare|health
+medical_other_medical	medical|healthcare	medical|healthcare|health
+personal_care_gyms_and_fitness_centers	gym|fitness|exercise|sport	personal care|grooming
+personal_care_hair_and_beauty	salon|beauty	personal care|grooming
+personal_care_laundry_and_dry_cleaning	laundry|cleaning	personal care|grooming
+personal_care_other_personal_care	personal care|grooming	personal care|grooming
+general_services_accounting_and_financial_planning	accountant|financial advisor	service|professional service
+general_services_automotive	auto repair|mechanic|vehicle|car|car care|car maintenance|vehicle maintenance	service|professional service
+general_services_childcare	childcare|daycare	service|professional service
+general_services_consulting_and_legal	legal|attorney	service|professional service
+general_services_education	education|tuition	service|professional service
+general_services_insurance	insurance|premium	service|professional service
+general_services_postage_and_shipping	shipping|postage	service|professional service
+general_services_storage	storage	service|professional service
+general_services_other_general_services	service	service|professional service
+government_and_non_profit_donations	donation|charity|charitable|charitable donation|giving|gifts and donations|gifts & donations	government|non-profit
+government_and_non_profit_government_departments_and_agencies	government|agency	government|non-profit
+government_and_non_profit_tax_payment	tax payment|tax	government|non-profit
+government_and_non_profit_other_government_and_non_profit	government|non-profit	government|non-profit
+transportation_bikes_and_scooters	bike|scooter	transportation|travel
+transportation_gas	gas|fuel	transportation|travel
+transportation_parking	parking	transportation|travel
+transportation_public_transit	transit|bus	transportation|travel
+transportation_taxis_and_ride_shares	taxi|rideshare	transportation|travel
+transportation_tolls	toll	transportation|travel
+transportation_other_transportation	transportation|travel	transportation|travel
+travel_flights	flight|airfare	travel|vacation|trip|sabbatical
+travel_lodging	hotel|lodging	travel|vacation|trip|sabbatical
+travel_rental_cars	rental car	travel|vacation|trip|sabbatical
+travel_other_travel	travel|trip	travel|vacation|trip|sabbatical
+rent_and_utilities_gas_and_electricity	utility|electric	utilities|housing|house|home|rent|rent & utilities
+rent_and_utilities_internet_and_cable	internet|cable	utilities|housing|house|home|rent|rent & utilities
+rent_and_utilities_rent	rent|lease	utilities|housing|house|home|rent|rent & utilities
+rent_and_utilities_sewage_and_waste_management	sewage|waste	utilities|housing|house|home|rent|rent & utilities
+rent_and_utilities_telephone	phone|telephone	utilities|housing|house|home|rent|rent & utilities
+rent_and_utilities_water	water	utilities|housing|house|home|rent|rent & utilities
+rent_and_utilities_other_utilities	utility	utilities|housing|house|home|rent|rent & utilities

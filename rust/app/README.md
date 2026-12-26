@@ -76,13 +76,7 @@ Programs use `/api/v1`, with the same addresses and answers as the Rails app: ac
 
 ### Uploaded files and exports
 
-They are in the folder `storage` next to the database (`STORAGE_DIR`), or in a bucket, with the settings of the Rails app. Files are named as Rails names them, so an existing bucket can stay in use.
-
-| `ACTIVE_STORAGE_SERVICE` | Settings |
-|---|---|
-| `local` (default) | |
-| `amazon` | `S3_BUCKET`, `S3_ACCESS_KEY_ID`, `S3_SECRET_ACCESS_KEY`, `S3_REGION` (`us-east-1`). `S3_ENDPOINT` for another server that speaks S3 |
-| `cloudflare` | `CLOUDFLARE_ACCOUNT_ID`, `CLOUDFLARE_BUCKET`, `CLOUDFLARE_ACCESS_KEY_ID`, `CLOUDFLARE_SECRET_ACCESS_KEY` |
+They are in the folder `storage` next to the database, or in the one that `STORAGE_DIR` names. Files are named as Rails names them, so the folder of the Rails app can be copied over.
 
 ### Data
 
@@ -100,7 +94,7 @@ The app runs as user 65532. A new named volume gets the right owner by itself. A
 
 ### Backup
 
-`./backup.sh /backups/maybe-2026-12-26` makes a new folder with the database, its key, the uploaded files and exports, and the rules of the Gmail import. The app keeps running. `CONTAINER` names the container, `maybe-rust` if it is not set. Files in a bucket are not included. The folder holds everything somebody needs to read the data and to sign in, so keep it private.
+`./backup.sh /backups/maybe-2026-12-26` makes a new folder with the database, its key, the uploaded files and exports, and the rules of the Gmail import. The app keeps running. `CONTAINER` names the container, `maybe-rust` if it is not set. The folder holds everything somebody needs to read the data and to sign in, so keep it private.
 
 **Do not copy `app.sqlite3` yourself while the app runs.** What was saved last is only in `app.sqlite3-wal`, so the copy would silently miss it. `app backup OUT` makes a complete copy of the database, and `docker exec maybe-rust /app backup - > app.sqlite3` does it for a container.
 

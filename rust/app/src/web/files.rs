@@ -1,5 +1,6 @@
 //! Sends stored files to the browser, a part at a time, so that the memory does not grow with the file.
 
+use std::fs::File;
 use std::io::{self, Read};
 use std::pin::Pin;
 use std::task::{Context, Poll};
@@ -16,8 +17,6 @@ use crate::storage::Stored;
 
 const PART: u64 = 64 * 1024;
 
-type Content = Box<dyn Read + Send>;
-
 struct Parts(Receiver<io::Result<Vec<u8>>>);
 
 impl Stream for Parts {
@@ -33,14 +32,14 @@ pub fn send(file: Stored) -> Response {
     let (sender, parts) = channel(1);
     Handle::current().spawn(read(file.content, sender));
     let mut response = Body::from_stream(Parts(parts)).into_response();
-    if let Some(length) = file.length {
-        response.headers_mut().insert(CONTENT_LENGTH, length.into());
-    }
+    response
+        .headers_mut()
+        .insert(CONTENT_LENGTH, file.length.into());
     response
 }
 
 /// Reads the next part when the browser has taken the one before. A slow browser does not keep a worker thread.
-async fn read(mut content: Content, sender: Sender<io::Result<Vec<u8>>>) {
+async fn read(mut content: File, sender: Sender<io::Result<Vec<u8>>>) {
     loop {
         let done = spawn_blocking(move || {
             let mut part = Vec::new();

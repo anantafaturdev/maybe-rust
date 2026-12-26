@@ -19,7 +19,7 @@ pub struct New<'a> {
     pub filename: &'a str,
     pub content_type: &'a str,
     pub size: u64,
-    /// Where the file is, as `Storage::service` says.
+    /// Where the file is, `storage::SERVICE`.
     pub service: &'a str,
 }
 

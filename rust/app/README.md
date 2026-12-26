@@ -46,6 +46,10 @@ Everything is in the volume `/data`: the database `app.sqlite3`, while the app r
 
 The app runs as user 65532. A new named volume gets the right owner by itself. A folder of the host needs `chown 65532:65532 <folder>`, or start the container with `--user` and the owner of the folder.
 
+### Balances
+
+The charts read the table `balances`, which the app calculates from entries, holdings and exchange rates. At the start it does so for accounts that have no balances yet. `app balances FILE` calculates all of them and prints how many rows were new, changed or removed. Rows that are already right are left alone, so on a file that was just imported, those numbers are the differences from the Rails app.
+
 ### Health and memory
 
 `docker ps` shows whether the app answers. The check is `/app health`, which asks for `/up`.

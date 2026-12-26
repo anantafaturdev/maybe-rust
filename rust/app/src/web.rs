@@ -30,6 +30,7 @@ use crate::config::Config;
 use crate::db::{Database, Pool};
 use crate::error::{Error, Result};
 use crate::mail::Mailer;
+use crate::model::{balance, period};
 use assets::Assets;
 use request::{Handler, on};
 
@@ -56,6 +57,12 @@ pub fn serve(file: &Path, config: Config) -> Result<()> {
     database
         .check_writable()
         .map_err(|error| error.at(file.display()))?;
+    let db = Pool::new(database);
+    // Rails leaves an account without balances until something in it changes. The import copies it like that.
+    let changes = balance::update_all(&db, period::today(None), true)?;
+    if changes.accounts > 0 {
+        println!("accounts without balances: {changes}");
+    }
     let mut secret_file = file.as_os_str().to_owned();
     secret_file.push(".secret");
     let secret = Secret::load(Path::new(&secret_file))?;
@@ -63,7 +70,7 @@ pub fn serve(file: &Path, config: Config) -> Result<()> {
         .enable_all()
         .max_blocking_threads(WORKERS)
         .build()?;
-    runtime.block_on(run(database, secret, config))
+    runtime.block_on(run(db, secret, config))
 }
 
 /// Whether the web server on this machine answers. The container has no other program that could ask.
@@ -77,10 +84,10 @@ pub fn check_health(port: u16) -> Result<bool> {
     Ok(answer.starts_with("HTTP/1.1 200 "))
 }
 
-async fn run(database: Database, secret: Secret, config: Config) -> Result<()> {
+async fn run(db: Pool, secret: Secret, config: Config) -> Result<()> {
     let address = SocketAddr::from((Ipv4Addr::UNSPECIFIED, config.port));
     let app = Arc::new(App {
-        db: Pool::new(database),
+        db,
         secret,
         mailer: Mailer::new(&config, Handle::current())?,
         assets: Assets::load(config.assets.as_deref())?,

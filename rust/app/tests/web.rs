@@ -101,9 +101,9 @@ fn run(file: &Path, smtp_port: u16) -> (Child, u16) {
         .stderr(Stdio::null())
         .spawn()
         .unwrap();
-    let mut line = String::new();
-    BufReader::new(process.stdout.take().unwrap())
-        .read_line(&mut line)
+    let mut lines = BufReader::new(process.stdout.take().unwrap()).lines();
+    let line = lines
+        .find_map(|line| line.ok().filter(|line| line.starts_with("listening on")))
         .unwrap();
     let address = line.split([' ', ',']).nth(2).unwrap();
     (
@@ -764,4 +764,18 @@ fn first_start_and_health_check() {
     server.wait().unwrap();
     assert!(healthy);
     assert!(file.exists());
+}
+
+#[test]
+fn calculates_missing_balances_at_the_start() {
+    let server = Server::start(
+        "balances",
+        "INSERT INTO families (id, created_at, updated_at) VALUES (zeroblob(16), '', '');
+         INSERT INTO accounts (id, family_id, accountable_type, currency, balance, created_at, updated_at)
+             VALUES (zeroblob(16), zeroblob(16), 'Depository', 'USD', 0, '', '');
+         INSERT INTO entries (account_id, entryable_type, entryable_id, amount, currency, date, name, created_at, updated_at)
+             VALUES (zeroblob(16), 'Transaction', randomblob(16), -50000, 'USD', '2026-01-02', '', '', '');",
+    );
+    assert_eq!(server.value("SELECT count(*) FROM balances"), 2);
+    assert_eq!(server.value("SELECT balance FROM accounts"), 50_000);
 }

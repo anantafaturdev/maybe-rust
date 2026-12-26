@@ -136,3 +136,89 @@ fn only_admins_of_the_household_get_an_export() {
     }
     assert_eq!(server.browser().get(&path).location, "/sessions/new");
 }
+
+/// An import with `rows` rows, where the category changes with every one, after the form for the columns was sent.
+fn configured(browser: &mut super::Browser, rows: usize) -> (String, super::Page) {
+    let import = new_import(browser);
+    let lines = (0..rows).map(|row| format!("2026-12-01,-1,File {row:04}\n"));
+    let text = format!("Date,Amount,Category\n{}", lines.collect::<String>());
+    let page = browser.post(
+        &format!("{import}/upload"),
+        &[("_method", "patch"), ("import[raw_file_str]", &text)],
+    );
+    assert!(page.location.contains("/configuration"));
+    let form = [
+        ("_method", "patch"),
+        ("import[date_col_label]", "Date"),
+        ("import[date_format]", "%Y-%m-%d"),
+        ("import[amount_col_label]", "Amount"),
+        ("import[category_col_label]", "Category"),
+    ];
+    let page = browser.post(&format!("{import}/configuration"), &form);
+    (import, page)
+}
+
+#[test]
+fn assignments_are_shown_in_pages() {
+    let server = Server::start("import-pages", &format!("{PEOPLE}{ACCOUNTS}"));
+    let mut browser = server.signed_in("admin@one.test");
+    let (import, page) = configured(&mut browser, 120);
+    assert!(page.location.ends_with("/clean"), "{}", page.location);
+    let show = |browser: &mut super::Browser, page: usize| {
+        let page = browser.get(&format!("{import}/confirm?step=1&page={page}"));
+        assert_eq!(page.status, 200);
+        page.body
+    };
+    let lines = |body: &str| body.matches("/mappings/").count();
+    let first = show(&mut browser, 1);
+    assert_eq!(lines(&first), 50);
+    assert!(first.contains("File 0000") && first.contains("Add as new category"));
+    let last = show(&mut browser, 3);
+    assert_eq!(lines(&last), 20);
+    assert!(last.contains("File 0119") && !last.contains("File 0000"));
+
+    // Saving a choice leads back to the same page, where it is chosen.
+    server.execute(
+        "INSERT INTO categories (family_id, name, color, lucide_icon, classification, created_at, updated_at)
+         VALUES (unhex(printf('%032x', 1)), 'Known', '#fff', 'shapes', 'expense', '', '')",
+    );
+    let known = show(&mut browser, 3);
+    let known = known.split("\">Known<").next().unwrap();
+    let known = known.rsplit("value=\"").next().unwrap().to_owned();
+    let mapping = last
+        .split("/mappings/")
+        .nth(1)
+        .unwrap()
+        .split('"')
+        .next()
+        .unwrap();
+    let page = browser.send(
+        "POST",
+        &format!("{import}/mappings/{mapping}"),
+        &format!("Referer: http://maybe.test{import}/confirm?step=1&page=3\r\n"),
+        &format!("_method=patch&import_mapping[mappable_id]={known}"),
+    );
+    assert!(page.location.ends_with("/confirm?step=1&page=3"));
+    assert!(show(&mut browser, 3).contains(&format!("value=\"{known}\" selected")));
+
+    // The more a household has, the fewer lines there are, because each one has all choices.
+    server.execute(
+        "WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 3000)
+         INSERT INTO categories (family_id, name, color, lucide_icon, classification, created_at, updated_at)
+         SELECT unhex(printf('%032x', 1)), 'Own ' || i, '#fff', 'shapes', 'expense', '', '' FROM n",
+    );
+    let page = show(&mut browser, 1);
+    assert_eq!(lines(&page), 10);
+    assert!(page.len() < 5_000_000, "{}", page.len());
+}
+
+#[test]
+fn a_file_that_is_too_large_is_refused_before_its_rows_are_kept() {
+    let server = Server::start("import-large", &format!("{PEOPLE}{ACCOUNTS}"));
+    let mut browser = server.signed_in("admin@one.test");
+    let (import, page) = configured(&mut browser, 501);
+    assert_eq!(page.location, format!("{import}/configuration"));
+    let page = browser.get(&page.location).body;
+    assert!(page.contains("more than 500 different values"));
+    assert_eq!(server.value("SELECT count(*) FROM import_rows"), 0);
+}

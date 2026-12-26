@@ -321,7 +321,7 @@ Notes on background work:
 
 ### Phase 5: Integrations
 - [x] AI chat, auto-categorization, merchant detection, with any OpenAI-compatible service (tests/web/ai.rs and chats.rs against fake services with recorded and invented answers, the 2 AI chat tests in chat_settings.spec.mjs, and tests/demo_assistant.rs, where the 4 lookup functions answer like those of Rails. Not tried against a real service)
-- [ ] Plaid, US and EU
+- [x] Plaid, US and EU (tests/web/plaid.rs against a fake Plaid with recorded answers, and plaid.spec.mjs with a stand-in for Plaid's window. Never tried against the real Plaid, so accounts still have to be checked)
 - [x] Public API, OAuth, API keys, rate limits (tests/web/api.rs, oauth.rs and chats.rs, api.spec.mjs, and tests/demo_api.rs, where 43 saved answers of Rails on the demo data are the same)
 
 Notes on the AI:
@@ -333,6 +333,15 @@ Notes on the AI:
   - HTML and pictures in an answer are not shown, and only web and mail links work, because a model reads names that others chose.
   - Merchants found by the AI have no logo, because the site for logos is gone.
   - A message needs the consent also when the form is sent by hand. Rails checks it only for further messages.
+
+Notes on Plaid:
+
+- Keys and settings are those of the Rails app. The recorded answers are from its test cassettes, except the transactions, which it has none of and were written for these tests.
+- A bank that sends the browser to its own site to sign in (OAuth, common in the EU) returns to `/accounts`, and Plaid's window is not opened again there. The Rails app does the same.
+- **Different from Rails:**
+  - Access tokens are stored encrypted. Tokens that the importer copied are encrypted at the next start.
+  - A sync is saved as a whole or not at all. Rails saves what it can and only reports the rest.
+  - The securities of an investment account are kept also when it has holdings but no transactions.
 
 Notes on the API:
 

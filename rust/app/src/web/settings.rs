@@ -16,7 +16,6 @@ use crate::model::attachment::{self, PROFILE_IMAGE};
 use crate::model::family::Family;
 use crate::model::invitation::Invitation;
 use crate::model::options::{self, Options};
-use crate::model::plaid::Item;
 use crate::model::user::{self, Changes, User};
 use crate::model::{household, setting, sync};
 use crate::storage;
@@ -234,11 +233,7 @@ pub fn reset(request: &mut Request, current: &Current) -> Result<Response> {
         return redirect("/settings/profile");
     }
     let family = current.family.id;
-    let (files, banks) = request.app.db.write(|db| {
-        let banks = Item::all_in(db, family)?;
-        Ok((household::reset(db, family)?, banks))
-    })?;
-    request.app.plaid_forget_later(&banks)?;
+    let files = request.app.db.write(|db| household::reset(db, family))?;
     request.app.storage.delete_all(&files);
     request.notice("Your account has been reset.");
     redirect("/settings/profile")
@@ -247,18 +242,14 @@ pub fn reset(request: &mut Request, current: &Current) -> Result<Response> {
 /// Deletes the signed-in user, and the household if nobody else is in it.
 pub fn delete_user(request: &mut Request, current: &Current) -> Result<Response> {
     let user = &current.user;
-    let (files, banks) = request.app.db.write(|db| {
+    let files = request.app.db.write(|db| {
         let others = User::all_in(db, user.family_id)?.len() > 1;
         Ok(match (others, user.is_admin()) {
-            (true, true) => (None, Vec::new()),
-            (true, false) => (Some(household::delete_user(db, user)?), Vec::new()),
-            (false, _) => {
-                let banks = Item::all_in(db, user.family_id)?;
-                (Some(household::delete(db, user.family_id)?), banks)
-            }
+            (true, true) => None,
+            (true, false) => Some(household::delete_user(db, user)?),
+            (false, _) => Some(household::delete(db, user.family_id)?),
         })
     })?;
-    request.app.plaid_forget_later(&banks)?;
     let Some(files) = files else {
         request.alert(
             "Admin cannot delete account while other users are present. Please delete all members first.",

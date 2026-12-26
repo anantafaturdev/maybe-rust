@@ -46,8 +46,6 @@ zip = { version = "9.10.1", default-features = false, features = ["deflate"] }
 mail-parser = "0.11"
 serde = { version = "1", features = ["derive"] }
 webpki-roots = "1"
-# Encrypts bank access tokens and checks the signature of Plaid webhooks. Already used by rustls.
-ring = "0.17"
 # Turns what the chat model writes into HTML.
 pulldown-cmark = { version = "0.13", default-features = false, features = ["html"] }
 pulldown-cmark-escape = "0.11"

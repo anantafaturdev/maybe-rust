@@ -613,12 +613,10 @@ fn the_list_of_accounts() {
     let server = Server::start("account-list", &sql);
     let mut browser = server.signed_in("member@one.test");
     let page = browser.get("/accounts").body;
-    assert!(
-        page.contains("First Bank") && page.contains("Other accounts") && !page.contains("Secret")
-    );
+    assert!(page.contains("Other accounts") && !page.contains("Secret"));
     let (linked, card) = (path("/accounts", 20, ""), path("/accounts", 21, ""));
 
-    // A bank decides about its accounts.
+    // An account that was linked to a bank, in imported data.
     let page = browser.get(&linked).body;
     assert!(
         page.contains("Lunch &#60;b&#62;")

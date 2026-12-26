@@ -27,22 +27,11 @@ pub struct Config {
     /// Emails about payments are read if this is set.
     pub gmail: Option<Gmail>,
     /// Bank connections in the US and Canada, and in the EU. Each is only there with its keys.
-    pub plaid: Option<Plaid>,
-    pub plaid_eu: Option<Plaid>,
     /// The chat, categories and merchants are only there with a key.
     pub ai: Option<Ai>,
     /// Where prices come from. Only tests need another address.
     pub bitcoin_url: String,
     pub fund_url: String,
-}
-
-/// The keys of a Plaid account, with the names that the Rails app uses.
-#[derive(Clone)]
-pub struct Plaid {
-    pub client_id: String,
-    pub secret: String,
-    /// Such as `https://sandbox.plaid.com`.
-    pub url: String,
 }
 
 /// An OpenAI-compatible service, with the names that the Rails app uses.
@@ -130,24 +119,6 @@ impl Config {
             }
             None => None,
         };
-        let environment = text("PLAID_ENV").unwrap_or_else(|| "sandbox".into());
-        if !["sandbox", "development", "production"].contains(&environment.as_str()) {
-            return Err("PLAID_ENV must be sandbox, development or production".into());
-        }
-        // Only tests need another address.
-        let url = text("PLAID_URL").unwrap_or_else(|| format!("https://{environment}.plaid.com"));
-        let plaid = |client_id, secret| {
-            let (client_id, secret) = text(client_id).zip(text(secret))?;
-            Some(Plaid {
-                client_id,
-                secret,
-                url: url.clone(),
-            })
-        };
-        let (plaid, plaid_eu) = (
-            plaid("PLAID_CLIENT_ID", "PLAID_SECRET"),
-            plaid("PLAID_EU_CLIENT_ID", "PLAID_EU_SECRET"),
-        );
         let ai = text("OPENAI_ACCESS_TOKEN").map(|token| Ai {
             token,
             base_url: text("OPENAI_BASE_URL").unwrap_or_else(|| "https://api.openai.com".into()),
@@ -155,8 +126,6 @@ impl Config {
             fast_model: text("OPENAI_FAST_MODEL").unwrap_or_else(|| "gpt-4.1-mini".into()),
         });
         Ok(Self {
-            plaid,
-            plaid_eu,
             ai,
             bucket: bucket()?,
             gmail,

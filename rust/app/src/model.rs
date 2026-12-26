@@ -30,7 +30,6 @@ pub mod merchant;
 pub mod oauth;
 pub mod options;
 pub mod period;
-pub mod plaid;
 pub mod portfolio;
 pub mod rule;
 pub mod series;

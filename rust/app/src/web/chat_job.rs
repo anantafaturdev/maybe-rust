@@ -51,7 +51,8 @@ impl Answer<'_> {
                 Ok(message)
             })?;
             app.live.send(self.user, &chats::stop_thinking(chat));
-            app.live.send(self.user, &chats::show_message(&app.assets, &message));
+            app.live
+                .send(self.user, &chats::show_message(&app.assets, &message));
             self.message = Some(message);
             (self.sent, self.saved) = (Instant::now(), Instant::now());
             return Ok(());
@@ -75,7 +76,9 @@ impl Answer<'_> {
                 .write(|db| chat::write(db, id, &self.text, is_complete))?;
             self.saved = Instant::now();
         }
-        self.app.live.send(self.user, &chats::show_message(&self.app.assets, message));
+        self.app
+            .live
+            .send(self.user, &chats::show_message(&self.app.assets, message));
         self.sent = Instant::now();
         Ok(())
     }

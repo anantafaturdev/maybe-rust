@@ -10,7 +10,6 @@ use rusqlite::Connection;
 
 use super::access::missing;
 use super::layout::Layout;
-use super::plaid::{self, State};
 use super::request::{Current, Request, redirect};
 use super::ui::{self, Page, Pages};
 use crate::error::Result;
@@ -20,7 +19,6 @@ use crate::model::activity::{self, Day};
 use crate::model::details::{Address, Details};
 use crate::model::entry::{self, Entry, Kind};
 use crate::model::period::Period;
-use crate::model::plaid::{self as bank, Item};
 use crate::model::series::{Part, Series, Trend};
 use crate::model::{exchange_rate, options, sync, valuation};
 use crate::money::{Amount, Currency, Rate};
@@ -31,19 +29,10 @@ const LIST: &str = "/accounts";
 #[template(path = "accounts/index.html")]
 struct Index<'a> {
     page: Page<'a>,
-    banks: Vec<Bank>,
     manual: Vec<Group>,
 }
 
 /// The accounts of one kind, with their balances.
-struct Bank {
-    id: Id,
-    name: String,
-    state: plaid::State,
-    is_leaving: bool,
-    groups: Vec<Group>,
-}
-
 struct Group {
     kind: &'static AccountKind,
     accounts: Vec<(Account, String)>,
@@ -105,25 +94,9 @@ struct Row<'a> {
 pub fn index(request: &mut Request, current: &Current) -> Result<Response> {
     let family = &current.family;
     let page = request.app.db.read(|db| {
-        let mut accounts = Account::all_in(db, family.id)?;
-        let mut banks = Vec::new();
-        for item in Item::all_in(db, family.id)? {
-            let ids = bank::account_ids(db, item.id)?;
-            let (own, others) = accounts
-                .into_iter()
-                .partition(|account| ids.contains(&account.id));
-            accounts = others;
-            banks.push(Bank {
-                id: item.id,
-                state: plaid::state(db, &item)?,
-                is_leaving: item.is_leaving,
-                name: item.name,
-                groups: groups(own, &family.locale),
-            });
-        }
+        let accounts = Account::all_in(db, family.id)?;
         Ok(Index {
             page: request.page(Some(current)),
-            banks,
             manual: groups(accounts, &family.locale),
         })
     })?;
@@ -471,11 +444,7 @@ pub fn sync(request: &mut Request, current: &Current) -> Result<Response> {
         None => missing(request, current),
         Some(account) => {
             let family = current.family.id;
-            // A linked account is brought up to date by asking its bank.
-            match request.app.db.read(|db| bank::item_of(db, account.id))? {
-                Some(item) => request.app.plaid_sync_later(family, item)?,
-                None => request.app.sync_account_later(family, account.id)?,
-            }
+            request.app.sync_account_later(family, account.id)?;
             redirect(&request.page_behind_or(&format!("{LIST}/{}", account.id)))
         }
     }

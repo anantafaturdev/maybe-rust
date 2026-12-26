@@ -315,15 +315,25 @@ Notes on background work:
 - Imports are published and reverted by a job, each in one write, so a file is imported completely or not at all. An import or export whose job is given up is marked as failed.
 - The Gmail import runs as a scheduled job and is not retried. The next run, a quarter of an hour later, reads the same emails. See [`rust/app/README.md`](../rust/app/README.md) for its settings and the file of rules.
 - **Different from Rails:** an invitation is sent by email when a mail server is set. The Rails app does not send it when self-hosted.
-- **Different from Rails:** after a Gmail import only the rules that are switched on run, and nothing is categorized by AI until Phase 5.
+- **Different from Rails:** after a Gmail import only the rules that are switched on run. What they leave without a category is for the AI, as in the live app.
 - **Different from Rails:** a quantity or price that is not a number is pointed out on the Clean page. An empty currency cell means the currency of the household. A trade import does not look up the exchange of a ticker. An export is downloaded from the app itself.
 
 **Done when:** a full sync and a 10,000-row import stay within target, and the same emails give the same transactions in both apps.
 
 ### Phase 5: Integrations
-- [ ] AI chat, auto-categorization, merchant detection, with any OpenAI-compatible service
+- [x] AI chat, auto-categorization, merchant detection, with any OpenAI-compatible service (tests/web/ai.rs and chats.rs against fake services with recorded and invented answers, the 2 AI chat tests in chat_settings.spec.mjs, and tests/demo_assistant.rs, where the 4 lookup functions answer like those of Rails. Not tried against a real service)
 - [ ] Plaid, US and EU
 - [ ] Public API, OAuth, API keys, rate limits
+
+Notes on the AI:
+
+- The chat uses Chat Completions and keeps the live app's limits: 5 lookup rounds, then one answer without functions, and the last 20 messages of answered questions. Categories and merchants use the Responses API, 20 transactions at a time.
+- Chat answers have a queue of their own, so nobody waits for a sync or an import to end.
+- **Different from Rails:**
+  - An answer that fails halfway is removed, so that Retry works. Rails keeps the half answer, and then Retry does nothing.
+  - HTML and pictures in an answer are not shown, and only web and mail links work, because a model reads names that others chose.
+  - Merchants found by the AI have no logo, because the site for logos is gone.
+  - A message needs the consent also when the form is sent by hand. Rails checks it only for further messages.
 
 **Done when:** recorded responses pass and you have checked real accounts.
 

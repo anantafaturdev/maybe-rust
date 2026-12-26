@@ -1,0 +1,6 @@
+<turbo-frame id="title_chat_{{ id }}" class="block">
+  {% if is_edited %}<form action="/chats/{{ id }}" method="post" data-controller="auto-submit-form" data-auto-submit-form-trigger-event-value="blur">
+    <input type="hidden" name="_method" value="patch">
+    <input type="text" name="chat[title]" value="{{ title }}" aria-label="Title" autofocus data-auto-submit-form-target="auto" class="w-full rounded-md px-2 py-1 text-sm font-medium bg-transparent">
+  </form>{% else %}<a href="/chats/{{ id }}" data-turbo-frame="sidebar_chat"><h3 class="truncate text-sm font-medium text-primary">{{ title }}</h3></a>{% endif %}
+</turbo-frame>

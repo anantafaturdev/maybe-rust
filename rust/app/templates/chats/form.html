@@ -1,0 +1,12 @@
+{# `action` and `field` differ between a new chat and one that has messages. #}
+{% macro chat_form(action, field) %}
+<div id="chat-form" class="space-y-2">
+  <form class="flex lg:flex-col gap-2 bg-container px-2 py-1.5 rounded-full lg:rounded-lg shadow-border-xs" data-chat-target="form" action="{{ action }}" method="post">
+    <textarea name="{{ field }}" placeholder="Ask anything ..." aria-label="Message" required class="w-full border-0 focus:ring-0 text-sm resize-none px-1 bg-transparent" data-chat-target="input" data-action="input->chat#autoResize keydown->chat#handleInputKeyDown" rows="1"></textarea>
+    <div class="flex items-center justify-end gap-1">
+      <button type="submit" aria-label="Send" class="inline-flex items-center justify-center w-8 h-8 rounded-md hover:bg-gray-100 theme-dark:hover:bg-gray-700">{{ crate::web::ui::icon("arrow-up", "w-5 h-5 fg-gray") }}</button>
+    </div>
+  </form>
+  <p class="text-xs text-secondary">AI responses are informational only and are not financial advice.</p>
+</div>
+{% endmacro %}

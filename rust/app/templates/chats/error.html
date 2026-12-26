@@ -1,0 +1,6 @@
+<div id="chat-error" class="px-3 py-2 bg-red-100 border border-red-500 rounded-lg">
+  <div class="flex items-center justify-between gap-2">
+    <p class="text-xs text-red-500">Failed to generate response.  Please try again.</p>
+    <form class="button_to" method="post" action="/chats/{{ chat }}/retry"><button class="font-medium whitespace-nowrap rounded-lg px-3 py-2 text-sm text-inverse bg-inverse hover:bg-inverse-hover">Retry</button></form>
+  </div>
+</div>

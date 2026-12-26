@@ -11,6 +11,7 @@ pub mod balance_sheet;
 pub mod budget;
 pub mod cashflow;
 pub mod category;
+pub mod chat;
 pub mod comparison;
 pub mod details;
 pub mod enrich;

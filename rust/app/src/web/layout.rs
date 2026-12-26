@@ -41,6 +41,10 @@ pub struct Layout<'a> {
     pub sheet: BalanceSheet,
     /// The open tab of the account list.
     tab: &'static str,
+    /// Whether there is an AI service.
+    pub has_ai: bool,
+    /// What the chat in the sidebar shows first.
+    chat: String,
     /// The last one is the page itself.
     pub breadcrumbs: &'static [&'static str],
 }
@@ -67,8 +71,20 @@ impl<'a> Layout<'a> {
             current,
             sheet: BalanceSheet::load(db, &current.family, current.family.today())?,
             tab: known_tab(wanted).unwrap_or("asset"),
+            has_ai: request.app.ai.is_some(),
+            chat: match (request.param("chat_view"), current.user.last_viewed_chat) {
+                (Some("new"), _) => "/chats/new".into(),
+                (Some("all"), _) | (_, None) => "/chats".into(),
+                // The list of chats is where somebody left the last one.
+                _ if request.path == "/chats" => "/chats".into(),
+                (_, Some(chat)) => format!("/chats/{chat}"),
+            },
             breadcrumbs,
         })
+    }
+
+    pub fn chat_path(&self) -> &str {
+        &self.chat
     }
 
     pub fn tabs(&self) -> impl Iterator<Item = Tab<'_>> {

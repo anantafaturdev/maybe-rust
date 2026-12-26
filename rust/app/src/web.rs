@@ -9,6 +9,8 @@ mod api_keys;
 mod assets;
 mod budgets;
 mod categories;
+mod chat_job;
+mod chats;
 mod dashboard;
 mod enrich_job;
 mod exports;
@@ -17,6 +19,7 @@ mod imports;
 mod invitations;
 mod layout;
 mod live;
+mod markdown;
 mod onboarding;
 mod prices_job;
 mod properties;
@@ -77,6 +80,8 @@ struct App {
     gmail_rules: PathBuf,
     /// Wakes the worker.
     bell: worker::Bell,
+    /// Wakes the thread that answers in the chat.
+    chat_bell: worker::Bell,
     live: live::Live,
 }
 
@@ -148,6 +153,7 @@ async fn run(
         storage,
         gmail_rules,
         bell: worker::Bell::default(),
+        chat_bell: worker::Bell::default(),
         live: live::Live::default(),
         config,
     });
@@ -353,6 +359,20 @@ fn routes() -> Router<Arc<App>> {
         .route("/rules/{id}/edit", on(GET, SignedIn(rules::edit)))
         .route("/rules/{id}/confirm", on(GET, SignedIn(rules::confirm)))
         .route("/rules/{id}/apply", on(POST, SignedIn(rules::apply)))
+        .route(
+            "/chats",
+            on(GET, SignedIn(chats::index)).merge(on(POST, SignedIn(chats::create))),
+        )
+        .route("/chats/new", on(GET, SignedIn(chats::new)))
+        .route(
+            "/chats/{id}",
+            on(GET, SignedIn(chats::show_chat))
+                .merge(on(PATCH, SignedIn(chats::update)))
+                .merge(on(DELETE, SignedIn(chats::delete))),
+        )
+        .route("/chats/{id}/edit", on(GET, SignedIn(chats::edit)))
+        .route("/chats/{id}/retry", on(POST, SignedIn(chats::retry)))
+        .route("/chats/{id}/messages", on(POST, SignedIn(chats::say)))
         .route("/", on(GET, SignedIn(dashboard::home)))
         .route(
             "/accountable_sparklines/{kind}",

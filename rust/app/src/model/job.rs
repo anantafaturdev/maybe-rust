@@ -51,14 +51,18 @@ pub fn add(
     Ok(())
 }
 
-/// Takes the oldest job that is due, and marks it as running.
-pub fn take(db: &Connection) -> Result<Option<Job>> {
+/// An answer in the chat. It has a queue of its own, so that nobody waits for a sync to end.
+pub const CHAT: &str = "chat_answer";
+
+/// Takes the oldest job that is due, of the chat or of everything else, and marks it as running.
+pub fn take(db: &Connection, is_chat: bool) -> Result<Option<Job>> {
     Ok(db
         .query_row(
             "UPDATE app_jobs SET status = 'running', attempts = attempts + 1
-             WHERE id = (SELECT id FROM app_jobs WHERE status = 'pending' AND run_at <= ?1 ORDER BY run_at, id LIMIT 1)
+             WHERE id = (SELECT id FROM app_jobs WHERE status = 'pending' AND run_at <= ?1 AND (kind = ?2) = ?3
+                         ORDER BY run_at, id LIMIT 1)
              RETURNING id, kind, family_id, payload, attempts",
-            [now()],
+            params![now(), CHAT, is_chat],
             |row| {
                 let payload: String = row.get(3)?;
                 Ok(Job {
@@ -192,14 +196,14 @@ mod tests {
         add("a");
         add("a");
         add("b");
-        let first = take(&db).unwrap().unwrap();
+        let first = take(&db, false).unwrap().unwrap();
         assert_eq!(first.text("n"), "a");
         // The same again while it runs waits for its turn.
         add("a");
         // The app stops here.
         assert_eq!(resume(&db).unwrap(), 1);
         let mut seen = Vec::new();
-        while let Some(job) = take(&db).unwrap() {
+        while let Some(job) = take(&db, false).unwrap() {
             seen.push(job.text("n").to_owned());
             done(&db, job.id).unwrap();
         }
@@ -212,18 +216,18 @@ mod tests {
         let db = database();
         add(&db, "test", None, None, &json!({})).unwrap();
         for attempt in 1..=MOST_ATTEMPTS {
-            let job = take(&db).unwrap().unwrap();
+            let job = take(&db, false).unwrap().unwrap();
             assert_eq!(job.attempts, attempt);
             failed(&db, &job, "no", Some(Duration::ZERO)).unwrap();
         }
-        assert!(take(&db).unwrap().is_none());
+        assert!(take(&db, false).unwrap().is_none());
 
         add(&db, "crash", None, None, &json!({})).unwrap();
         for _ in 0..MOST_ATTEMPTS {
-            assert!(take(&db).unwrap().is_some());
+            assert!(take(&db, false).unwrap().is_some());
             resume(&db).unwrap();
         }
-        assert!(take(&db).unwrap().is_none());
+        assert!(take(&db, false).unwrap().is_none());
     }
 
     #[test]

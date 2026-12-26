@@ -210,15 +210,15 @@ pub fn is_own_site(headers: &HeaderMap) -> bool {
     }
 }
 
-/// The household of whoever is signed in, for requests that are not pages.
-pub fn signed_in_family(app: &App, headers: &HeaderMap) -> Result<Option<Id>> {
+/// The household and the id of whoever is signed in, for requests that are not pages.
+pub fn signed_in_ids(app: &App, headers: &HeaderMap) -> Result<Option<(Id, Id)>> {
     let token = cookie_of(headers, SESSION_COOKIE);
     let session = token.and_then(|token| app.secret.verify(Purpose::Session, token));
     let Some(session) = session.and_then(|value| value.parse::<Id>().ok()) else {
         return Ok(None);
     };
     app.db
-        .read(|db| Ok(User::find_by_session(db, session)?.map(|user| user.family_id)))
+        .read(|db| Ok(User::find_by_session(db, session)?.map(|user| (user.family_id, user.id))))
 }
 
 fn cookie_of<'a>(headers: &'a HeaderMap, name: &str) -> Option<&'a str> {

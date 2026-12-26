@@ -52,6 +52,8 @@ The charts read the table `balances`, which the app calculates from entries, hol
 
 `app holdings FILE` and `app balances FILE` calculate all accounts, and print how many rows were new, changed or removed. Run them in this order, because balances depend on holdings. Rows that are already right are left alone, so on a file that was just imported, those numbers are the differences from the Rails app.
 
+`app transfers FILE` finds transactions that are transfers between accounts, and prints how many are new. The app also does this at the start, after it calculated missing balances.
+
 ### Health and memory
 
 `docker ps` shows whether the app answers. The check is `/app health`, which asks for `/up`.

@@ -167,6 +167,12 @@ impl Amount {
         Self(stored.saturating_mul(Rate::ONE.0 * self.0.signum()))
     }
 
+    /// Whether it is 95% to 105% of a positive amount.
+    pub fn is_within_5_percent_of(self, other: Self) -> bool {
+        let difference = (self - other).abs().0;
+        other.0 > 0 && difference.saturating_mul(20) <= other.0
+    }
+
     pub fn is_zero(self) -> bool {
         self.0 == 0
     }
@@ -463,6 +469,26 @@ mod tests {
         assert_eq!(store(stored(-1).times(rate("1.5")).unwrap()).unwrap(), -2);
         assert_eq!(store(stored(1).times(rate("1.4")).unwrap()).unwrap(), 1);
         assert!(store(stored(i64::MAX) + stored(1)).is_err());
+    }
+
+    #[test]
+    fn five_percent() {
+        for (units, is_within) in [
+            (9_499, false),
+            (9_500, true),
+            (10_500, true),
+            (10_501, false),
+        ] {
+            assert_eq!(
+                stored(units).is_within_5_percent_of(stored(10_000)),
+                is_within
+            );
+        }
+        assert!(!stored(1).is_within_5_percent_of(Amount::ZERO));
+        assert!(!Amount::ZERO.is_within_5_percent_of(Amount::ZERO));
+        // The largest amounts that the database can hold.
+        assert!(stored(i64::MAX).is_within_5_percent_of(stored(i64::MAX)));
+        assert!(!stored(i64::MAX).is_within_5_percent_of(stored(i64::MAX / 2)));
     }
 
     #[test]

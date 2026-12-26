@@ -175,6 +175,24 @@ capture() { # demo | live [name]
   echo "saved in $out: $(du -sh "$out" | cut -f1), $(find "$out" -type f | wc -l) files"
 }
 
+# Saves which transfers the reference app finds when it knows none, in $REFERENCE_DIR/<demo or live>/matches. Uses a
+# database of its own, so the app can keep running.
+matches() { # demo | live
+  local out="$REFERENCE_DIR/$1/matches" query
+  start_db
+  recreate_db matches "input_$1"
+  sql matches <unmatch.sql
+  sql matches <<<"ANALYZE;"
+  rails_runner production matches match_transfers.rb
+  mkdir -p "$out"
+  query="SELECT inflow_transaction_id, outflow_transaction_id, status FROM transfers ORDER BY 1, 2"
+  sql matches <<<"COPY ($query) TO STDOUT (FORMAT csv);" >"$out/transfers.csv"
+  query="SELECT id, kind FROM transactions WHERE kind <> 'standard' ORDER BY 1"
+  sql matches <<<"COPY ($query) TO STDOUT (FORMAT csv);" >"$out/kinds.csv"
+  sql postgres <<<"DROP DATABASE matches;"
+  echo "saved in $out"
+}
+
 main() {
 command="${1:-help}"
 shift || true
@@ -190,6 +208,7 @@ case "$command" in
     up demo && tools --link "$REFERENCE_STACK-web:reference" -e BASE_URL="${BASE_URL:-http://reference:3000}" \
       -- npx playwright test "$@" ;;
   capture) capture "${1:?demo or live}" "${2:-results}" ;;
+  matches) matches "${1:?demo or live}" ;;
   measure) up demo && mkdir -p "$REFERENCE_DIR/demo" && python3 measure_memory.py | tee "$REFERENCE_DIR/demo/memory.txt" ;;
   runner) rails_runner production work "${1:?file in this folder}" ;;
   down) compose down >/dev/null 2>&1 ;;

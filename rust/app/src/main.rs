@@ -6,7 +6,7 @@ use app::config::{self, Config};
 use app::db::{Database, Pool};
 use app::error::Result;
 use app::import::{self, Source};
-use app::model::{balance, holding, period};
+use app::model::{balance, holding, period, transfer};
 use jiff::civil::Date;
 
 const USAGE: &str = "\
@@ -17,6 +17,7 @@ Usage:
   app check  [--container NAME] [--database NAME] FILE   compare an existing SQLite file with Postgres
   app holdings [--today DATE] FILE                       calculate the securities of all accounts, and count what changed
   app balances [--today DATE] FILE                       the same for the balances, which depend on the holdings
+  app transfers FILE                                     find transactions that are transfers between accounts
 
 The web server reads its settings from the environment, see README.md. Without FILE it uses DATABASE_PATH.
 
@@ -25,11 +26,17 @@ Otherwise psql runs here and uses PGHOST, PGUSER, PGPASSWORD and so on.
 ";
 
 fn main() -> ExitCode {
-    let result = if std::env::args().skip(1).eq(["health"]) {
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    let result = if args == ["health"] {
         Config::from_env().and_then(|config| app::web::check_health(config.port))
-    } else if let Some((command, today, file)) = parse_calculation(std::env::args().skip(1)) {
+    } else if let [command, file] = args.as_slice()
+        && command == "transfers"
+        && !file.starts_with('-')
+    {
+        find_transfers(Path::new(file))
+    } else if let Some((command, today, file)) = parse_calculation(args.iter().cloned()) {
         calculate(&command, &file, today)
-    } else if let Some((command, source, file)) = parse(std::env::args().skip(1)) {
+    } else if let Some((command, source, file)) = parse(args.iter().cloned()) {
         run(&command, &source, &file)
     } else {
         eprint!("{USAGE}");
@@ -68,6 +75,13 @@ fn calculate(command: &str, file: &Path, today: Date) -> Result<bool> {
     } else {
         writeln!(io::stdout(), "{}", balance::update_all(&db, today)?)?;
     }
+    Ok(true)
+}
+
+fn find_transfers(file: &Path) -> Result<bool> {
+    let db = Pool::new(Database::open(file)?);
+    let found = transfer::match_everywhere(&db)?;
+    writeln!(io::stdout(), "{found} new transfers")?;
     Ok(true)
 }
 

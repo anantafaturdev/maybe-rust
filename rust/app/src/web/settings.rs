@@ -9,7 +9,7 @@ use axum::response::{IntoResponse, Response};
 
 use super::request::{Current, Request, redirect};
 use super::ui::{self, Page, confirm, show};
-use super::{access, exports, files, invitations};
+use super::{access, files, invitations};
 use crate::error::Result;
 use crate::id::Id;
 use crate::model::attachment::{self, PROFILE_IMAGE};
@@ -33,7 +33,6 @@ struct Profile<'a> {
     pictured: Vec<Id>,
     confirm_reset: String,
     confirm_account: String,
-    exports: Vec<exports::Listed>,
 }
 
 #[derive(Template)]
@@ -92,13 +91,6 @@ pub fn profile(request: &mut Request, current: &Current) -> Result<Response> {
             "destructive",
         ),
         confirm_account: ui::confirm_delete("your account"),
-        exports: match current.user.is_admin() {
-            true => request
-                .app
-                .db
-                .read(|db| exports::listed(db, &current.family))?,
-            false => Vec::new(),
-        },
     })
 }
 

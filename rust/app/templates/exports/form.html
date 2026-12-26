@@ -1,8 +1,0 @@
-<div class="space-y-4">
-  <div class="bg-container-inset rounded-lg p-4 space-y-2 text-sm text-secondary">
-    <h3 class="font-medium text-primary">What's included:</h3>
-    <ul class="space-y-1"><li>All accounts and balances</li><li>Transaction history</li><li>Investment trades</li><li>Categories and tags</li></ul>
-  </div>
-  <p class="bg-amber-50 border border-amber-200 rounded-lg p-3 text-sm text-amber-800"><strong>Note:</strong> This export includes all of your data, but only some of it can be imported again: accounts, transactions (with categories and tags) and trades.</p>
-  <form method="post" action="/family_exports" data-turbo-frame="_top">{% call ui::submit("Export data") %}{% endcall %}</form>
-</div>

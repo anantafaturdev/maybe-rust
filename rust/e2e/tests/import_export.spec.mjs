@@ -1,4 +1,4 @@
-import { JOBS, addAccount, confirm, dialog, expect, register, row, test } from "./helpers.mjs";
+import { JOBS, addAccount, confirm, expect, register, row, test } from "./helpers.mjs";
 
 async function upload(page, kind, csv) {
   await page.goto("/imports/new");
@@ -118,19 +118,4 @@ test("import from Mint", async ({ page }) => {
   await page.goto("/transactions?q[search]=Mint");
   await expect(row(page, "Mint coffee")).toContainText("-$8.55");
   await expect(row(page, "Mint salary")).toContainText("$2,500.00");
-});
-
-test("export everything", async ({ idr: page }) => {
-  await page.goto("/settings/profile");
-  await page.getByRole("link", { name: "Export data" }).click();
-  await dialog(page).getByRole("button", { name: "Export data" }).click();
-  await expect(async () => {
-    await page.goto("/settings/profile");
-    await expect(page.getByRole("link", { name: "Download" }).first()).toBeVisible({ timeout: 2000 });
-  }).toPass({ timeout: JOBS });
-  const link = await page.getByRole("link", { name: "Download" }).first().getAttribute("href");
-  const file = await page.request.get(link);
-  expect(file.headers()["content-type"]).toContain("zip");
-  const body = (await file.body()).toString("latin1");
-  for (const name of ["accounts.csv", "transactions.csv", "trades.csv", "categories.csv", "all.ndjson"]) expect(body).toContain(name);
 });

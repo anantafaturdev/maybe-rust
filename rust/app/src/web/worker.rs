@@ -8,6 +8,7 @@ use serde_json::json;
 
 use super::App;
 use super::exports;
+use super::gmail_job;
 use super::prices_job;
 use crate::clock;
 use crate::error::{Error, Result};
@@ -19,7 +20,7 @@ use crate::model::job::{self, Job, Schedule};
 use crate::model::{rule, sync, syncs};
 
 /// The times of `config/schedule.yml` of the Rails app.
-const SCHEDULES: [Schedule; 3] = [
+const SCHEDULES: [Schedule; 4] = [
     Schedule {
         kind: "clean_syncs",
         every: 3600,
@@ -34,6 +35,12 @@ const SCHEDULES: [Schedule; 3] = [
         kind: "etf_prices",
         every: 3600,
         offset: 1800,
+    },
+    // Every 15 minutes. Does nothing without a mailbox.
+    Schedule {
+        kind: "gmail_import",
+        every: 900,
+        offset: 0,
     },
 ];
 
@@ -122,6 +129,7 @@ fn run(app: &App, next: &Job) -> Result<()> {
             let family = family_of(app, next)?;
             exports::run(app, &family, next.id_of("export")?)
         }
+        "gmail_import" => gmail_job::run(app),
         "clean_syncs" => app.db.write(syncs::clean).map(|_| ()),
         "bitcoin_prices" => prices_job::run(app, "Crypto"),
         "etf_prices" => prices_job::run(app, "Etf"),

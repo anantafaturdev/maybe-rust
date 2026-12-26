@@ -97,7 +97,7 @@ Tick a box when the item works in the Rust app and its check passes.
 |---|---|---|
 | [x] Sync balances and holdings, match transfers | After a change, or on request | Keep |
 | [x] Clean up unfinished syncs | Every hour | Keep |
-| [ ] Import payment emails from Gmail | Every 15 minutes | Keep, custom |
+| [x] Import payment emails from Gmail | Every 15 minutes | Keep, custom |
 | [x] Update Bitcoin value | Every hour | Keep, custom |
 | [x] Update ETF value | Every hour | Keep, custom |
 | [ ] Apply rules, AI categories, AI merchants | After a sync, or on request | Keep |

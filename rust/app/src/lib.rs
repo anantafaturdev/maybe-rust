@@ -15,6 +15,7 @@ pub mod config;
 pub mod db;
 pub mod error;
 pub mod id;
+pub mod imap;
 pub mod import;
 pub mod mail;
 pub mod model;

@@ -302,7 +302,7 @@ Notes on categories, tags, merchants, rules and budgets:
 ### Phase 4: Background work
 - [x] Job queue and scheduler, with unfinished jobs resumed after a restart
 - [x] Sync, with live page updates
-- [ ] Gmail import, with personal rules in a private config file
+- [x] Gmail import, with personal rules in a private config file (tests/web/gmail.rs against a fake mailbox of invented emails; with the private rules, the parser gave what the Ruby parser gave on one sample email of each kind)
 - [x] Hourly Bitcoin and ETF prices
 - [x] CSV and Mint import, export (import_export.spec.mjs 6/6; the export of both demo households matches that of Rails; `./dev.sh memory-work`: full sync, 10,000-row import and export at most 16.4 MiB in the process and 30.8 MiB for the container, with file cache)
 - [ ] Email, and S3 or R2 file storage
@@ -313,6 +313,8 @@ Notes on background work:
 - Only the Sync buttons run in the background. Changes in forms are still calculated before the page answers.
 - Open pages load again through a WebSocket at `/live` when a job of their household is done.
 - Imports are published and reverted by a job, each in one write, so a file is imported completely or not at all. An import or export whose job is given up is marked as failed.
+- The Gmail import runs as a scheduled job and is not retried. The next run, a quarter of an hour later, reads the same emails. See [`rust/app/README.md`](../rust/app/README.md) for its settings and the file of rules.
+- **Different from Rails:** after a Gmail import only the rules that are switched on run, and nothing is categorized by AI until Phase 5.
 - **Different from Rails:** a quantity or price that is not a number is pointed out on the Clean page. An empty currency cell means the currency of the household. A trade import does not look up the exchange of a ticker. An export is downloaded from the app itself.
 
 **Done when:** a full sync and a 10,000-row import stay within target, and the same emails give the same transactions in both apps.

@@ -40,8 +40,9 @@ lettre = { version = "0.11.26", default-features = false, features = ["builder",
 
 # Asks other sites for prices. Uses the same TLS and certificates as lettre.
 ureq = { version = "3.6.0", default-features = false, features = ["rustls-no-provider", "rustls-webpki-roots"] }
-rustls = { version = "0.23.49", default-features = false, features = ["ring"] }
+rustls = { version = "0.23.49", default-features = false, features = ["ring", "std", "tls12"] }
 zip = { version = "9.10.1", default-features = false, features = ["deflate"] }
+# For the Gmail import: reads emails and its file of rules, over TLS with the same certificates as lettre.
 mail-parser = "0.11"
 serde = { version = "1", features = ["derive"] }
 webpki-roots = "1"

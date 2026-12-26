@@ -30,7 +30,8 @@ pub struct Kind {
     pub subtypes: &'static [(&'static str, &'static str, &'static str)],
 }
 
-/// In the order in which they are shown.
+/// In the order in which they are shown. Half of them cannot be added any more, but accounts that are in the database
+/// still count and can be looked at.
 pub const KINDS: [Kind; 10] = [
     Kind {
         name: "Depository",
@@ -197,6 +198,18 @@ pub const KINDS: [Kind; 10] = [
 ];
 
 impl Kind {
+    /// Those that can be added and changed.
+    pub fn offered() -> impl Iterator<Item = &'static Self> {
+        KINDS.iter().filter(|kind| kind.is_offered())
+    }
+
+    pub fn is_offered(&self) -> bool {
+        matches!(
+            self.name,
+            "Depository" | "Investment" | "Crypto" | "Etf" | "CreditCard"
+        )
+    }
+
     pub fn by_name(name: &str) -> Option<&'static Self> {
         KINDS.iter().find(|kind| kind.name == name)
     }
@@ -205,8 +218,9 @@ impl Kind {
         KINDS.iter().find(|kind| kind.key == key)
     }
 
+    /// Only those that have forms.
     pub fn by_path(path: &str) -> Option<&'static Self> {
-        KINDS.iter().find(|kind| kind.path == path)
+        Self::offered().find(|kind| kind.path == path)
     }
 
     /// In messages, such as "Credit card account created".
@@ -249,7 +263,7 @@ pub fn ids(db: &Connection) -> Result<Vec<Id>> {
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Status {
-    /// A property whose value and address were not entered yet.
+    /// A property that somebody began to enter in the Rails app.
     Draft,
     Active,
     /// Turned off: it counts nowhere.
@@ -287,19 +301,15 @@ pub struct New<'a> {
     pub currency: &'a str,
     pub balance: Amount,
     pub details: &'a Details,
-    /// Without an opening balance, until the other steps are done.
-    pub is_draft: bool,
 }
 
-/// Adds an account that starts two years ago with its balance, or a loan with the amount that was borrowed. Its
-/// balances have to be calculated afterwards.
+/// Adds an account that starts two years ago with its balance. Its balances have to be calculated afterwards.
 pub fn create(db: &Connection, family: Id, today: Date, new: &New<'_>) -> Result<Id> {
     let detail = new.details.insert(db)?;
-    let status = if new.is_draft { "draft" } else { "active" };
     let id = db.query_row(
         "INSERT INTO accounts (family_id, name, subtype, accountable_type, accountable_id, balance, cash_balance, currency,
              status, created_at, updated_at)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?6, ?7, ?8, ?9, ?9) RETURNING id",
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?6, ?7, 'active', ?8, ?8) RETURNING id",
         params![
             family,
             new.name,
@@ -308,7 +318,6 @@ pub fn create(db: &Connection, family: Id, today: Date, new: &New<'_>) -> Result
             detail,
             new.balance,
             new.currency,
-            status,
             now()
         ],
         |row| row.get(0),
@@ -319,11 +328,8 @@ pub fn create(db: &Connection, family: Id, today: Date, new: &New<'_>) -> Result
         id,
         &["name", "subtype", "balance", "currency"],
     )?;
-    let Some(account) = Account::find(db, family, id)?.filter(|_| !new.is_draft) else {
-        return Ok(id);
-    };
-    let borrowed = new.details.amount("initial_balance");
-    valuation::set_opening(db, &account, borrowed.unwrap_or(new.balance), today)?;
+    let account = Account::find(db, family, id)?.ok_or("the new account is gone")?;
+    valuation::set_opening(db, &account, new.balance, today)?;
     Ok(id)
 }
 

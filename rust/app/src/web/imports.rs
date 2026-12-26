@@ -17,7 +17,7 @@ use super::request::{Current, Request, redirect};
 use super::ui::{self, Page, Pages, confirm, show, show_problems};
 use crate::error::Result;
 use crate::id::Id;
-use crate::model::account::{Account, KINDS};
+use crate::model::account::{Account, Kind};
 use crate::model::import::{
     self, Import, Mapping, NUMBER_FORMATS, SEPARATORS, STRATEGIES, Step, Type,
 };
@@ -643,8 +643,7 @@ fn mappables(db: &Connection, family: Id, step: Step) -> Result<Vec<(String, Str
                 .collect()
         }
         // The kinds are named as in the Rails app.
-        Step::AccountType => KINDS
-            .iter()
+        Step::AccountType => Kind::offered()
             .map(|kind| (kind.name.to_owned(), spaced(kind.name)))
             .collect(),
     })

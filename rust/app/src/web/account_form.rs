@@ -1,4 +1,4 @@
-//! The forms to add and change an account of every kind, except for properties, which have three steps.
+//! The forms to add and change an account of every kind that can be added.
 
 use askama::Template;
 use axum::http::StatusCode;
@@ -9,7 +9,7 @@ use super::layout::show_dialog;
 use super::request::{Current, Request, redirect};
 use crate::error::Result;
 use crate::id::Id;
-use crate::model::account::{self, Account, KINDS, Kind};
+use crate::model::account::{self, Account, Kind};
 use crate::model::details::Details;
 use crate::model::{options, sync, valuation};
 use crate::money::{Amount, Currency};
@@ -54,11 +54,7 @@ impl Form {
             return format!("Edit {}", self.name);
         }
         match self.kind.name {
-            "Vehicle" => "Enter vehicle details",
             "CreditCard" => "Enter credit card details",
-            "Loan" => "Enter loan details",
-            "OtherAsset" => "Enter asset details",
-            "OtherLiability" => "Enter liability details",
             "Etf" => "New ETF",
             _ => "Enter account balance",
         }
@@ -237,17 +233,13 @@ pub fn kinds(request: &mut Request, current: &Current) -> Result<Response> {
         "liability" => Some(true),
         _ => None,
     };
-    let kinds = KINDS
-        .iter()
-        .filter(|kind| wanted.is_none_or(|wanted| kind.is_liability == wanted));
-    let mut kinds: Vec<_> = kinds.collect();
-    // Those that are rarely needed come last.
-    kinds.sort_by_key(|kind| kind.name.starts_with("Other"));
+    let kinds =
+        Kind::offered().filter(|kind| wanted.is_none_or(|wanted| kind.is_liability == wanted));
     show(
         request,
         current,
         &Kinds {
-            kinds,
+            kinds: kinds.collect(),
             back: back_query(request),
         },
     )
@@ -270,8 +262,7 @@ fn empty_form(kind: &'static Kind, current: &Current) -> Form {
 
 pub fn new(request: &mut Request, current: &Current) -> Result<Response> {
     let kind = kind(request)?;
-    let has_methods = !matches!(kind.name, "Vehicle" | "OtherAsset" | "OtherLiability");
-    if has_methods && request.text("step") == "method_select" {
+    if request.text("step") == "method_select" {
         let back = back_query(request);
         let method = Method { kind, back };
         return show(request, current, &method);
@@ -311,7 +302,6 @@ pub fn create(request: &mut Request, current: &Current) -> Result<Response> {
         currency: &form.currency.code,
         balance,
         details: &form.details,
-        is_draft: false,
     };
     let id = request.app.db.write(|db| {
         let id = account::create(db, family.id, family.today(), &new)?;

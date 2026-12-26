@@ -16,12 +16,12 @@ use crate::error::Result;
 use crate::id::Id;
 use crate::model::account::{Account, KINDS, Kind as AccountKind, Status};
 use crate::model::activity::{self, Day};
-use crate::model::details::{Address, Details};
+use crate::model::details::Details;
 use crate::model::entry::{self, Entry, Kind};
 use crate::model::period::Period;
-use crate::model::series::{Part, Series, Trend};
-use crate::model::{exchange_rate, options, sync, valuation};
-use crate::money::{Amount, Currency, Rate};
+use crate::model::series::{Part, Series};
+use crate::model::{exchange_rate, options, sync};
+use crate::money::{Amount, Currency};
 
 const LIST: &str = "/accounts";
 
@@ -54,7 +54,6 @@ struct Show<'a> {
     layout: Layout<'a>,
     account: &'a Account,
     currency: &'a Currency,
-    address: String,
     series: Series,
     part: Part,
     period: Period,
@@ -69,7 +68,6 @@ struct Show<'a> {
 struct Card {
     title: &'static str,
     text: String,
-    color: &'static str,
 }
 
 #[derive(Template)]
@@ -157,9 +155,7 @@ impl Show<'_> {
             (_, Part::Holdings) => "Holdings value",
             (_, Part::Cash) => "Cash value",
             ("Investment" | "Crypto" | "Etf", _) => "Total account value",
-            ("Property" | "Vehicle", _) => "Estimated value",
-            ("CreditCard" | "OtherLiability", _) => "Debt balance",
-            ("Loan", _) => "Remaining principal balance",
+            _ if self.account.kind.is_liability => "Debt balance",
             _ => "Balance",
         }
     }
@@ -181,9 +177,7 @@ impl Show<'_> {
 
 fn tabs(kind: &AccountKind) -> &'static [(&'static str, &'static str)] {
     match kind.name {
-        "Property" | "Vehicle" | "Loan" | "CreditCard" => {
-            &[("activity", "Activity"), ("overview", "Overview")]
-        }
+        "CreditCard" => &[("activity", "Activity"), ("overview", "Overview")],
         _ => &[("activity", "Activity")],
     }
 }
@@ -286,10 +280,6 @@ pub fn show(request: &mut Request, current: &Current) -> Result<Response> {
         let page = Show {
             page: request.page(Some(current)),
             layout: Layout::load(db, request, current, &["Home", "Accounts"])?,
-            address: match account.kind.name {
-                "Property" => Address::load(db, account.detail)?.text(),
-                _ => String::new(),
-            },
             series: Series::load_part(db, one, currency.clone(), &period, is_debt, part)?,
             part,
             period,
@@ -316,7 +306,6 @@ fn cards(db: &Connection, account: &Account, currency: &Currency) -> Result<Vec<
         } else {
             text
         },
-        color: "",
     };
     let details = Details::load(db, account.kind, account.detail)?;
     let money = |amount: Amount| amount.format(currency);
@@ -325,76 +314,8 @@ fn cards(db: &Connection, account: &Account, currency: &Currency) -> Result<Vec<
         let number = details.amount(column).map(|n| n.to_f64());
         number.map_or(String::new(), |n| format!("{n:.*}%", decimals as usize))
     };
-    let with_unit = |value, unit| match details.get(value) {
-        "" => String::new(),
-        value => format!("{value} {}", details.get(unit)),
-    };
     let now = money(account.balance);
     Ok(match account.kind.name {
-        "Property" | "Vehicle" => {
-            let first = valuation::first(db, account)?;
-            let trend = Trend::new(first, account.balance, currency);
-            let trend = Card {
-                title: "Trend",
-                text: format!("{} ({})", trend.value(), trend.percent_text()),
-                color: trend.color(),
-            };
-            if account.kind.name == "Property" {
-                vec![
-                    card("Market Value", now),
-                    card("Purchase Price", money(first)),
-                    trend,
-                    card("Year Built", details.get("year_built").into()),
-                    card("Living Area", with_unit("area_value", "area_unit")),
-                ]
-            } else {
-                let model = format!("{} {}", details.get("make"), details.get("model"));
-                vec![
-                    card("Make & Model", model.trim().into()),
-                    card("Year", details.get("year").into()),
-                    card("Mileage", with_unit("mileage_value", "mileage_unit")),
-                    card("Purchase Price", money(first)),
-                    card("Current Price", now),
-                    trend,
-                ]
-            }
-        }
-        "Loan" => {
-            let first = match details.amount("initial_balance") {
-                Some(borrowed) => borrowed,
-                None => valuation::first(db, account)?,
-            };
-            let months = details.get("term_months").parse::<u32>().ok();
-            let rate = details.amount("interest_rate").map(Amount::to_f64);
-            let payment = match (details.get("rate_type"), months, rate) {
-                ("fixed", Some(months), Some(rate)) => {
-                    monthly_payment(first, months, rate)?.format(currency)
-                }
-                ("" | "fixed", ..) => String::new(),
-                _ => "N/A".into(),
-            };
-            let plural =
-                |count: u32, unit| format!("{count} {unit}{}", if count == 1 { "" } else { "s" });
-            let term = match months {
-                None => String::new(),
-                Some(months @ ..12) => plural(months, "month"),
-                Some(months) => plural(months / 12, "year"),
-            };
-            let kind = match details.get("rate_type") {
-                "fixed" => "Fixed",
-                "variable" => "Variable",
-                "adjustable" => "Adjustable",
-                _ => "",
-            };
-            vec![
-                card("Original Principal", money(first)),
-                card("Remaining Principal", now),
-                card("Interest Rate", percent("interest_rate", 3)),
-                card("Monthly Payment", payment),
-                card("Term", term),
-                card("Type", kind.into()),
-            ]
-        }
         "CreditCard" => {
             let or_zero = |column| money(details.amount(column).unwrap_or(Amount::ZERO));
             let expires = details.get("expiration_date").parse::<Date>().ok();
@@ -412,29 +333,6 @@ fn cards(db: &Connection, account: &Account, currency: &Currency) -> Result<Vec<
         }
         _ => Vec::new(),
     })
-}
-
-/// What has to be paid every month to pay back a loan with a fixed rate in time. A whole number, like in Rails.
-fn monthly_payment(borrowed: Amount, months: u32, percent: f64) -> Result<Amount> {
-    let Ok(count) = i32::try_from(months) else {
-        return Ok(Amount::ZERO);
-    };
-    if months == 0 {
-        return Ok(Amount::ZERO);
-    }
-    let rate = percent / 100.0 / 12.0;
-    let part = if rate == 0.0 {
-        1.0 / f64::from(months)
-    } else {
-        let growth = (1.0 + rate).powi(count);
-        if growth.is_finite() {
-            rate * growth / (growth - 1.0)
-        } else {
-            rate
-        }
-    };
-    let part = Rate::parse(&format!("{part:.18}")).ok_or("no monthly payment")?;
-    Ok(borrowed.times(part)?.round_to_whole())
 }
 
 pub fn sync(request: &mut Request, current: &Current) -> Result<Response> {
@@ -515,24 +413,4 @@ pub fn currency(request: &mut Request, current: &Current) -> Result<Response> {
         "default_precision": currency.precision(),
     });
     Ok(([(CONTENT_TYPE, "application/json")], json.to_string()).into_response())
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn monthly_payments() {
-        let payment = |borrowed, months, percent| {
-            let payment = monthly_payment(Amount::plain(borrowed).unwrap(), months, percent);
-            payment.unwrap().to_string()
-        };
-        // The usual formula, as in every mortgage calculator.
-        assert_eq!(payment("500000", 360, 3.5), "2245.0");
-        assert_eq!(payment("1200", 12, 0.0), "100.0");
-        assert_eq!(payment("0", 360, 3.5), "0.0");
-        assert_eq!(payment("1000", 0, 3.5), "0.0");
-        assert_eq!(payment("1000", u32::MAX, 12.0), "0.0");
-        assert_eq!(payment("1000", 1_000_000_000, 12.0), "10.0");
-    }
 }

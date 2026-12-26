@@ -163,12 +163,6 @@
 {% endif %}
 {% endmacro %}
 
-{% macro success(text) %}
-{% if !text.is_empty() %}
-<div class="flex items-start gap-3 p-4 mb-2 rounded-lg border bg-green-50 text-green-700 border-green-200 theme-dark:bg-green-900/20 theme-dark:text-green-400 theme-dark:border-green-800" role="status">{{ crate::web::ui::icon("circle-check", "w-4 h-4 text-success") }}<div class="flex-1 text-sm">{{ text }}</div></div>
-{% endif %}
-{% endmacro %}
-
 {# A small i that explains something when the mouse is over it. #}
 {% macro tooltip(placement = "left") %}
 <span data-controller="DS--tooltip" data-DS--tooltip-placement-value="{{ placement }}" class="inline-flex">{{ crate::web::ui::icon("info", "w-4 h-4 fg-gray") }}<div role="tooltip" data-DS--tooltip-target="tooltip" class="hidden absolute z-50 bg-gray-700 text-sm px-1.5 py-1 rounded-md"><div class="fg-inverse font-normal max-w-[200px]">{{ caller() }}</div></div></span>

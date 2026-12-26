@@ -30,7 +30,6 @@ impl World {
             currency: "USD",
             balance: Amount::ZERO,
             details: &Details::empty(kind),
-            is_draft: false,
         };
         account::create(&self.db, self.family.id, self.family.today(), &new).unwrap()
     }

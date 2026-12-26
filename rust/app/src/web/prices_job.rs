@@ -121,7 +121,6 @@ mod tests {
                     currency: "IDR",
                     balance: Amount::plain("100").unwrap(),
                     details: &details,
-                    is_draft: false,
                 };
                 let today = Family::find(db, family)?.today();
                 Ok((family, account::create(db, family, today, &new)?))

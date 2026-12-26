@@ -74,9 +74,7 @@ impl Confirm<'_> {
 
     fn what(&self) -> &'static str {
         match self.account.kind.name {
-            "Property" | "Vehicle" => "market value",
-            "CreditCard" | "OtherLiability" => "debt balance",
-            "Loan" => "remaining principal balance",
+            _ if self.account.kind.is_liability => "debt balance",
             "Depository" => "balance",
             _ => "account value",
         }

@@ -688,6 +688,48 @@ fn the_home_page_shows_only_our_own_accounts() {
 }
 
 #[test]
+fn missing_exchange_rates_are_shown() {
+    let foreign = "
+        UPDATE accounts SET currency = 'EUR' WHERE name = 'Card';
+        INSERT INTO transactions (id, created_at, updated_at) VALUES (zeroblob(16), '', '');
+        INSERT INTO entries (account_id, entryable_type, entryable_id, amount, currency, date, name, created_at, updated_at)
+        VALUES (unhex(printf('%032x', 20)), 'Transaction', zeroblob(16), 50000, 'GBP', date('now'), '', '', '');";
+    let server = Server::start("rates", &format!("{PEOPLE}{ACCOUNTS}{foreign}"));
+    let mut browser = server.signed_in("admin@one.test");
+    let body = browser.get("/").body;
+    let notices: Vec<_> = body
+        .split(r#"data-testid="missing-rates">"#)
+        .skip(1)
+        .collect();
+    assert_eq!(
+        notices.len(),
+        2,
+        "one for the balances and one for the cash flow"
+    );
+    let text = |currency| {
+        format!("Exchange rates to USD are missing. Some amounts in {currency} are counted 1:1.")
+    };
+    assert!(notices[0].contains(&text("EUR")) && notices[1].contains(&text("GBP")));
+
+    // Rates on or before every day, but none for the day of the transaction.
+    let db = Database::open(&server.file).unwrap();
+    let add = "INSERT INTO exchange_rates (from_currency, to_currency, date, rate, created_at, updated_at)";
+    let rates = format!(
+        "{add} VALUES ('EUR', 'USD', '2020-01-01', '2', '', ''), ('GBP', 'USD', '2020-01-01', '2', '', '');
+         {add} SELECT 'EUR', 'USD', date('now', days || ' days'), '2', '', '' FROM
+             (SELECT -1 AS days UNION SELECT 0 UNION SELECT 1);"
+    );
+    db.writer.execute_batch(&rates).unwrap();
+    db.close().unwrap();
+    let body = browser.get("/").body;
+    assert_eq!(body.matches("missing-rates").count(), 1);
+    assert!(body.contains(&text("GBP")) && body.contains("$1,034.50"));
+
+    let other = server.signed_in("admin@two.test").get("/");
+    assert!(!other.body.contains("missing-rates"));
+}
+
+#[test]
 fn tabs_and_sidebars_are_remembered() {
     let server = Server::start("layout", &format!("{PEOPLE}{ACCOUNTS}"));
     let mut browser = server.signed_in("admin@one.test");

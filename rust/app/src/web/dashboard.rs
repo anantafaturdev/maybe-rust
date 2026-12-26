@@ -13,6 +13,7 @@ use crate::error::Result;
 use crate::id::Id;
 use crate::model::account::{Account, Kind};
 use crate::model::cashflow::Cashflow;
+use crate::model::exchange_rate::Missing;
 use crate::model::period::{self, Period};
 use crate::model::series::{Escaped, Series};
 use crate::money::Currency;
@@ -42,6 +43,9 @@ struct Sankey {
     period: Period,
     is_empty: bool,
     symbol: String,
+    /// The currency of the household.
+    currency: String,
+    missing: Missing,
     data: Value,
 }
 
@@ -65,6 +69,8 @@ pub fn home(request: &mut Request, current: &Current) -> Result<Response> {
             is_empty: cashflow.is_empty(),
             data: cashflow.sankey(),
             symbol: cashflow.currency.symbol,
+            currency: cashflow.currency.code,
+            missing: cashflow.missing,
         })
     };
     if request.frame() == Some(CASHFLOW) {

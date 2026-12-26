@@ -4,15 +4,17 @@ use jiff::civil::Date;
 use rusqlite::Connection;
 
 use super::account::{Account, KINDS, Kind};
-use super::exchange_rate;
+use super::exchange_rate::{self, Missing};
 use super::family::Family;
 use crate::error::Result;
-use crate::money::{Amount, Currency};
+use crate::money::{Amount, Currency, Rate};
 
 pub struct BalanceSheet {
     pub currency: Currency,
     pub assets: Side,
     pub liabilities: Side,
+    /// Currencies of accounts that have no rate today.
+    pub missing: Missing,
 }
 
 /// Everything that a household owns, or everything that it owes.
@@ -67,9 +69,14 @@ impl Weight {
 impl BalanceSheet {
     pub fn load(db: &Connection, family: &Family, today: Date) -> Result<Self> {
         let mut owned = Vec::new();
+        let mut missing = Missing::default();
         for account in Account::visible_in(db, family.id)? {
             let rate = exchange_rate::on(db, &account.currency, &family.currency, today)?;
-            owned.push((account.balance.times(rate)?, account));
+            if rate.is_none() && !account.balance.is_zero() {
+                missing.add(&account.currency);
+            }
+            let converted = account.balance.times(rate.unwrap_or(Rate::ONE))?;
+            owned.push((converted, account));
         }
         let (liabilities, assets) = owned
             .into_iter()
@@ -78,6 +85,7 @@ impl BalanceSheet {
             currency: Currency::new(&family.currency, &family.locale),
             assets: Side::new(assets, family),
             liabilities: Side::new(liabilities, family),
+            missing,
         })
     }
 

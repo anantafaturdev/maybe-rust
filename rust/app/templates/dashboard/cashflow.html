@@ -7,6 +7,7 @@
         <h2 class="text-lg font-medium inline-flex items-center gap-1.5">Cashflow</h2>
         <form data-controller="auto-submit-form" data-turbo-frame="cashflow_sankey_section" action="/" method="get">{% call parts::period_select("cashflow_period", cashflow.period.key) %}{% endcall %}</form>
       </div>
+      {% if !cashflow.missing.is_empty() %}<div class="px-4 mb-4">{% call parts::missing_rates(cashflow.missing, cashflow.currency) %}{% endcall %}</div>{% endif %}
       {% if cashflow.is_empty %}
       <div class="h-[300px] lg:h-[340px] bg-container py-4 flex flex-col items-center justify-center">
         <div class="space-y-3 text-center flex flex-col items-center">

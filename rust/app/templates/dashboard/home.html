@@ -12,6 +12,8 @@
 
 <div class="w-full space-y-6 pb-24">
   {% if has_accounts %}
+  {% let missing = net_worth.missing.with(layout.sheet.missing) %}
+  {% call parts::missing_rates(missing, net_worth.currency.code) %}{% endcall %}
   <section class="bg-container py-4 rounded-xl shadow-border-xs">
     {% let trend = net_worth.trend() %}
     <div id="net-worth-chart">

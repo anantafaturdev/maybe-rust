@@ -7,6 +7,13 @@
 </select>
 {% endmacro %}
 
+{# Amounts without an exchange rate are counted 1:1, which can be far off. #}
+{% macro missing_rates(missing, currency) %}
+{% if !missing.is_empty() %}
+<p class="flex items-center gap-2 bg-yellow-tint-10 rounded-lg p-2 text-yellow-600 text-xs font-medium" data-testid="missing-rates">{{ crate::web::ui::icon("triangle-alert", "w-4 h-4 text-warning") }}Exchange rates to {{ currency }} are missing. Some amounts in {{ crate::web::ui::sentence(missing.currencies().as_slice()) }} are counted 1:1.</p>
+{% endif %}
+{% endmacro %}
+
 {% macro round_icon(name) %}
 <div class="flex justify-center items-center shrink-0 w-8 h-8 rounded-lg bg-container-inset">{{ crate::web::ui::icon(name, "w-5 h-5 text-current") }}</div>
 {% endmacro %}

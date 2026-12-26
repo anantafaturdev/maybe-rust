@@ -10,6 +10,7 @@ mod assets;
 mod budgets;
 mod categories;
 mod dashboard;
+mod enrich_job;
 mod exports;
 mod gmail_job;
 mod imports;
@@ -46,6 +47,7 @@ use tokio::net::TcpListener;
 use tokio::runtime::{Builder, Handle};
 use tokio::signal::unix::{SignalKind, signal};
 
+use crate::ai::Ai;
 use crate::auth::token::Secret;
 use crate::config::Config;
 use crate::db::{Database, Pool};
@@ -68,6 +70,8 @@ struct App {
     mailer: Mailer,
     assets: Assets,
     prices: Prices,
+    /// The chat, categories and merchants are only there with this.
+    ai: Option<Ai>,
     storage: Storage,
     /// The file of rules of the Gmail import.
     gmail_rules: PathBuf,
@@ -140,6 +144,7 @@ async fn run(
         mailer: Mailer::new(&config, Handle::current())?,
         assets: Assets::load(config.assets.as_deref())?,
         prices: Prices::new(&config),
+        ai: config.ai.as_ref().map(Ai::new),
         storage,
         gmail_rules,
         bell: worker::Bell::default(),

@@ -20,6 +20,8 @@ use crate::money::Amount;
 struct Added {
     households: HashSet<Id>,
     accounts: HashSet<(Id, Id)>,
+    /// Each with its household.
+    entries: Vec<(Id, Id)>,
     count: usize,
 }
 
@@ -183,9 +185,11 @@ impl Run<'_> {
             return Ok(());
         }
         let household = self.app.db.read(|db| Family::find(db, family))?;
-        self.app
+        let entry = self
+            .app
             .db
             .write(|db| gmail::add(db, &household, account, mail, &payment, &more))?;
+        self.added.entries.push((family, entry));
         self.added.households.insert(family);
         self.added.accounts.insert((family, account));
         self.added.count += 1;
@@ -213,6 +217,13 @@ impl Run<'_> {
 fn finish(app: &App, added: &Added) -> Result<()> {
     for &family in &added.households {
         app.db.write(|db| gmail::apply_rules(db, family))?;
+        // What the rules left without a category is for the AI.
+        if app.ai.is_some() {
+            let added = added.entries.iter().filter(|(of, _)| *of == family);
+            let entries: Vec<Id> = added.map(|(_, entry)| *entry).collect();
+            app.db
+                .write(|db| gmail::categorize_later(db, family, &entries))?;
+        }
     }
     for &(family, account) in &added.accounts {
         app.sync_account_later(family, account)?;

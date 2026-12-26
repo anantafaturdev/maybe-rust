@@ -129,15 +129,23 @@ impl Form {
         }
     }
 
-    fn load(db: &Connection, current: &Current, id: Option<Id>, rule: &Rule) -> Result<Self> {
+    fn load(
+        db: &Connection,
+        current: &Current,
+        id: Option<Id>,
+        rule: &Rule,
+        has_ai: bool,
+    ) -> Result<Self> {
         let family = &current.family;
         let options = Options::load(db, family.id)?;
         let step = Currency::new(&family.currency, &family.locale).step();
         let changes: Vec<Change> = Change::ALL
             .into_iter()
             .filter(|change| {
-                // There is no AI yet. Rules that have these keep them.
-                !change.needs_ai() || rule.actions.iter().any(|action| action.change == *change)
+                // Without an AI service, only rules that have these show them.
+                has_ai
+                    || !change.needs_ai()
+                    || rule.actions.iter().any(|action| action.change == *change)
             })
             .collect();
         let pairs = |choices: &[Choice]| {
@@ -441,10 +449,11 @@ pub fn new(request: &mut Request, current: &Current) -> Result<Response> {
         actions,
         ..Rule::default()
     };
+    let has_ai = request.app.ai.is_some();
     let form = request
         .app
         .db
-        .read(|db| Form::load(db, current, None, &rule))?;
+        .read(|db| Form::load(db, current, None, &rule, has_ai))?;
     show_dialog(request, current, StatusCode::OK, BREADCRUMBS, &form)
 }
 
@@ -454,7 +463,8 @@ pub fn edit(request: &mut Request, current: &Current) -> Result<Response> {
         let Some(saved) = find(db, current, id)? else {
             return Ok(None);
         };
-        Form::load(db, current, Some(saved.id), &saved.rule).map(Some)
+        let has_ai = request.app.ai.is_some();
+        Form::load(db, current, Some(saved.id), &saved.rule, has_ai).map(Some)
     })?;
     match form {
         Some(form) => show_dialog(request, current, StatusCode::OK, BREADCRUMBS, &form),
@@ -470,10 +480,11 @@ fn show_problems(
     rule: &Rule,
     problems: &[&str],
 ) -> Result<Response> {
+    let has_ai = request.app.ai.is_some();
     let mut form = request
         .app
         .db
-        .read(|db| Form::load(db, current, id, rule))?;
+        .read(|db| Form::load(db, current, id, rule, has_ai))?;
     form.problem = ui::sentence(problems);
     show_dialog(
         request,
@@ -557,6 +568,8 @@ pub fn apply(request: &mut Request, current: &Current) -> Result<Response> {
         saved.rule.apply(db, current.family.id)?;
         Ok(true)
     })?;
+    // For the questions to the AI.
+    request.app.bell.ring();
     if !is_applied {
         return missing(request, current);
     }

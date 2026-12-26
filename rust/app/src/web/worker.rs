@@ -7,12 +7,14 @@ use std::time::Duration;
 use serde_json::json;
 
 use super::App;
+use super::enrich_job;
 use super::exports;
 use super::gmail_job;
 use super::prices_job;
 use crate::clock;
 use crate::error::{Error, Result};
 use crate::model::account::Account;
+use crate::model::enrich::Subject;
 use crate::model::export;
 use crate::model::family::Family;
 use crate::model::import::{self, Import};
@@ -130,6 +132,8 @@ fn run(app: &App, next: &Job) -> Result<()> {
             exports::run(app, &family, next.id_of("export")?)
         }
         "gmail_import" => gmail_job::run(app),
+        "auto_categorize" => enrich_job::run(app, next, Subject::Categories),
+        "auto_detect_merchants" => enrich_job::run(app, next, Subject::Merchants),
         "clean_syncs" => app.db.write(syncs::clean).map(|_| ()),
         "bitcoin_prices" => prices_job::run(app, "Crypto"),
         "etf_prices" => prices_job::run(app, "Etf"),

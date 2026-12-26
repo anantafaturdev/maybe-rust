@@ -17,6 +17,8 @@ use crate::http;
 use crate::storage::Stored;
 
 const REQUEST: Duration = Duration::from_secs(300);
+/// Until an answer starts, so that a bucket that hangs does not hold up others for long.
+const TO_ANSWER: Duration = Duration::from_secs(60);
 /// Passing a file on takes as long as the browser needs for it.
 const DOWNLOAD: Duration = Duration::from_secs(60 * 60);
 /// The content is not part of the signature, so that a file does not have to be read twice. TLS protects it.
@@ -65,7 +67,10 @@ fn failed(error: ureq::Error) -> Error {
 }
 
 fn agent(at_most: Duration) -> Agent {
-    http::client(at_most).build().new_agent()
+    http::client(at_most)
+        .timeout_recv_response(Some(TO_ANSWER))
+        .build()
+        .new_agent()
 }
 
 struct Signed {

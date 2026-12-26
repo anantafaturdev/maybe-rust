@@ -72,9 +72,7 @@ The chat sends the question, the last 20 messages and whatever the model looks u
 
 ### API
 
-Programs use `/api/v1`, with the same addresses and answers as the Rails app: accounts, transactions, usage, chats and messages. They send a key from Settings, API Key, in the `X-Api-Key` header, or a token of OAuth as `Authorization: Bearer`.
-
-The mobile app signs in at `/api/v1/auth`. For other programs, a super admin adds them at `/oauth/applications`, and they ask for access at `/oauth/authorize` with PKCE. Anyone can take the access back at `/oauth/authorized_applications`.
+Programs use `/api/v1`, with the same addresses and answers as the Rails app: accounts, transactions, usage, chats and messages. They send a key from Settings, API Key, in the `X-Api-Key` header.
 
 ### Uploaded files and exports
 

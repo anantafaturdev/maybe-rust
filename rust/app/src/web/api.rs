@@ -1,6 +1,5 @@
 //! The public API under `/api/v1`: who asks, how often, and the answers. Cookies count for nothing here.
 
-pub mod auth;
 pub mod chats;
 mod transactions;
 
@@ -17,13 +16,12 @@ use crate::error::Result;
 use crate::model::account::Account;
 use crate::model::api_key::{ApiKey, SCOPES};
 use crate::model::family::Family;
-use crate::model::oauth;
 use crate::model::user::User;
 use crate::money::Currency;
 
-/// Requests in an hour with one key, or with one token or address: what a self-hosted Rails app allows.
+/// Requests in an hour with one key, or from one address without one: what a self-hosted Rails app allows.
 const PER_HOUR: u32 = 10_000;
-/// Requests in an hour from one address, however many keys and tokens it uses.
+/// Requests in an hour from one address, however many keys it uses.
 const PER_ADDRESS: u32 = 20_000;
 const HOUR: u64 = 3600;
 
@@ -40,13 +38,12 @@ pub fn not_found(what: &str) -> Response {
     problem(StatusCode::NOT_FOUND, "not_found", what)
 }
 
-/// Whoever sent the key or the token.
+/// Whoever sent the key.
 pub struct Caller {
     pub user: User,
     pub family: Family,
     scopes: Vec<String>,
-    /// None with an OAuth token.
-    key: Option<ApiKey>,
+    key: ApiKey,
 }
 
 impl Caller {
@@ -65,7 +62,7 @@ impl Caller {
     }
 }
 
-/// Counts the request against the limits of its address, and of its token if it has one. The answer if one of
+/// Counts the request against the limits of its address and of what else is named. The answer if one of
 /// them is used up.
 pub fn throttle(request: &Request, keys: &[(String, u32, u64)]) -> Option<Response> {
     let now = clock::unix(clock::now());
@@ -81,36 +78,10 @@ pub fn throttle(request: &Request, keys: &[(String, u32, u64)]) -> Option<Respon
     None
 }
 
-enum Refused {
-    Unknown(&'static str),
-}
-
-/// Whose token or key this is.
-fn identify(request: &Request) -> Result<std::result::Result<Caller, Refused>> {
-    const BAD_TOKEN: &str = "Access token is invalid, expired, or missing required scope";
-    const MISSING: &str = "Access token or API key is invalid, expired, or missing";
-    if let Some(header) = request.header("authorization") {
-        let token = header.split_whitespace().last().unwrap_or("");
-        let caller = request.app.db.read(|db| {
-            let Some((user, scopes)) = oauth::holder(db, token)? else {
-                return Ok(None);
-            };
-            let Some(user) = User::find(db, user)? else {
-                return Ok(None);
-            };
-            let scopes = scopes.split_whitespace().map(str::to_owned);
-            Ok(Some(Caller {
-                family: Family::find(db, user.family_id)?,
-                scopes: scopes.collect(),
-                user,
-                key: None,
-            }))
-        })?;
-        let is_useful = |caller: &Caller| caller.may(false).is_ok();
-        return Ok(caller.filter(is_useful).ok_or(Refused::Unknown(BAD_TOKEN)));
-    }
+/// Whose key this is.
+fn identify(request: &Request) -> Result<Option<Caller>> {
     let Some(given) = request.header("x-api-key") else {
-        return Ok(Err(Refused::Unknown(MISSING)));
+        return Ok(None);
     };
     let db = &request.app.db;
     let caller = db.read(|db| {
@@ -125,16 +96,13 @@ fn identify(request: &Request) -> Result<std::result::Result<Caller, Refused>> {
             family: Family::find(db, user.family_id)?,
             scopes: scopes.map(|scope| (*scope).to_owned()).collect(),
             user,
-            key: Some(key),
+            key,
         }))
     })?;
-    let Some(caller) = caller else {
-        return Ok(Err(Refused::Unknown(MISSING)));
-    };
-    if let Some(key) = &caller.key {
-        db.write(|db| key.used(db))?;
+    if let Some(caller) = &caller {
+        db.write(|db| caller.key.used(db))?;
     }
-    Ok(Ok(caller))
+    Ok(caller)
 }
 
 /// Runs `handler` for whoever the key or token belongs to, within the limits.
@@ -143,58 +111,49 @@ pub fn handle(
     handler: impl FnOnce(&mut Request, &Caller) -> Result<Response>,
 ) -> Result<Response> {
     let ip = request.ip();
-    let token = request.header("authorization").map(str::to_owned);
     let mut limits = vec![(format!("address {ip}"), PER_ADDRESS, HOUR)];
     if request.header("x-api-key").is_none() {
-        let who = token.unwrap_or_else(|| ip.clone());
-        limits.push((format!("api {who}"), PER_HOUR, HOUR));
+        limits.push((format!("api {ip}"), PER_HOUR, HOUR));
     }
     if let Some(refusal) = throttle(request, &limits) {
         return Ok(refusal);
     }
-    let caller = match identify(request)? {
-        Ok(caller) => caller,
-        Err(Refused::Unknown(message)) => {
-            return Ok(problem(StatusCode::UNAUTHORIZED, "unauthorized", message));
-        }
+    let Some(caller) = identify(request)? else {
+        let message = "API key is invalid, expired, or missing";
+        return Ok(problem(StatusCode::UNAUTHORIZED, "unauthorized", message));
     };
-    let hit = caller.key.as_ref().map(|key| {
-        let now = clock::unix(clock::now());
-        let name = format!("key {}", key.id);
-        request.app.limits.hit(&name, PER_HOUR, HOUR, now)
-    });
-    let mut response = match &hit {
-        Some(hit) if !hit.allowed => {
-            let message = format!("Rate limit exceeded. Try again in {} seconds.", hit.reset);
-            let body = json!({
-                "error": "rate_limit_exceeded",
-                "message": message,
-                "details": { "limit": PER_HOUR, "current": hit.used, "reset_in_seconds": hit.reset },
-            });
-            let mut response = answer(StatusCode::TOO_MANY_REQUESTS, &body);
-            let after = HeaderValue::from(hit.reset);
-            response.headers_mut().insert(RETRY_AFTER, after);
-            response
-        }
-        _ => handler(request, &caller).unwrap_or_else(|error| {
+    let now = clock::unix(clock::now());
+    let name = format!("key {}", caller.key.id);
+    let hit = request.app.limits.hit(&name, PER_HOUR, HOUR, now);
+    let mut response = if hit.allowed {
+        handler(request, &caller).unwrap_or_else(|error| {
             eprintln!("API {}: {error}", request.path);
             problem(
                 StatusCode::INTERNAL_SERVER_ERROR,
                 "internal_server_error",
                 "Something went wrong",
             )
-        }),
+        })
+    } else {
+        let message = format!("Rate limit exceeded. Try again in {} seconds.", hit.reset);
+        let body = json!({
+            "error": "rate_limit_exceeded",
+            "message": message,
+            "details": { "limit": PER_HOUR, "current": hit.used, "reset_in_seconds": hit.reset },
+        });
+        let mut response = answer(StatusCode::TOO_MANY_REQUESTS, &body);
+        let after = HeaderValue::from(hit.reset);
+        response.headers_mut().insert(RETRY_AFTER, after);
+        response
     };
-    if let Some(hit) = hit {
-        for (name, value) in [
-            ("x-ratelimit-limit", u64::from(PER_HOUR)),
-            ("x-ratelimit-remaining", u64::from(hit.remaining)),
-            ("x-ratelimit-reset", hit.reset),
-        ] {
-            response
-                .headers_mut()
-                .insert(name, HeaderValue::from(value));
-        }
+    for (name, value) in [
+        ("x-ratelimit-limit", u64::from(PER_HOUR)),
+        ("x-ratelimit-remaining", u64::from(hit.remaining)),
+        ("x-ratelimit-reset", hit.reset),
+    ] {
+        response
+            .headers_mut()
+            .insert(name, HeaderValue::from(value));
     }
     Ok(response)
 }
@@ -280,13 +239,7 @@ pub fn usage(request: &mut Request) -> Result<Response> {
         if let Err(refusal) = caller.may(false) {
             return Ok(*refusal);
         }
-        let Some(key) = &caller.key else {
-            let body = json!({
-                "authentication_method": "oauth",
-                "message": "Detailed usage tracking is available for API key authentication",
-            });
-            return Ok(answer(StatusCode::OK, &body));
-        };
+        let key = &caller.key;
         let time = clock::now();
         let now = clock::unix(time);
         let used = request.app.limits.used(&format!("key {}", key.id), now);

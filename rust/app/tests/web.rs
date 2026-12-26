@@ -13,8 +13,6 @@ mod chats;
 mod gmail;
 #[path = "web/imports.rs"]
 mod imports;
-#[path = "web/oauth.rs"]
-mod oauth;
 #[path = "web/storage.rs"]
 mod storage;
 #[path = "web/transactions.rs"]
@@ -599,6 +597,13 @@ fn members_cannot_do_what_admins_can() {
         ],
     );
     member.post("/invite_codes", &[]);
+    member.post("/settings/hosting/clear_cache", &delete);
+    assert!(
+        member
+            .get("/settings/hosting")
+            .body
+            .contains("You are not authorized")
+    );
     member.post(
         "/settings/hosting",
         &[

@@ -1,3 +1,5 @@
+{# Careful with names: inside of a macro, a name that was given to it means something else if the macro uses the same
+   name for a parameter, an earlier one in the same call, or a loop. #}
 {# The parts that pages share. The classes are those of the components in the Rails app (app/components/DS). #}
 
 {% macro star() %}<span class="text-red-500 ml-0.5">*</span>{% endmacro %}
@@ -9,7 +11,7 @@
 
 {% macro select(id, name, label, options, selected, more = "") %}
 <div class="form-field"><div class="form-field__body"><label class="form-field__label" for="{{ id }}">{{ label }}</label><select class="form-field__input" name="{{ name }}" id="{{ id }}" {{ more|safe }}>
-  {% for (value, text) in options.iter() %}<option value="{{ value }}"{% if value == selected %} selected{% endif %}>{{ text }}</option>
+  {% for (option_value, text) in options.iter() %}<option value="{{ option_value }}"{% if option_value == selected %} selected{% endif %}>{{ text }}</option>
   {% endfor %}</select></div></div>
 {% endmacro %}
 
@@ -20,15 +22,33 @@
   {% endfor %}</select></div></div>
 {% endmacro %}
 
+{# An amount and its currency. With `is_fixed` the currency is only shown. Changing it changes the symbol and the step. #}
+{% macro money_field(id, name, currency_name, label, value, currency, required = false, is_fixed = false, more = "", placeholder = "100") %}
+<div class="form-field" data-controller="money-field"><div class="form-field__body">
+  <label class="form-field__label" for="{{ id }}">{{ label }}{% if required %}{% call star() %}{% endcall %}{% endif %}</label>
+  <div class="flex items-center gap-1">
+    <div class="flex items-center grow gap-1">
+      <span class="text-subdued text-sm" data-money-field-target="symbol">{{ currency.symbol }}</span>
+      <input class="form-field__input" type="number" name="{{ name }}" id="{{ id }}" value="{{ value }}" placeholder="{{ placeholder }}" min="-99999999999999" max="99999999999999" step="{{ currency.step() }}" data-money-field-target="amount" {% if required %}required{% endif %} {{ more|safe }}>
+    </div>
+    {% if is_fixed %}<span class="text-sm text-subdued pr-2">{{ currency.code }}</span>
+    {% else %}<select class="w-fit pr-5 disabled:text-subdued form-field__input" name="{{ currency_name }}" aria-label="Currency" data-money-field-target="currency" data-action="change->money-field#handleCurrencyChange">
+      {% for (code, _) in crate::model::options::CURRENCIES.iter() %}<option value="{{ code }}"{% if code == currency.code.as_str() %} selected{% endif %}>{{ code }}</option>
+      {% endfor %}</select>{% endif %}
+  </div>
+</div></div>
+{% endmacro %}
+
 {% macro submit(text) %}
 <button class="font-medium whitespace-nowrap inline-flex items-center gap-1 rounded-lg w-full justify-center px-3 py-2 text-sm text-inverse bg-inverse hover:bg-inverse-hover disabled:bg-gray-500 theme-dark:disabled:bg-gray-400" data-turbo-submits-with="Submitting...">{{ text }}</button>
 {% endmacro %}
 
-{% macro toggle(name, checked, disabled) %}
+{# Saves the form when it is switched. #}
+{% macro toggle(id, name, checked, disabled = false) %}
 <div class="relative inline-block select-none">
-  <input type="hidden" name="setting[{{ name }}]" value="0">
-  <input type="checkbox" name="setting[{{ name }}]" id="setting_{{ name }}" value="1" class="sr-only peer" data-auto-submit-form-target="auto"{% if checked %} checked{% endif %}{% if disabled %} disabled{% endif %}>
-  <label class="block w-9 h-5 cursor-pointer rounded-full bg-gray-100 theme-dark:bg-gray-700 transition-colors duration-300 after:content-[''] after:block after:bg-white after:absolute after:rounded-full after:top-0.5 after:left-0.5 after:w-4 after:h-4 after:transition-transform after:duration-300 after:ease-in-out peer-checked:bg-green-600 peer-checked:after:translate-x-4 peer-disabled:opacity-70 peer-disabled:cursor-not-allowed" for="setting_{{ name }}">&nbsp;</label>
+  <input type="hidden" name="{{ name }}" value="0">
+  <input type="checkbox" name="{{ name }}" id="{{ id }}" value="1" class="sr-only peer" data-auto-submit-form-target="auto"{% if checked %} checked{% endif %}{% if disabled %} disabled{% endif %}>
+  <label class="block w-9 h-5 cursor-pointer rounded-full bg-gray-100 theme-dark:bg-gray-700 transition-colors duration-300 after:content-[''] after:block after:bg-white after:absolute after:rounded-full after:top-0.5 after:left-0.5 after:w-4 after:h-4 after:transition-transform after:duration-300 after:ease-in-out peer-checked:bg-green-600 peer-checked:after:translate-x-4 peer-disabled:opacity-70 peer-disabled:cursor-not-allowed" for="{{ id }}">&nbsp;</label>
 </div>
 {% endmacro %}
 
@@ -42,8 +62,8 @@
 {% endmacro %}
 
 {# The first letter of an account, in the colour of its kind. The logos of banks came from another site. #}
-{% macro account_logo(account) %}
-<div style="background-color: color-mix(in oklab, {{ account.kind.color }} 10%, transparent); border-color: color-mix(in oklab, {{ account.kind.color }} 10%, transparent); color: {{ account.kind.color }};" class="flex justify-center items-center shrink-0 w-6 h-6 rounded-full border"><span class="text-center font-medium uppercase text-xs">{{ account.initial() }}</span></div>
+{% macro account_logo(account, size = "w-6 h-6") %}
+<div style="background-color: color-mix(in oklab, {{ account.kind.color }} 10%, transparent); border-color: color-mix(in oklab, {{ account.kind.color }} 10%, transparent); color: {{ account.kind.color }};" class="flex justify-center items-center shrink-0 {{ size }} rounded-full border"><span class="text-center font-medium uppercase text-xs">{{ account.initial() }}</span></div>
 {% endmacro %}
 
 {# A small cross that deletes something, after asking. #}
@@ -116,4 +136,71 @@
     </div>
   </div>
 </div>
+{% endmacro %}
+
+{# An icon in a square of its own colour. #}
+{% macro filled_icon(icon, color) %}
+<div style="background-color: color-mix(in oklab, {{ color }} 10%, transparent); border-color: color-mix(in oklab, {{ color }} 10%, transparent); color: {{ color }};" class="flex justify-center items-center shrink-0 w-8 h-8 rounded-lg border">{{ crate::web::ui::icon(icon, "w-5 h-5 text-current") }}</div>
+{% endmacro %}
+
+{# The first letter of a text in a grey circle. `size` has the classes for the circle, and `text_size` for the letter. #}
+{% macro letter(text, size = "w-6 h-6", text_size = "text-xs") %}
+<div style="background-color: color-mix(in oklab, var(--color-gray-500) 10%, transparent); border-color: color-mix(in oklab, var(--color-gray-500) 10%, transparent); color: var(--color-gray-500);" class="flex justify-center items-center shrink-0 {{ size }} rounded-full border"><span class="text-center font-medium uppercase {{ text_size }}">{{ text.chars().next().unwrap_or(' ') }}</span></div>
+{% endmacro %}
+
+{# `text` is empty if there is nothing to say. #}
+{% macro error(text) %}
+{% if !text.is_empty() %}
+<div class="flex items-start gap-3 p-4 mb-2 rounded-lg border bg-red-50 text-red-700 border-red-200 theme-dark:bg-red-900/20 theme-dark:text-red-400 theme-dark:border-red-800" role="alert">{{ crate::web::ui::icon("circle-x", "w-4 h-4 text-destructive") }}<div class="flex-1 text-sm">{{ text }}</div></div>
+{% endif %}
+{% endmacro %}
+
+{% macro success(text) %}
+{% if !text.is_empty() %}
+<div class="flex items-start gap-3 p-4 mb-2 rounded-lg border bg-green-50 text-green-700 border-green-200 theme-dark:bg-green-900/20 theme-dark:text-green-400 theme-dark:border-green-800" role="status">{{ crate::web::ui::icon("circle-check", "w-4 h-4 text-success") }}<div class="flex-1 text-sm">{{ text }}</div></div>
+{% endif %}
+{% endmacro %}
+
+{# A small i that explains something when the mouse is over it. #}
+{% macro tooltip(placement = "left") %}
+<span data-controller="DS--tooltip" data-DS--tooltip-placement-value="{{ placement }}" class="inline-flex">{{ crate::web::ui::icon("info", "w-4 h-4 fg-gray") }}<div role="tooltip" data-DS--tooltip-target="tooltip" class="hidden absolute z-50 bg-gray-700 text-sm px-1.5 py-1 rounded-md"><div class="fg-inverse font-normal max-w-[200px]">{{ caller() }}</div></div></span>
+{% endmacro %}
+
+{# The change over a period, with the amount and in percent. `compared` can be empty. #}
+{% macro trend(trend, compared = "") %}
+<p class="text-sm" style="color: {{ trend.color() }}">
+  {% if trend.is_flat() %}No change {{ compared }}
+  {% else %}<span class="font-mono">{{ trend.value() }}</span>
+  {% if trend.percent().is_some() %}<span class="font-mono">({{ crate::web::ui::icon(trend.icon(), "w-4 h-4 text-current mb-0.5 inline") }}{{ trend.percent_text() }})</span>{% endif %}
+  <span class="text-secondary">{{ compared }}</span>{% endif %}
+</p>
+{% endmacro %}
+
+{# Three dots that open a list of links and buttons. #}
+{% macro menu(testid) %}
+<div data-controller="DS--menu" data-DS--menu-placement-value="bottom-end" data-DS--menu-offset-value="12" data-testid="{{ testid }}">
+  <button type="button" aria-label="More" class="font-medium whitespace-nowrap inline-flex items-center gap-1 rounded-lg justify-center w-9 h-9 text-sm hover:bg-gray-100 theme-dark:hover:bg-gray-700" data-DS--menu-target="button">{{ crate::web::ui::icon("ellipsis", "w-5 h-5 fg-gray") }}</button>
+  <div data-DS--menu-target="content" class="px-2 lg:px-0 max-w-full hidden z-50"><div class="mx-auto min-w-[200px] shadow-border-xs bg-container rounded-lg"><div class="py-1">{{ caller() }}</div></div></div>
+</div>
+{% endmacro %}
+
+{% macro menu_content() %}
+<div data-DS--menu-target="content" class="px-2 lg:px-0 max-w-full hidden z-50"><div class="mx-auto min-w-[200px] shadow-border-xs bg-container rounded-lg"><div class="py-1">{{ caller() }}</div></div></div>
+{% endmacro %}
+
+{# Opens in a dialog. #}
+{% macro menu_link(icon, text, path) %}
+<div class="px-1"><a class="flex items-center gap-2 p-2 rounded-md w-full hover:bg-container-hover" data-turbo-frame="modal" href="{{ path }}">{{ crate::web::ui::icon(icon, "w-5 h-5 fg-gray") }}<span class="text-sm text-primary">{{ text }}</span></a></div>
+{% endmacro %}
+
+{# What a dialog about something says before it can be deleted. #}
+{% macro delete_section(title, subtitle, action, confirm) %}
+<div class="flex items-center justify-between gap-2 p-3">
+  <div class="text-sm space-y-1"><h4 class="text-primary">{{ title }}</h4><p class="text-secondary">{{ subtitle }}</p></div>
+  <form class="button_to" method="post" action="{{ action }}" data-turbo-frame="_top"><input type="hidden" name="_method" value="delete"><button class="rounded-lg px-3 py-2 text-red-500 text-sm font-medium border border-secondary" data-turbo-confirm="{{ confirm }}">Delete</button></form>
+</div>
+{% endmacro %}
+
+{% macro notes_field(id, name, label, placeholder, notes) %}
+<div class="form-field"><div class="form-field__body"><label class="form-field__label" for="{{ id }}">{{ label }}</label><textarea class="form-field__input" name="{{ name }}" id="{{ id }}" rows="5" placeholder="{{ placeholder }}" data-auto-submit-form-target="auto">{{ notes }}</textarea></div></div>
 {% endmacro %}

@@ -17,8 +17,8 @@
 #                                       than MEMORY_LIMIT (20 MiB) at rest, before or after 600 requests
 #
 # The app runs in a container of its own on the network of the reference stack, which has no internet. There it
-# finds the fake mail server, and browsers find it as http://maybe.test:3000. A name without a dot would not
-# work, because browsers turn some of those into https.
+# finds a fake mail server and fake prices, and browsers find it as http://maybe.test:3000. A name without a dot would
+# not work, because browsers turn some of those into https.
 set -euo pipefail
 cd "$(dirname "$0")"
 
@@ -28,6 +28,8 @@ DIR="${REFERENCE_DIR:-$HOME/maybe-reference}/rust"
 NAME="$STACK-rust"
 HOST=maybe.test
 IMAGE=maybe-rust
+FAKES=(-e BITCOIN_PRICE_URL=http://fakes:8081 -e ETF_PRICE_URL=http://fakes:8081
+  -e SMTP_ADDRESS=fakes -e SMTP_PORT=2525 -e EMAIL_SENDER=reference@example.com)
 PATH="$PATH:$HOME/.cargo/bin"
 
 # Needs Node.js 22 or newer. Installs Tailwind again only when the list of packages changed.
@@ -62,8 +64,7 @@ up() {
   import_demo demo
   docker run -d --name "$NAME" --network "${STACK}_ref" --network-alias "$HOST" --memory 200m \
     -v "$PWD/target/release/app:/app:ro" -v "$DIR/data:/data" -v "$PWD/target/assets:/assets:ro" \
-    -e ASSETS_DIR=/assets -e APP_DOMAIN="$HOST:3000" -e HTTPS=false \
-    -e SMTP_ADDRESS=fakes -e SMTP_PORT=2525 -e EMAIL_SENDER=reference@example.com \
+    -e ASSETS_DIR=/assets -e APP_DOMAIN="$HOST:3000" -e HTTPS=false "${FAKES[@]}" \
     --entrypoint /app maybe-e2e serve /data/demo.sqlite3 >/dev/null
   for _ in $(seq 50); do
     [[ "$(docker logs "$NAME" 2>&1)" != *"listening on"* ]] || return 0
@@ -134,8 +135,7 @@ image_test() { # [file or option...]
   local name=maybe-rust-image-test host=maybe-image.test jar failed=0
   docker build -t "$IMAGE" .
   import_demo image-test
-  start_image "$name" --network "${STACK}_ref" --network-alias "$host" -e APP_DOMAIN="$host:3000" \
-    -e SMTP_ADDRESS=fakes -e SMTP_PORT=2525 -e EMAIL_SENDER=reference@example.com
+  start_image "$name" --network "${STACK}_ref" --network-alias "$host" -e APP_DOMAIN="$host:3000" "${FAKES[@]}"
   # The image has no shell, so another one puts the database into the volume, owned by the user of the app.
   docker run --rm --network none --volumes-from "$name" -v "$DIR/data/image-test.sqlite3:/demo.sqlite3:ro" --entrypoint install \
     maybe-e2e -o 65532 -g 65532 -m 600 /demo.sqlite3 /data/app.sqlite3

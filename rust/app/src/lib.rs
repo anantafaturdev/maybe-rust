@@ -19,4 +19,5 @@ pub mod import;
 pub mod mail;
 pub mod model;
 pub mod money;
+pub mod prices;
 pub mod web;

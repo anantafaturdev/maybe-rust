@@ -1,0 +1,23 @@
+{% import "ui.html" as ui %}
+{% import "dialogs.html" as dialogs %}
+{% import "accounts/fields.html" as fields %}
+{% let is_change = id.is_some() %}
+{% call dialogs::modal(self.title()) %}
+{% call ui::error(problem) %}{% endcall %}
+<form class="flex flex-col gap-4 justify-between grow text-primary" data-turbo="false" action="{{ self.action() }}" method="post">
+  {% if id.is_some() %}<input type="hidden" name="_method" value="patch">{% endif %}
+  <input type="hidden" name="account[return_to]" value="{{ return_to }}">
+  <div class="grow space-y-2">
+    {% call ui::field("account_name", "account[name]", "text", self.name_label(), self.name, true, self.name_more()) %}{% endcall %}
+    {% if self.has_balance() && !is_linked %}{% call ui::money_field("account_balance", "account[balance]", "account[currency]", "Current balance", balance, currency, true, is_change) %}{% endcall %}{% endif %}
+    {% if self.has_subtype() %}{% call ui::select("account_subtype", "account[subtype]", "Subtype", self.subtypes(), &subtype.as_str()) %}{% endcall %}{% endif %}
+    {% let rows = details.rows() %}
+    {% if !rows.is_empty() %}
+    {% if self.has_balance() %}<hr class="border-divider my-4">{% endif %}
+    <div class="space-y-2">{% call fields::details(rows, currency) %}{% endcall %}</div>
+    {% endif %}
+    {% if !self.hint().is_empty() %}<p class="text-sm text-secondary">{{ self.hint() }}</p>{% endif %}
+  </div>
+  {% if id.is_some() %}{% call ui::submit("Update Account") %}{% endcall %}{% else %}{% call ui::submit("Create Account") %}{% endcall %}{% endif %}
+</form>
+{% endcall %}

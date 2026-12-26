@@ -29,6 +29,14 @@ pub struct Point {
     pub end: Amount,
 }
 
+/// What a chart shows of an account.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Part {
+    Balance,
+    Cash,
+    Holdings,
+}
+
 /// A change from one amount to another.
 pub struct Trend<'a> {
     pub current: Amount,
@@ -47,6 +55,30 @@ impl Series {
         period: &Period,
         is_less_better: bool,
     ) -> Result<Self> {
+        Self::load_part(
+            db,
+            accounts,
+            currency,
+            period,
+            is_less_better,
+            Part::Balance,
+        )
+    }
+
+    /// The same for only a part of each balance.
+    pub fn load_part(
+        db: &Connection,
+        accounts: &[Account],
+        currency: Currency,
+        period: &Period,
+        is_less_better: bool,
+        part: Part,
+    ) -> Result<Self> {
+        let column = match part {
+            Part::Balance => "balance",
+            Part::Cash => "cash_balance",
+            Part::Holdings => "non_cash_balance",
+        };
         let days = period
             .start
             .series(jiff::Span::new().days(1))
@@ -59,12 +91,12 @@ impl Series {
             })
             .collect();
         // Starts with the last balance before the period. An account without one counts as nothing until its first.
-        let mut statement = db.prepare(
-            "SELECT date, start_balance * flows_factor, end_balance * flows_factor FROM balances
+        let mut statement = db.prepare(&format!(
+            "SELECT date, start_{column} * flows_factor, end_{column} * flows_factor FROM balances
              WHERE account_id = ?1 AND date <= ?3 AND date >= coalesce(
                  (SELECT max(date) FROM balances WHERE account_id = ?1 AND date <= ?2), ?2)
-             ORDER BY date",
-        )?;
+             ORDER BY date"
+        ))?;
         let mut missing = Missing::default();
         for account in accounts {
             let rates = exchange_rate::during(
@@ -164,7 +196,17 @@ impl Series {
     }
 }
 
-impl Trend<'_> {
+impl<'a> Trend<'a> {
+    /// Of something that is better when it grows.
+    pub fn new(previous: Amount, current: Amount, currency: &'a Currency) -> Self {
+        Self {
+            current,
+            previous,
+            is_less_better: false,
+            currency,
+        }
+    }
+
     pub fn value(&self) -> String {
         (self.current - self.previous).format(self.currency)
     }

@@ -7,7 +7,7 @@ use jiff::civil::Date;
 use rusqlite::{Connection, OptionalExtension, params};
 
 use super::account::{Account, Kind};
-use super::{family, now, to_date};
+use super::{entry, exchange_rate, family, now, to_date};
 use crate::db::Pool;
 use crate::error::Result;
 use crate::id::Id;
@@ -277,25 +277,14 @@ pub fn connect_new(
     } else {
         target
     };
-    let now = now();
-    let transaction: Id = db.query_row(
-        "INSERT INTO transactions (created_at, updated_at) VALUES (?1, ?1) RETURNING id",
-        [&now],
-        |row| row.get(0),
-    )?;
-    db.execute(
-        "INSERT INTO entries (account_id, entryable_type, entryable_id, amount, currency, date, name, created_at, updated_at)
-         VALUES (?1, 'Transaction', ?2, ?3, ?4, ?5, ?6, ?7, ?7)",
-        params![
-            target.id,
-            transaction,
-            -one.amount,
-            one.currency,
-            one.date.to_string(),
-            format!("Transfer to {}", destination.name),
-            now
-        ],
-    )?;
+    let new = entry::New {
+        account: target.id,
+        date: one.date,
+        name: &format!("Transfer to {}", destination.name),
+        amount: -one.amount,
+        currency: &one.currency,
+    };
+    let (_, transaction) = new.transaction(db, "standard")?;
     let (inflow, outflow, from) = if one.is_inflow() {
         (one.transaction, transaction, target)
     } else {
@@ -303,6 +292,42 @@ pub fn connect_new(
     };
     insert(db, inflow, outflow, "confirmed", kind_for(from.kind.name))?;
     Ok(Ok(()))
+}
+
+/// Moves money that is not in any transaction yet. The kind follows from the account that receives it, unlike for a
+/// transfer that is found. The balances of both accounts have to be calculated afterwards.
+pub fn create(
+    db: &Connection,
+    from: &Account,
+    to: &Account,
+    date: Date,
+    amount: Amount,
+) -> Result<()> {
+    // Without a rate for that day it counts 1:1, like in Rails.
+    let rate = exchange_rate::on(db, &from.currency, &to.currency, date)?;
+    let arrives = amount.times(rate.unwrap_or(Rate::ONE))?.round();
+    let what = if to.kind.is_liability {
+        "Payment"
+    } else {
+        "Transfer"
+    };
+    let out = entry::New {
+        account: from.id,
+        date,
+        name: &format!("{what} to {}", to.name),
+        amount,
+        currency: &from.currency,
+    };
+    let into = entry::New {
+        account: to.id,
+        date,
+        name: &format!("{what} from {}", from.name),
+        amount: -arrives,
+        currency: &to.currency,
+    };
+    let (_, outflow) = out.transaction(db, "standard")?;
+    let (_, inflow) = into.transaction(db, "standard")?;
+    insert(db, inflow, outflow, "confirmed", kind_for(to.kind.name))
 }
 
 impl Transfer {

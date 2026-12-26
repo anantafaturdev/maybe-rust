@@ -3,6 +3,7 @@
 use jiff::civil::Date;
 use rusqlite::Connection;
 
+use super::family::Family;
 use super::{balance, holding, transfer};
 use crate::db::Pool;
 use crate::error::Result;
@@ -22,6 +23,14 @@ pub fn update(db: &Connection, account: Id, today: Date) -> Result<Done> {
         balances: balance::update(db, account, today)?,
         transfers: 0,
     })
+}
+
+/// After something in an account of a household was changed, and when somebody asks for it. Also finds transfers, like
+/// Rails after every sync.
+pub fn update_and_match(db: &Connection, account: Id, family: &Family) -> Result<()> {
+    update(db, account, family.today())?;
+    transfer::match_all(db, family.id)?;
+    Ok(())
 }
 
 /// Only accounts that were never calculated, each saved on its own, and then the transfers between accounts, like

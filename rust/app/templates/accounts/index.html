@@ -1,0 +1,74 @@
+{% extends "layouts/settings.html" %}
+{% import "ui.html" as ui %}
+{% macro groups(groups) %}
+<div class="space-y-4 mt-4">
+  {% for group in groups.iter() %}
+  <div class="bg-container-inset p-1 rounded-xl">
+    <div class="flex items-center px-4 py-2 text-xs font-medium text-secondary"><p>{{ group.kind.title }}</p><span class="text-subdued mx-2">&middot;</span><p>{{ group.accounts.len() }}</p><p class="ml-auto">{{ group.totals }}</p></div>
+    <div class="bg-container rounded-lg shadow-border-xs">
+      {% for (account, balance) in group.accounts.iter() %}
+      <turbo-frame id="account_{{ account.id }}">{% call row(account, balance) %}{% endcall %}</turbo-frame>
+      {% if !loop.last %}<hr class="border-divider mx-4">{% endif %}
+      {% endfor %}
+    </div>
+  </div>
+  {% endfor %}
+</div>
+{% endmacro %}
+
+{% macro row(account, balance) %}
+<div class="p-4 flex items-center justify-between gap-3 group/account">
+  <div class="flex items-center gap-3 min-w-0">
+    {% call ui::account_logo(account, "w-9 h-9") %}{% endcall %}
+    <div class="min-w-0">
+      <a class="{% if account.status == Status::Active %}text-primary{% else %}text-subdued{% endif %} text-sm font-medium hover:underline" data-turbo-frame="_top" href="/accounts/{{ account.id }}">{{ account.name }}</a>
+      <p class="text-sm text-secondary truncate">{{ account.long_label() }}</p>
+    </div>
+    <a class="group-hover/account:flex hidden hover:opacity-80 items-center justify-center" data-turbo-frame="modal" aria-label="Edit" href="{{ account.edit_path() }}">{{ crate::web::ui::icon("pencil-line", "w-4 h-4 fg-gray") }}</a>
+  </div>
+  <div class="flex items-center gap-8">
+    {% if account.status == Status::Draft %}
+    <a class="font-medium whitespace-nowrap inline-flex items-center gap-1 rounded-lg px-3 py-2 text-sm text-primary border border-secondary bg-transparent hover:bg-surface-hover" data-turbo-frame="modal" href="{{ account.edit_path() }}">Complete setup</a>
+    {% else %}
+    <p class="text-sm font-medium {% if account.status == Status::Active %}text-primary{% else %}text-subdued{% endif %}">{{ balance }}</p>
+    <form action="/accounts/{{ account.id }}/toggle_active" method="post" data-turbo-frame="_top" data-controller="auto-submit-form"><input type="hidden" name="_method" value="patch">{% call ui::toggle(format!("account_{}_active", account.id), "active", account.status == Status::Active) %}{% endcall %}</form>
+    {% endif %}
+  </div>
+</div>
+{% endmacro %}
+
+{% block heading %}
+<header class="flex justify-between items-center text-primary font-medium">
+  <h1 class="text-xl">Accounts</h1>
+  <div class="flex items-center gap-2">
+    <form class="button_to" method="post" action="/accounts/sync_all"><button aria-label="Sync all" title="Sync all" class="inline-flex items-center justify-center w-8 h-8 rounded-md hover:bg-gray-100 theme-dark:hover:bg-gray-700" data-turbo-submits-with="…">{{ crate::web::ui::icon("refresh-cw", "w-4 h-4 fg-gray") }}</button></form>
+    {% call ui::primary_link("plus", "New account", "/accounts/new?return_to=%2Faccounts", "inline-flex items-center gap-1") %}{% endcall %}
+  </div>
+</header>
+{% endblock %}
+{% block content %}
+{% if banks.is_empty() && manual.is_empty() %}
+<div class="flex justify-center items-center h-[800px] text-sm">
+  <div class="text-center flex flex-col items-center max-w-[300px]">
+    <p class="text-primary mb-1 font-medium">No accounts yet</p>
+    <p class="text-secondary mb-4">Add an account to see what you own and owe.</p>
+    {% call ui::primary_link("plus", "New account", "/accounts/new", "inline-flex items-center gap-1") %}{% endcall %}
+  </div>
+</div>
+{% else %}
+<div class="space-y-2">
+  {% for (name, accounts) in banks.iter() %}
+  <details open class="group bg-container p-4 shadow-border-xs rounded-xl">
+    <summary class="flex items-center gap-2 focus-visible:outline-hidden">{{ crate::web::ui::icon("chevron-right", "w-5 h-5 fg-gray group-open:transform group-open:rotate-90") }}<div class="flex items-center justify-center h-8 w-8 bg-blue-600/10 rounded-full"><p class="text-blue-600 text-xs font-medium uppercase">{{ name.chars().next().unwrap_or(' ') }}</p></div><span class="pl-1 mr-auto text-sm font-medium text-primary">{{ name }}</span></summary>
+    {% call groups(accounts) %}{% endcall %}
+  </details>
+  {% endfor %}
+  {% if !manual.is_empty() %}
+  <details open class="group bg-container p-4 shadow-border-xs rounded-xl">
+    <summary class="flex items-center gap-2 focus-visible:outline-hidden">{{ crate::web::ui::icon("chevron-right", "w-5 h-5 fg-gray group-open:transform group-open:rotate-90") }}<div class="flex items-center justify-center h-8 w-8 rounded-full bg-black/5">{{ crate::web::ui::icon("folder-pen", "w-5 h-5 fg-gray") }}</div><span class="mr-auto text-sm font-medium text-primary">Other accounts</span></summary>
+    {% call groups(manual) %}{% endcall %}
+  </details>
+  {% endif %}
+</div>
+{% endif %}
+{% endblock %}

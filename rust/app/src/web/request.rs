@@ -282,6 +282,18 @@ impl Request {
         own().unwrap_or_else(|| other.to_owned())
     }
 
+    /// Where to go after a dialog is done: the page behind it, or another one if the dialog was opened as a page.
+    pub fn page_behind_or(&self, other: &str) -> String {
+        let back = self.back_or(other);
+        let path = back.split(['?', '#']).next().unwrap_or("");
+        let is_page = match path.split('/').collect::<Vec<_>>().as_slice() {
+            ["", "" | "accounts" | "transactions" | "budgets"] => true,
+            ["", "accounts", id] => id.parse::<Id>().is_ok(),
+            _ => false,
+        };
+        if is_page { back } else { other.to_owned() }
+    }
+
     pub fn user_agent(&self) -> Option<&str> {
         self.headers.get(USER_AGENT)?.to_str().ok()
     }

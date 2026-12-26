@@ -1,9 +1,14 @@
 //! What templates use: the data for the layout, and small pieces of HTML.
 
+use std::borrow::Borrow;
+
 use askama::Template;
 use askama::filters::Safe;
 use axum::http::StatusCode;
+use axum::http::header::CONTENT_TYPE;
 use axum::response::{Html, IntoResponse, Response};
+
+use jiff::civil::Date;
 
 use super::assets::Assets;
 use super::request::{Current, Flash};
@@ -47,6 +52,86 @@ pub fn show_problems(template: &impl Template) -> Result<Response> {
 
 pub fn show_with(status: StatusCode, template: &impl Template) -> Result<Response> {
     Ok((status, Html(template.render()?)).into_response())
+}
+
+/// Changes to the page that is open, or none. https://turbo.hotwired.dev/handbook/streams
+pub fn stream(actions: &str) -> Response {
+    let headers = [(CONTENT_TYPE, "text/vnd.turbo-stream.html; charset=utf-8")];
+    (headers, actions.to_owned()).into_response()
+}
+
+/// Such as "December 26, 2026".
+pub fn long_date(date: impl Borrow<Date>) -> String {
+    date.borrow().strftime("%B %d, %Y").to_string()
+}
+
+pub const PAGE_SIZES: [usize; 4] = [10, 20, 30, 50];
+/// How many links to other pages there are, at most.
+const SHOWN_PAGES: usize = 7;
+
+/// Where somebody is in a list that is too long for one page.
+pub struct Pages {
+    /// Starts at 1.
+    pub current: usize,
+    /// Rows on a page.
+    pub limit: usize,
+    total: usize,
+    /// The address of the first page, with a question mark and everything else that has to stay.
+    address: String,
+}
+
+impl Pages {
+    /// Unusual values become usual ones. The page can still be behind the end: see `end_at`.
+    pub fn new(page: &str, limit: &str, address: String) -> Self {
+        let limit = limit.parse().ok();
+        Self {
+            current: page.parse().unwrap_or(1).clamp(1, 1_000_000),
+            limit: limit
+                .filter(|limit| PAGE_SIZES.contains(limit))
+                .unwrap_or(10),
+            total: 0,
+            address,
+        }
+    }
+
+    /// Returns whether there is such a page. If not, this becomes the last one.
+    pub fn end_at(&mut self, total: usize) -> bool {
+        self.total = total;
+        let is_known = self.current <= self.count();
+        self.current = self.current.min(self.count());
+        is_known
+    }
+
+    pub fn skipped(&self) -> usize {
+        (self.current - 1) * self.limit
+    }
+
+    pub fn count(&self) -> usize {
+        self.total.div_ceil(self.limit).max(1)
+    }
+
+    pub fn link(&self, page: impl Borrow<usize>) -> String {
+        let page = page.borrow();
+        format!("{}&page={page}&per_page={}", self.address, self.limit)
+    }
+
+    /// The pages with a link: the first, those around this one, and the last. None is a gap.
+    pub fn shown(&self) -> Vec<Option<usize>> {
+        let last = self.count();
+        if last <= SHOWN_PAGES {
+            return (1..=last).map(Some).collect();
+        }
+        let start = self.current.saturating_sub(SHOWN_PAGES / 2);
+        let start = start.clamp(1, last - SHOWN_PAGES + 1);
+        let place = |position| match position {
+            0 => Some(1),
+            1 if start > 1 => None,
+            5 if start + SHOWN_PAGES <= last => None,
+            6 => Some(last),
+            _ => Some(start + position),
+        };
+        (0..SHOWN_PAGES).map(place).collect()
+    }
 }
 
 /// An icon from https://lucide.dev (ISC licence), as SVG.
@@ -124,12 +209,16 @@ mod tests {
             "icon_button(\"",
             "round_icon(\"",
             "primary_link(\"",
+            "menu_link(\"",
+            "key(\"",
+            "mark(\"",
         ]
         .iter()
         .flat_map(|start| text.split(start).skip(1))
         .filter_map(|rest| rest.split('"').next())
         .collect();
         names.extend(crate::model::options::GOALS.map(|(_, icon, _)| icon));
+        names.extend(crate::model::account::KINDS.iter().map(|kind| kind.icon));
         names.extend([
             "arrow-up",
             "arrow-down",
@@ -159,6 +248,36 @@ mod tests {
             let file = format!("assets/js/controllers/{file}_controller.js");
             assert!(root.join(&file).is_file(), "no script {file}");
         }
+    }
+
+    #[test]
+    fn links_to_pages() {
+        let shown = |current: &str, total| {
+            let mut pages = Pages::new(current, "10", "/?".into());
+            pages.end_at(total);
+            let text = |page: Option<usize>| page.map_or("-".into(), |page| page.to_string());
+            pages
+                .shown()
+                .into_iter()
+                .map(text)
+                .collect::<Vec<_>>()
+                .join(" ")
+        };
+        assert_eq!(shown("1", 0), "1");
+        assert_eq!(shown("9", 11), "1 2");
+        assert_eq!(shown("1", 70), "1 2 3 4 5 6 7");
+        assert_eq!(shown("1", 71), "1 2 3 4 5 - 8");
+        assert_eq!(shown("4", 200), "1 2 3 4 5 - 20");
+        assert_eq!(shown("5", 200), "1 - 4 5 6 - 20");
+        assert_eq!(shown("16", 200), "1 - 15 16 17 - 20");
+        assert_eq!(shown("17", 200), "1 - 16 17 18 19 20");
+        assert_eq!(shown("20", 200), "1 - 16 17 18 19 20");
+
+        let mut pages = Pages::new("3", "7", "/?tab=a".into());
+        assert_eq!((pages.limit, pages.skipped()), (10, 20));
+        assert!(!pages.end_at(20));
+        assert_eq!(pages.link(1), "/?tab=a&page=1&per_page=10");
+        assert_eq!(Pages::new("-1", "50", String::new()).current, 1);
     }
 
     #[test]

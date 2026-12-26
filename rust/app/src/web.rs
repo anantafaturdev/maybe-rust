@@ -2,16 +2,21 @@
 //! runs on a small pool of other threads, which stop when there is nothing to do.
 
 mod access;
+mod account_form;
+mod accounts;
 mod assets;
 mod dashboard;
 mod invitations;
 mod layout;
 mod onboarding;
+mod properties;
 mod request;
 mod settings;
+mod trades;
 mod transfers;
 mod two_factor;
 mod ui;
+mod valuations;
 
 use std::io::{Read, Write};
 use std::net::{Ipv4Addr, SocketAddr, TcpStream};
@@ -31,7 +36,9 @@ use crate::config::Config;
 use crate::db::{Database, Pool};
 use crate::error::{Error, Result};
 use crate::mail::Mailer;
+use crate::model::account::KINDS;
 use crate::model::{period, sync};
+use crate::prices::Prices;
 use assets::Assets;
 use request::{Handler, on};
 
@@ -44,6 +51,7 @@ struct App {
     config: Config,
     mailer: Mailer,
     assets: Assets,
+    prices: Prices,
 }
 
 /// Runs until the process is asked to stop. Creates the database file if there is none.
@@ -93,6 +101,7 @@ async fn run(db: Pool, secret: Secret, config: Config) -> Result<()> {
         secret,
         mailer: Mailer::new(&config, Handle::current())?,
         assets: Assets::load(config.assets.as_deref())?,
+        prices: Prices::new(&config),
         config,
     });
     let listener = TcpListener::bind(address)
@@ -121,11 +130,97 @@ fn routes() -> Router<Arc<App>> {
     const PATCH: MethodFilter = MethodFilter::PATCH;
     const DELETE: MethodFilter = MethodFilter::DELETE;
 
-    Router::new()
+    let mut router = Router::new();
+    for path in KINDS.iter().map(|kind| kind.path) {
+        // These have a form with several steps.
+        if path == "properties" {
+            continue;
+        }
+        router = router
+            .route(
+                &format!("/{path}"),
+                on(POST, SignedIn(account_form::create)),
+            )
+            .route(
+                &format!("/{path}/new"),
+                on(GET, SignedIn(account_form::new)),
+            )
+            .route(
+                &format!("/{path}/{{id}}"),
+                on(PATCH, SignedIn(account_form::update)),
+            )
+            .route(
+                &format!("/{path}/{{id}}/edit"),
+                on(GET, SignedIn(account_form::edit)),
+            );
+    }
+    router
         .route("/", on(GET, SignedIn(dashboard::home)))
         .route(
             "/accountable_sparklines/{kind}",
             on(GET, SignedIn(dashboard::kind_sparkline)),
+        )
+        .route("/accounts", on(GET, SignedIn(accounts::index)))
+        .route("/accounts/new", on(GET, SignedIn(account_form::kinds)))
+        .route("/accounts/sync_all", on(POST, SignedIn(accounts::sync_all)))
+        .route(
+            "/accounts/{id}",
+            on(GET, SignedIn(accounts::show)).merge(on(DELETE, SignedIn(accounts::delete))),
+        )
+        .route("/accounts/{id}/sync", on(POST, SignedIn(accounts::sync)))
+        .route(
+            "/accounts/{id}/toggle_active",
+            on(PATCH, SignedIn(accounts::toggle)),
+        )
+        .route("/currencies/{code}", on(GET, SignedIn(accounts::currency)))
+        .route("/properties", on(POST, SignedIn(properties::create)))
+        .route("/properties/new", on(GET, SignedIn(properties::new)))
+        .route("/properties/{id}", on(PATCH, SignedIn(properties::update)))
+        .route("/properties/{id}/edit", on(GET, SignedIn(properties::edit)))
+        .route(
+            "/properties/{id}/balances",
+            on(GET, SignedIn(properties::value)),
+        )
+        .route(
+            "/properties/{id}/update_balances",
+            on(PATCH, SignedIn(properties::update_value)),
+        )
+        .route(
+            "/properties/{id}/address",
+            on(GET, SignedIn(properties::address)),
+        )
+        .route(
+            "/properties/{id}/update_address",
+            on(PATCH, SignedIn(properties::update_address)),
+        )
+        .route("/valuations", on(POST, SignedIn(valuations::create)))
+        .route("/valuations/new", on(GET, SignedIn(valuations::new)))
+        .route(
+            "/valuations/confirm_create",
+            on(POST, SignedIn(valuations::confirm_new)),
+        )
+        .route(
+            "/valuations/{id}",
+            on(GET, SignedIn(valuations::show))
+                .merge(on(PATCH, SignedIn(valuations::update)))
+                .merge(on(DELETE, SignedIn(valuations::delete))),
+        )
+        .route(
+            "/valuations/{id}/confirm_update",
+            on(POST, SignedIn(valuations::confirm_change)),
+        )
+        .route("/trades", on(POST, SignedIn(trades::create)))
+        .route("/trades/new", on(GET, SignedIn(trades::new)))
+        .route(
+            "/trades/{id}",
+            on(GET, SignedIn(trades::show))
+                .merge(on(PATCH, SignedIn(trades::update)))
+                .merge(on(DELETE, SignedIn(trades::delete))),
+        )
+        .route("/holdings", on(GET, SignedIn(trades::holdings)))
+        .route(
+            "/holdings/{id}",
+            on(GET, SignedIn(trades::holding)).merge(on(DELETE, SignedIn(trades::delete_holding))),
         )
         .route(
             "/accounts/{id}/sparkline",

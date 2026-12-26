@@ -1,0 +1,13 @@
+{% import "ui.html" as ui %}
+{% import "dialogs.html" as dialogs %}
+{% call dialogs::modal("New balance") %}
+{% call ui::error(problem) %}{% endcall %}
+<form class="space-y-4" action="/valuations/confirm_create" method="post">
+  <input type="hidden" name="entry[account_id]" value="{{ account.id }}">
+  <div class="space-y-3">
+    {% call ui::field("entry_date", "entry[date]", "date", "Date", date, true, format!("max='{}'", self.today)) %}{% endcall %}
+    {% call ui::money_field("entry_amount", "entry[amount]", "", "Amount", amount, currency, true, true) %}{% endcall %}
+  </div>
+  {% call ui::submit("Add balance update") %}{% endcall %}
+</form>
+{% endcall %}

@@ -1,6 +1,6 @@
 # Rust rewrite plan
 
-Status: **Phase 2 (money logic) is done, Phase 3 (screens) is next** — `rust/app` has the SQLite schema and importer, sign-in and the account flows, the layout with the asset build, the dashboard, and a 20.6 MB image that idles at 6.4 MiB. Phases 0 and 1 were checked again on 26 December 2026: 54 of 54 browser tests pass on the reference app, 7 of 7 sign-in tests on the Rust app. Cross-currency conversion matches Rails on demo data (40,810 numbers, 0 differ) and on the live copy (26,716 numbers, 0 differ). Transfer matching finds the same 461 pairs as Rails in the demo data. The checklist in `docs/rust-rewrite-checklist.md` still needs your answers to 5 questions. The database is decided: SQLite.
+Status: **Phase 2 (money logic) is done, Phase 3 (screens) has started** — `rust/app` has the SQLite schema and importer, sign-in and the account flows, the layout with the asset build, the dashboard, all account pages, and a 23.5 MB image that idles at 7.3 MiB. Phases 0 and 1 were checked again on 26 December 2026: 54 of 54 browser tests pass on the reference app, 7 of 7 sign-in tests on the Rust app. Cross-currency conversion matches Rails on demo data (40,810 numbers, 0 differ) and on the live copy (26,716 numbers, 0 differ). Transfer matching finds the same 461 pairs as Rails in the demo data. The checklist in `docs/rust-rewrite-checklist.md` still needs your answers to 5 questions. The database is decided: SQLite.
 
 ## Goal
 
@@ -243,12 +243,24 @@ Notes on transfer matching:
 **Done when:** all rows and totals match Rails, on both the live copy and the demo data. — Met (demo: 40,810 numbers, live: 26,716 numbers, 0 differ; transfers as above). The comparisons are `cargo test --test demo_totals` with `REFERENCE_RESULTS` set to a capture folder, and `cargo test --test demo_transfers` after `./reference matches demo`. Without those files, a plain `cargo test` skips them and still passes.
 
 ### Phase 3: Screens
-- [ ] Accounts, all types, including Bitcoin and ETF
+- [x] Accounts, all types, including Bitcoin and ETF (accounts.spec.mjs 6/6, and the 3 tests for Bitcoin, ETF and missing prices in custom.spec.mjs)
 - [ ] Transactions, search including amounts, bulk edit, transfers, order within a day
 - [ ] Transaction form with IDR amounts and date shortcuts
-- [ ] Trades, holdings, valuations
+- [x] Trades, holdings, valuations
 - [ ] Categories, tags, merchants, budgets, budget comparison, rules
 - [ ] Settings, invitations, onboarding
+
+Notes on accounts:
+
+- **Not there yet:** links to a single transaction and the form for a new one lead to a missing page until the transaction screens exist. Choosing several entries and deleting them at once also belongs there. "Import accounts" and "Import transactions" follow with the import. Bitcoin and ETF values are looked up when the account is saved. The hourly update is part of Phase 4.
+- **Different from Rails:**
+  - Syncing and deleting are done when the page answers, not some time later.
+  - A mistake or a missing price shows the form again with everything that was typed. Rails forgets it.
+  - Saving an account without changing its balance does not add a balance update.
+  - Credit cards have an "Overview" tab. Rails has the page for it, but no link.
+  - After a change in a drawer, the page behind it is loaded again when the drawer is closed, because there are no live updates yet.
+- **Same as Rails, perhaps not wanted:** a loan starts with the amount that was borrowed, and the current balance typed for a new loan is not used. The average cost of a holding is the average of the prices, however many shares were bought at each.
+- **Fake prices:** the Rust app does not accept the certificate of the reference stack, which is that of an authority and of a site at the same time. `fakes.mjs` therefore also answers without TLS, and `BITCOIN_PRICE_URL` and `ETF_PRICE_URL` point there. `cargo test real_sites -- --ignored` asks the real sites.
 
 **Done when:** the browser tests pass against both apps.
 

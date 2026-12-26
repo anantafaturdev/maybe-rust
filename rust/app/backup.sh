@@ -1,6 +1,6 @@
 #!/bin/bash
-# Backs up everything of the Rust app while it runs: the database, the key that signs sessions, the uploaded files
-# and exports, and the rules of the Gmail import. See "Backup" in README.md for how to restore it.
+# Backs up everything of the Rust app while it runs: the database, the key that signs sessions, the uploaded files,
+# and the rules of the Gmail import. See "Backup" in README.md for how to restore it.
 #
 #   ./backup.sh /backups/maybe-2026-12-26                    from the running container (CONTAINER, default maybe-rust)
 #   ./backup.sh /backups/maybe-2026-12-26 /srv/app.sqlite3   from a database file of this machine, and what is next to it

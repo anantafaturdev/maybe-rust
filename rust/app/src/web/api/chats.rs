@@ -325,7 +325,7 @@ pub fn say(request: &mut Request) -> Result<Response> {
         request
             .app
             .live
-            .send(caller.user.id, &show_message(&question));
+            .send(caller.user.id, &show_message(&request.app.assets, &question));
         ask(&request.app, caller.user.id, &question, None)?;
         let body = json!({
             "id": question.id.to_string(),

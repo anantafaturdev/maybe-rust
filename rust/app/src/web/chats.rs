@@ -39,6 +39,7 @@ struct Row {
 #[derive(Template)]
 #[template(path = "chats/message.html")]
 struct Shown<'a> {
+    page: Page<'a>,
     message: &'a Message,
     html: String,
 }
@@ -46,6 +47,7 @@ struct Shown<'a> {
 #[derive(Template)]
 #[template(path = "chats/thinking.html")]
 struct Thinking<'a> {
+    page: Page<'a>,
     text: &'a str,
 }
 
@@ -58,6 +60,7 @@ struct Problem {
 #[derive(Template)]
 #[template(path = "chats/index.html")]
 struct Index<'a> {
+    page: Page<'a>,
     chats: Vec<Row>,
     first_name: &'a str,
 }
@@ -65,6 +68,7 @@ struct Index<'a> {
 #[derive(Template)]
 #[template(path = "chats/show.html")]
 struct Show<'a> {
+    page: Page<'a>,
     /// None for a chat that has no question yet.
     chat: Option<&'a Chat>,
     title: &'a str,
@@ -101,8 +105,9 @@ fn to_messages(chat: Id, action: &str, inside: &str, content: &str) -> String {
 }
 
 /// Adds a message, or replaces it with how it is now.
-pub fn show_message(message: &Message) -> String {
+pub fn show_message(assets: &super::assets::Assets, message: &Message) -> String {
     let shown = Shown {
+        page: Page::new(assets, "", None, None),
         html: markdown::to_html(&message.content),
         message,
     };
@@ -115,8 +120,13 @@ pub fn remove_message(chat: Id, message: Id) -> String {
     to_messages(chat, "remove", &format!(" [data-message='{message}']"), "")
 }
 
-pub fn thinking(chat: Id, text: &str) -> String {
-    let content = Thinking { text }.render().unwrap_or_default();
+pub fn thinking(assets: &super::assets::Assets, chat: Id, text: &str) -> String {
+    let content = Thinking {
+        page: Page::new(assets, "", None, None),
+        text,
+    }
+    .render()
+    .unwrap_or_default();
     to_messages(chat, "replace", " [data-thinking]", &content)
 }
 
@@ -193,6 +203,7 @@ pub fn index(request: &mut Request, current: &Current) -> Result<Response> {
         })
         .collect();
     let frame = Index {
+        page: request.page(Some(current)),
         chats,
         first_name: first_name(current),
     }
@@ -223,6 +234,7 @@ fn frame_of(request: &Request, current: &Current, chat: Option<&Chat>) -> Result
         .iter()
         .map(|message| {
             Shown {
+                page: request.page(Some(current)),
                 html: markdown::to_html(&message.content),
                 message,
             }
@@ -230,6 +242,7 @@ fn frame_of(request: &Request, current: &Current, chat: Option<&Chat>) -> Result
         })
         .collect::<askama::Result<Vec<_>>>()?;
     Ok(Show {
+        page: request.page(Some(current)),
         chat,
         title: &title,
         first_name: first_name(current),

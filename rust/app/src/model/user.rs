@@ -26,13 +26,17 @@ pub struct User {
     pub show_ai_sidebar: bool,
     /// The key of the period that charts show first.
     pub default_period: String,
+    /// Agreed to use the AI.
+    pub ai_enabled: bool,
+    pub last_viewed_chat: Option<Id>,
 }
 
 const SELECT: &str = "
     SELECT u.id, u.family_id, coalesce(u.email, ''), u.unconfirmed_email, u.password_digest, u.first_name, u.last_name,
            u.role, coalesce(u.theme, 'system'), u.otp_secret, u.otp_required, u.onboarded_at IS NOT NULL,
            u.set_onboarding_preferences_at IS NOT NULL, u.set_onboarding_goals_at IS NOT NULL,
-           coalesce(u.show_sidebar, 1), coalesce(u.show_ai_sidebar, 1), coalesce(u.default_period, '')
+           coalesce(u.show_sidebar, 1), coalesce(u.show_ai_sidebar, 1), coalesce(u.default_period, ''),
+           u.ai_enabled, u.last_viewed_chat_id
     FROM users u";
 
 impl User {
@@ -224,6 +228,8 @@ impl User {
             show_sidebar: row.get(14)?,
             show_ai_sidebar: row.get(15)?,
             default_period: row.get(16)?,
+            ai_enabled: row.get(17)?,
+            last_viewed_chat: row.get(18)?,
         })
     }
 }

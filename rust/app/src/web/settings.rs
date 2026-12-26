@@ -436,7 +436,7 @@ fn changes(request: &Request, user: &User) -> Option<Changes> {
             .user
             .push(("theme", listed(theme, &options::THEMES)?));
     }
-    for column in ["show_sidebar", "show_ai_sidebar"] {
+    for column in ["show_sidebar", "show_ai_sidebar", "ai_enabled"] {
         if let Some(value) = request.param(&format!("user[{column}]")) {
             let value = if value == "true" { "1" } else { "0" };
             changes.user.push((column, Some(value.to_owned())));

@@ -57,6 +57,19 @@ Which emails mean what is in the file of rules. **It is personal, so keep it out
 
 The rules that are switched on in the app run afterwards. An email that no rule can read is noted and left alone.
 
+### AI
+
+With an AI service, people can ask questions about their data in a chat, and rules can set categories and merchants. Each person has to switch the chat on first. Any service that speaks like OpenAI works.
+
+| Variable | Default | |
+|---|---|---|
+| `OPENAI_ACCESS_TOKEN` | | Without it, there is no AI |
+| `OPENAI_BASE_URL` | `https://api.openai.com` | With or without `/v1` |
+| `OPENAI_MODEL` | `gpt-4.1` | The chat. It needs `/v1/chat/completions` with streaming and functions |
+| `OPENAI_FAST_MODEL` | `gpt-4.1-mini` | Categories and merchants. It needs `/v1/responses` with a JSON schema |
+
+The chat sends the question, the last 20 messages and whatever the model looks up in the data of the household: accounts, balances, income, expenses and transactions.
+
 ### Uploaded files and exports
 
 They are in the folder `storage` next to the database (`STORAGE_DIR`), or in a bucket, with the settings of the Rails app. Files are named as Rails names them, so an existing bucket can stay in use.

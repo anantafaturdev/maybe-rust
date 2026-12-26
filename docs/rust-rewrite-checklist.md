@@ -32,7 +32,7 @@ Tick a box when the item works in the Rust app and its check passes.
 - [ ] Keep: net worth chart with period choice, assets and liabilities, cash flow diagram (`/`)
 - [ ] Keep: sidebar with account groups, tabs and small charts, remembered open or closed (`/accountable_sparklines`, `/accounts/:id/sparkline`, `/current_session`)
 - [ ] Keep: mobile layout, light and dark theme, installable app (`/manifest`, `/service-worker`)
-- [ ] Keep: live updates when a sync finishes (done) or a chat answer arrives (Phase 5)
+- [x] Keep: live updates when a sync finishes or a chat answer arrives
 - [ ] Keep: small helper addresses used by the pages, such as the category menu in a list (`/category/dropdown`), currency details (`/currencies/:id`) and saving one budget amount (`/budgets/:month/budget_categories`)
 
 ### Accounts
@@ -72,9 +72,9 @@ Tick a box when the item works in the Rust app and its check passes.
 - [x] Keep: export everything as a zip of CSV and NDJSON files (`/family_exports`)
 
 ### AI chat
-- [ ] Keep: chats in the sidebar and on mobile, rename, delete, retry, consent before first use (`/chats`)
-- [ ] Keep: answers appear while they are written. The AI can look up accounts, balance sheet, income statement and transactions
-- [ ] Keep: any OpenAI-compatible service, up to 5 lookup rounds, last 20 messages as history (custom)
+- [x] Keep: chats in the sidebar and on mobile, rename, delete, retry, consent before first use (`/chats`)
+- [x] Keep: answers appear while they are written. The AI can look up accounts, balance sheet, income statement and transactions
+- [x] Keep: any OpenAI-compatible service, up to 5 lookup rounds, last 20 messages as history (custom)
 
 ### Settings
 - [x] Keep: profile, picture, household name, members, invitations, reset data, delete account (`/settings/profile`)
@@ -100,9 +100,9 @@ Tick a box when the item works in the Rust app and its check passes.
 | [x] Import payment emails from Gmail | Every 15 minutes | Keep, custom |
 | [x] Update Bitcoin value | Every hour | Keep, custom |
 | [x] Update ETF value | Every hour | Keep, custom |
-| [ ] Apply rules, AI categories, AI merchants | After a sync, or on request | Keep |
+| [x] Apply rules, AI categories, AI merchants | After a sync, or on request | Keep |
 | [x] CSV import and undo, export | On request | Keep |
-| [ ] AI chat answers | On request | Keep |
+| [x] AI chat answers | On request | Keep |
 | [ ] Delete an account, user or household data, clear cached prices | On request | Keep |
 | Import market data, check securities | Weekdays | Drop with Synth (4) |
 | Stripe events | On request | Drop |

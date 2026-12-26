@@ -7,6 +7,7 @@ use std::time::Duration;
 use serde_json::json;
 
 use super::App;
+use super::chat_job;
 use super::enrich_job;
 use super::exports;
 use super::gmail_job;
@@ -79,25 +80,31 @@ pub fn start(app: Arc<App>) -> Result<()> {
     if resumed > 0 {
         println!("unfinished jobs that are done again: {resumed}");
     }
-    std::thread::Builder::new()
-        .name("jobs".into())
-        .spawn(move || {
-            loop {
-                if let Err(error) = work(&app) {
-                    eprintln!("jobs: {error}");
-                    std::thread::sleep(RETRY_AFTER);
+    for (name, is_chat) in [("jobs", false), ("chat", true)] {
+        let app = app.clone();
+        std::thread::Builder::new()
+            .name(name.into())
+            .spawn(move || {
+                loop {
+                    if let Err(error) = work(&app, is_chat) {
+                        eprintln!("{name}: {error}");
+                        std::thread::sleep(RETRY_AFTER);
+                    }
                 }
-            }
-        })?;
+            })?;
+    }
     Ok(())
 }
 
 /// Does one job, or waits for one.
-fn work(app: &App) -> Result<()> {
-    let time = clock::unix(clock::now());
-    app.db.write(|db| job::add_due(db, &SCHEDULES, time))?;
-    let Some(next) = app.db.write(job::take)? else {
-        app.bell.wait(Duration::from_secs(30));
+fn work(app: &App, is_chat: bool) -> Result<()> {
+    if !is_chat {
+        let time = clock::unix(clock::now());
+        app.db.write(|db| job::add_due(db, &SCHEDULES, time))?;
+    }
+    let bell = if is_chat { &app.chat_bell } else { &app.bell };
+    let Some(next) = app.db.write(|db| job::take(db, is_chat))? else {
+        bell.wait(Duration::from_secs(30));
         return Ok(());
     };
     let result = catch_unwind(AssertUnwindSafe(|| run(app, &next)))
@@ -134,6 +141,7 @@ fn run(app: &App, next: &Job) -> Result<()> {
         "gmail_import" => gmail_job::run(app),
         "auto_categorize" => enrich_job::run(app, next, Subject::Categories),
         "auto_detect_merchants" => enrich_job::run(app, next, Subject::Merchants),
+        job::CHAT => chat_job::run(app, next),
         "clean_syncs" => app.db.write(syncs::clean).map(|_| ()),
         "bitcoin_prices" => prices_job::run(app, "Crypto"),
         "etf_prices" => prices_job::run(app, "Etf"),
@@ -247,7 +255,11 @@ impl App {
     ) -> Result<()> {
         self.db
             .write(|db| job::add(db, kind, family, dedupe, payload))?;
-        self.bell.ring();
+        if kind == job::CHAT {
+            self.chat_bell.ring();
+        } else {
+            self.bell.ring();
+        }
         Ok(())
     }
 

@@ -1,6 +1,6 @@
 # Rust rewrite plan
 
-Status: **Phase 2 (money logic) in progress** — `rust/app` has the SQLite schema and importer, sign-in and the account flows, the layout with the asset build, the dashboard, and a 20.6 MB image that idles at 6.4 MiB. Phase 2 chunks 1-2 (forward/reverse balance calculation, forward/reverse holdings calculation) are committed and verified against Rails; remaining item: Money, currencies and exchange rates. The checklist in `docs/rust-rewrite-checklist.md` still needs your answers to 5 questions. The database is decided: SQLite.
+Status: **Phase 2 (money logic) done** — `rust/app` has the SQLite schema and importer, sign-in and the account flows, the layout with the asset build, the dashboard, and a 20.6 MB image that idles at 6.4 MiB. All six Phase 2 boxes are ticked; cross-currency conversion matches Rails on demo data (40,810 numbers, 0 differ) and on the live copy (26,716 numbers, 0 differ). Phase 3 (screens) is next. The checklist in `docs/rust-rewrite-checklist.md` still needs your answers to 5 questions. The database is decided: SQLite.
 
 ## Goal
 
@@ -226,14 +226,14 @@ The live install has no API keys, Plaid tokens, OAuth tokens or uploaded files t
 **Done when:** the dashboard matches Rails and memory is within target. — Both met (dashboard numbers match the Rails capture; 6.4 MiB idle against a 20 MiB target).
 
 ### Phase 2: Money logic
-- [ ] Money, currencies and exchange rates
+- [x] Money, currencies and exchange rates — cross-currency conversion matches Rails: demo 40,810 numbers / live 26,716 numbers, 0 differ; plus `missing_exchange_rates_are_shown` warning test
 - [x] Forward and reverse balance calculation
 - [x] Forward and reverse holdings calculation
 - [x] Bitcoin and ETF values
 - [x] Balance sheet, income statement, chart data
 - [x] Transfer matching
 
-**Done when:** all rows and totals match Rails, on both the live copy and the demo data.
+**Done when:** all rows and totals match Rails, on both the live copy and the demo data. — Met (demo: 40,810 numbers, live: 26,716 numbers, 0 differ).
 
 ### Phase 3: Screens
 - [ ] Accounts, all types, including Bitcoin and ETF

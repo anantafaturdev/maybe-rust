@@ -20,4 +20,5 @@ pub mod mail;
 pub mod model;
 pub mod money;
 pub mod prices;
+pub mod storage;
 pub mod web;

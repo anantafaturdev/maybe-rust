@@ -1,4 +1,7 @@
-//! The settings pages that signing in and signing up need. The rest of the settings comes later.
+//! The settings pages: profile, household, preferences, security and self-hosting.
+
+use std::fs::File;
+use std::io::Read;
 
 use askama::Template;
 use axum::http::StatusCode;
@@ -9,10 +12,13 @@ use super::ui::{self, Page, confirm, show};
 use super::{access, invitations};
 use crate::error::Result;
 use crate::id::Id;
+use crate::model::attachment::{self, PROFILE_IMAGE};
+use crate::model::family::Family;
 use crate::model::invitation::Invitation;
 use crate::model::options::{self, Options};
-use crate::model::setting;
 use crate::model::user::{self, Changes, User};
+use crate::model::{household, setting, sync};
+use crate::storage;
 
 #[derive(Template)]
 #[template(path = "settings/profile.html")]
@@ -22,6 +28,11 @@ struct Profile<'a> {
     members: &'a [User],
     invitations: &'a [Invitation],
     base_url: &'a str,
+    has_picture: bool,
+    /// The people with a picture.
+    pictured: Vec<Id>,
+    confirm_reset: String,
+    confirm_account: String,
 }
 
 #[derive(Template)]
@@ -29,6 +40,7 @@ struct Profile<'a> {
 struct Preferences<'a> {
     page: Page<'a>,
     current: &'a Current,
+    timezones: Vec<(String, String)>,
 }
 
 #[derive(Template)]
@@ -46,15 +58,20 @@ struct Hosting<'a> {
     is_admin: bool,
     require_invite: bool,
     require_confirmation: bool,
+    confirm_clear: String,
 }
 
 pub fn profile(request: &mut Request, current: &Current) -> Result<Response> {
     let family = current.family.id;
-    let (members, invitations) = request.app.db.read(|db| {
-        Ok((
-            User::all_in(db, family)?,
-            Invitation::pending_in(db, family)?,
-        ))
+    let (members, invitations, pictured) = request.app.db.read(|db| {
+        let members = User::all_in(db, family)?;
+        let mut pictured = Vec::new();
+        for member in &members {
+            if attachment::find(db, "User", member.id, PROFILE_IMAGE)?.is_some() {
+                pictured.push(member.id);
+            }
+        }
+        Ok((members, Invitation::pending_in(db, family)?, pictured))
     })?;
     show(&Profile {
         page: request.page(Some(current)),
@@ -62,12 +79,24 @@ pub fn profile(request: &mut Request, current: &Current) -> Result<Response> {
         members: &members,
         invitations: &invitations,
         base_url: &request.app.config.base_url,
+        has_picture: pictured.contains(&current.user.id),
+        pictured,
+        confirm_reset: confirm(
+            "Reset account?",
+            "This will delete all data associated with your account. Your user profile will remain active.",
+            "Reset account",
+            "destructive",
+        ),
+        confirm_account: ui::confirm_delete("your account"),
     })
 }
 
 pub fn preferences(request: &mut Request, current: &Current) -> Result<Response> {
-    let page = request.page(Some(current));
-    show(&Preferences { page, current })
+    show(&Preferences {
+        page: request.page(Some(current)),
+        current,
+        timezones: timezones(),
+    })
 }
 
 pub fn security(request: &mut Request, current: &Current) -> Result<Response> {
@@ -93,7 +122,152 @@ pub fn hosting(request: &mut Request, current: &Current) -> Result<Response> {
         is_admin: current.user.is_admin(),
         require_invite,
         require_confirmation,
+        confirm_clear: confirm(
+            "Clear data cache?",
+            "Prices, exchange rates and calculated balances are removed and calculated again.",
+            "Clear data cache",
+            "destructive",
+        ),
     })
+}
+
+/// Every time zone with its distance from UTC today, the earliest first.
+fn timezones() -> Vec<(String, String)> {
+    let now = jiff::Timestamp::now();
+    let db = jiff::tz::db();
+    let mut zones: Vec<_> = db
+        .available()
+        .filter_map(|name| {
+            let name = name.to_string();
+            // Without the old and the special names.
+            if !name.contains('/') || name.starts_with("Etc/") {
+                return None;
+            }
+            let zone = db.get(&name).ok()?;
+            Some((zone.to_offset(now).seconds(), name))
+        })
+        .collect();
+    zones.sort();
+    zones
+        .into_iter()
+        .map(|(seconds, name)| {
+            let sign = if seconds < 0 { '-' } else { '+' };
+            let minutes = seconds.unsigned_abs() / 60;
+            let label = format!("(GMT{sign}{:02}:{:02}) {name}", minutes / 60, minutes % 60);
+            (name, label)
+        })
+        .collect()
+}
+
+/// The picture of somebody in the household.
+pub fn profile_image(request: &mut Request, current: &Current) -> Result<Response> {
+    let id = request.text("id").parse::<Id>().ok();
+    let family = current.family.id;
+    let blob = request.app.db.read(|db| {
+        let user = match id {
+            Some(id) => User::find(db, id)?.filter(|user| user.family_id == family),
+            None => None,
+        };
+        match user {
+            Some(user) => attachment::find(db, "User", user.id, PROFILE_IMAGE),
+            None => Ok(None),
+        }
+    })?;
+    let Some(blob) = blob else {
+        return Ok(StatusCode::NOT_FOUND.into_response());
+    };
+    let content_type = match blob.content_type.as_str() {
+        "image/png" => "image/png",
+        _ => "image/jpeg",
+    };
+    let headers = [(axum::http::header::CONTENT_TYPE, content_type)];
+    Ok((headers, request.app.storage.read(&blob.key)?).into_response())
+}
+
+/// Saves a new picture, or removes the old one. Returns false if the file is not a picture.
+fn save_picture(request: &Request, user: &User) -> Result<bool> {
+    let app = &request.app;
+    let old = match request.file("user[profile_image]") {
+        Some(upload) => {
+            // What the file says it is does not count, only what it starts with.
+            let mut start = [0; 8];
+            let length = File::open(&upload.path)?.read(&mut start)?;
+            let content_type = match start.get(..length).unwrap_or_default() {
+                bytes if bytes.starts_with(b"\x89PNG\r\n\x1a\n") => "image/png",
+                [0xff, 0xd8, 0xff, ..] => "image/jpeg",
+                _ => return Ok(false),
+            };
+            let key = storage::new_key()?;
+            app.storage.put(&key, &upload.path)?;
+            let new = attachment::New {
+                key: &key,
+                filename: &upload.filename,
+                content_type,
+                size: upload.size,
+            };
+            app.db
+                .write(|db| attachment::attach(db, "User", user.id, PROFILE_IMAGE, &new))?
+        }
+        None if request.text("user[delete_profile_image]") == "1" => app
+            .db
+            .write(|db| attachment::detach(db, "User", user.id, Some(PROFILE_IMAGE)))?,
+        None => Vec::new(),
+    };
+    app.storage.delete_all(&old);
+    Ok(true)
+}
+
+/// Deletes all data of the household, but not the people.
+pub fn reset(request: &mut Request, current: &Current) -> Result<Response> {
+    if !current.user.is_admin() {
+        request.alert("You are not authorized to perform this action");
+        return redirect("/settings/profile");
+    }
+    let files = request
+        .app
+        .db
+        .write(|db| household::reset(db, current.family.id))?;
+    request.app.storage.delete_all(&files);
+    request.notice("Your account has been reset.");
+    redirect("/settings/profile")
+}
+
+/// Deletes the signed-in user, and the household if nobody else is in it.
+pub fn delete_user(request: &mut Request, current: &Current) -> Result<Response> {
+    let user = &current.user;
+    let files = request.app.db.write(|db| {
+        let others = User::all_in(db, user.family_id)?.len() > 1;
+        match (others, user.is_admin()) {
+            (true, true) => Ok(None),
+            (true, false) => household::delete_user(db, user).map(Some),
+            (false, _) => household::delete(db, user.family_id).map(Some),
+        }
+    })?;
+    let Some(files) = files else {
+        request.alert(
+            "Admin cannot delete account while other users are present. Please delete all members first.",
+        );
+        return redirect("/settings/profile");
+    };
+    request.app.storage.delete_all(&files);
+    request.end_session();
+    request.notice("Your account has been deleted.");
+    redirect("/sessions/new")
+}
+
+/// Forgets prices and calculates every account again.
+pub fn clear_cache(request: &mut Request, current: &Current) -> Result<Response> {
+    if !current.user.is_admin() {
+        return invitations::not_allowed(request);
+    }
+    let family = current.family.id;
+    let family: Family = request.app.db.write(|db| {
+        household::clear_prices(db, family)?;
+        Family::find(db, family)
+    })?;
+    sync::update_family(&request.app.db, &family)?;
+    request.notice("Data cache has been cleared. Please reload the page.");
+    redirect("/settings/hosting")
 }
 
 /// These settings decide who can sign up, so only admins can change them. In the Rails app every member can
@@ -129,14 +303,16 @@ pub fn remove_member(request: &mut Request, current: &Current) -> Result<Respons
             None => None,
         };
         let Some(user) = user.filter(|user| user.family_id == family) else {
-            return Ok(false);
+            return Ok(None);
         };
         // So that they can be invited again.
         Invitation::delete_for(db, &user.email, family)?;
-        user.delete(db)?;
-        Ok(true)
+        Ok(Some(household::delete_user(db, &user)?))
     })?;
-    if is_removed {
+    if let Some(files) = &is_removed {
+        request.app.storage.delete_all(files);
+    }
+    if is_removed.is_some() {
         request.notice("Member removed successfully.");
     } else {
         request.alert("Failed to remove member.");
@@ -153,6 +329,10 @@ pub fn update_user(request: &mut Request, current: &Current) -> Result<Response>
         return Ok((StatusCode::UNPROCESSABLE_ENTITY, text).into_response());
     };
     request.app.db.write(|db| changes.save(db, user))?;
+    if !save_picture(request, user)? {
+        request.alert("Profile image must be a JPEG or PNG");
+        return redirect("/settings/profile");
+    }
 
     let email = user::normalize_email(request.text("user[email]"));
     if !email.is_empty() && email != user.email {
@@ -259,6 +439,15 @@ fn changes(request: &Request, user: &User) -> Option<Changes> {
         let goals: Vec<&str> = goals.filter(|value| chosen.contains(value)).collect();
         let goals = serde_json::Value::from(goals).to_string();
         changes.user.push(("goals", Some(goals)));
+    }
+    if let Some(value) = request.param("user[default_period]") {
+        changes
+            .user
+            .push(("default_period", listed(value, &options::PERIODS)?));
+    }
+    if let Some(zone) = request.param("user[family_attributes][timezone]") {
+        jiff::tz::db().get(zone).ok()?;
+        changes.family.push(("timezone", Some(zone.to_owned())));
     }
     if let Some(name) = request.param("user[family_attributes][name]")
         && user.is_admin()

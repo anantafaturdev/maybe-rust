@@ -3,6 +3,8 @@
 
 pub mod account;
 pub mod activity;
+pub mod api_key;
+pub mod attachment;
 pub mod balance;
 pub mod balance_sheet;
 pub mod budget;
@@ -14,6 +16,7 @@ pub mod entry;
 pub mod exchange_rate;
 pub mod family;
 pub mod holding;
+pub mod household;
 pub mod invitation;
 pub mod label;
 pub mod merchant;

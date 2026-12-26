@@ -8,6 +8,12 @@ pub const DATE_FORMATS: Options = Options(
     "%m-%d-%Y\tMM-DD-YYYY\n%d.%m.%Y\tDD.MM.YYYY\n%d-%m-%Y\tDD-MM-YYYY\n%Y-%m-%d\tYYYY-MM-DD\n%d/%m/%Y\tDD/MM/YYYY\n\
      %Y/%m/%d\tYYYY/MM/DD\n%m/%d/%Y\tMM/DD/YYYY\n%e/%m/%Y\tD/MM/YYYY\n%Y.%m.%d\tYYYY.MM.DD",
 );
+/// The periods that charts can show first.
+pub const PERIODS: Options = Options(
+    "last_day\tLast Day\ncurrent_week\tCurrent Week\nlast_7_days\tLast 7 Days\ncurrent_month\tCurrent Month\n\
+     last_30_days\tLast 30 Days\nlast_90_days\tLast 90 Days\ncurrent_year\tCurrent Year\nlast_365_days\tLast 365 Days\n\
+     last_5_years\tLast 5 Years",
+);
 /// Values, icons and texts of the goals in the first-time setup.
 pub const GOALS: [(&str, &str, &str); 8] = [
     (

@@ -32,4 +32,16 @@
   {% endif %}
 </div>
 {% call ui::section_end() %}{% endcall %}
+
+{% if is_admin %}
+{% call ui::section_start("Danger Zone") %}{% endcall %}
+<div class="flex flex-col md:flex-row md:items-center md:justify-between gap-4">
+  <div class="w-full md:w-2/3">
+    <h3 class="font-medium text-primary">Clear data cache</h3>
+    <p class="text-secondary text-sm">Removes saved prices and exchange rates and calculates all accounts again. Values that cannot be fetched again are lost.</p>
+  </div>
+  <form class="button_to" method="post" action="/settings/hosting/clear_cache"><input type="hidden" name="_method" value="delete"><button class="rounded-lg px-4 py-2 text-sm font-medium bg-yellow-600 fg-inverse" data-turbo-confirm="{{ confirm_clear }}">Clear data cache</button></form>
+</div>
+{% call ui::section_end() %}{% endcall %}
+{% endif %}
 {% endblock %}

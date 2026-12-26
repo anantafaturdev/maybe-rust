@@ -9,9 +9,32 @@
   {% let auto = "data-auto-submit-form-target='auto'" %}
   {% call ui::currency_select(current.family.currency, "disabled") %}{% endcall %}
   {% call ui::select("user_family_attributes_locale", "user[family_attributes][locale]", "Language", crate::model::options::LANGUAGES, current.family.locale, auto) %}{% endcall %}
+  <div class="form-field"><div class="form-field__body"><label class="form-field__label" for="user_family_attributes_timezone">Timezone</label><select class="form-field__input" name="user[family_attributes][timezone]" id="user_family_attributes_timezone" data-auto-submit-form-target="auto">
+    {% for (name, label) in timezones %}<option value="{{ name }}"{% if current.family.timezone.as_deref() == Some(name.as_str()) %} selected{% endif %}>{{ label }}</option>
+    {% endfor %}</select></div></div>
+  {% call ui::select("user_default_period", "user[default_period]", "Default Period", crate::model::options::PERIODS, current.user.default_period, auto) %}{% endcall %}
   {% call ui::select("user_family_attributes_date_format", "user[family_attributes][date_format]", "Date format", crate::model::options::DATE_FORMATS, current.family.date_format, auto) %}{% endcall %}
   {% call ui::select("user_family_attributes_country", "user[family_attributes][country]", "Country", crate::model::options::COUNTRIES, current.family.country, auto) %}{% endcall %}
-  {% call ui::select("user_theme", "user[theme]", "Theme", crate::model::options::THEMES, current.user.theme, auto) %}{% endcall %}
 </form>
+{% call ui::section_end() %}{% endcall %}
+
+{% call ui::section_start("Theme", "Choose a preferred theme for the app") %}{% endcall %}
+<div data-controller="theme" data-theme-user-preference-value="{{ current.user.theme }}">
+  <form class="flex flex-col md:flex-row justify-between items-center gap-4" id="theme_form" data-controller="auto-submit-form" data-auto-submit-form-trigger-event-value="change" action="/users/{{ current.user.id }}" method="post">
+    <input type="hidden" name="_method" value="patch">
+    <input type="hidden" name="user[redirect_to]" value="preferences">
+    {% for (value, title) in [("light", "Light"), ("dark", "Dark"), ("system", "System")] %}
+    <label class="group" for="user_theme_{{ value }}">
+      <div class="text-center transition-all duration-200 p-3 rounded-lg hover:bg-surface-hover cursor-pointer [&:has(input:checked)]:bg-surface-hover [&:has(input:checked)]:border [&:has(input:checked)]:border-primary [&:has(input:checked)]:shadow-xs">
+        <img src="{{ page.assets.url(format!("{value}-mode-preview.png").as_str()) }}" alt="{{ title }} Theme Preview" class="h-44 mb-2">
+        <div class="text-sm font-medium text-primary">
+          <input type="radio" name="user[theme]" id="user_theme_{{ value }}" value="{{ value }}" class="sr-only" data-auto-submit-form-target="auto" data-autosubmit-trigger-event="change" data-action="theme#updateTheme"{% if current.user.theme == *value %} checked{% endif %}>
+          {{ title }}
+        </div>
+      </div>
+    </label>
+    {% endfor %}
+  </form>
+</div>
 {% call ui::section_end() %}{% endcall %}
 {% endblock %}

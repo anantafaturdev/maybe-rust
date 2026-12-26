@@ -24,8 +24,8 @@ Tick a box when the item works in the Rust app and its check passes.
 - [ ] Keep: password reset by email (`/password_reset`), change password (`/password`)
 - [ ] Keep: confirm a changed email address (`/email_confirmation`)
 - [ ] Keep: two-factor login, backup codes, turning it off (`/mfa`)
-- [ ] Keep: accept an invitation (`/invitations/:id/accept`)
-- [ ] Keep: first-time setup: name, preferences, goals (`/onboarding`)
+- [x] Keep: accept an invitation (`/invitations/:id/accept`)
+- [x] Keep: first-time setup: name, preferences, goals (`/onboarding`)
 - Drop: trial step (`/onboarding/trial`)
 
 ### Dashboard and layout
@@ -77,10 +77,10 @@ Tick a box when the item works in the Rust app and its check passes.
 - [ ] Keep: any OpenAI-compatible service, up to 5 lookup rounds, last 20 messages as history (custom)
 
 ### Settings
-- [ ] Keep: profile, picture, household name, members, invitations, reset data, delete account (`/settings/profile`)
-- [ ] Keep: currency, language, time zone, date format, country, default period, theme (`/settings/preferences`)
-- [ ] Keep: security (`/settings/security`), API key (`/settings/api_key`)
-- [ ] Keep: self hosting: invite-only sign-up, email confirmation, invite codes, clear cached prices (`/settings/hosting`)
+- [x] Keep: profile, picture, household name, members, invitations, reset data, delete account (`/settings/profile`)
+- [x] Keep: currency, language, time zone, date format, country, default period, theme (`/settings/preferences`)
+- [x] Keep: security (`/settings/security`), API key (`/settings/api_key`)
+- [x] Keep: self hosting: invite-only sign-up, email confirmation, invite codes, clear cached prices (`/settings/hosting`)
 - [ ] Decide (3): `/changelog`, `/feedback`
 
 ## API

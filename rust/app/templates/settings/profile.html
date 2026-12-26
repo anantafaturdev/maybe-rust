@@ -3,8 +3,30 @@
 {% block title %}Account{% endblock %}
 {% block content %}
 {% call ui::section_start("Profile", "Customize how you appear on Maybe") %}{% endcall %}
-<form class="space-y-4" action="/users/{{ current.user.id }}" method="post">
+<form class="space-y-4" action="/users/{{ current.user.id }}" method="post" enctype="multipart/form-data">
   <input type="hidden" name="_method" value="patch">
+  <div class="flex flex-col items-center gap-4" data-controller="profile-image-preview">
+    <div class="relative">
+      <button type="button" aria-label="Remove picture" data-profile-image-preview-target="clearBtn" data-action="click->profile-image-preview#clearFileInput" class="{% if !has_picture %}hidden {% endif %}z-50 cursor-pointer absolute bottom-0 right-0 w-8 h-8 bg-gray-50 rounded-full flex justify-center items-center border border-white border-2">{{ crate::web::ui::icon("x", "w-4 h-4") }}</button>
+      <div class="relative flex justify-center items-center bg-surface-inset size-26 md:size-24 rounded-full border-primary border border-dashed overflow-hidden">
+        <div data-profile-image-preview-target="previewImage" class="h-full w-full flex justify-center items-center hidden"><img src="" alt="Preview" class="w-full h-full rounded-full object-cover"></div>
+        <div data-profile-image-preview-target="placeholderImage" class="h-full w-full flex justify-center items-center {% if has_picture %}hidden{% endif %}">{{ crate::web::ui::icon("image-plus", "w-6 h-6 fg-gray") }}</div>
+        <div data-profile-image-preview-target="attachedImage" class="h-full w-full flex justify-center items-center {% if !has_picture %}hidden{% endif %}">
+          {% if has_picture %}<img src="/users/{{ current.user.id }}/profile_image" alt="Profile picture" class="w-full h-full rounded-full object-cover">{% endif %}
+        </div>
+      </div>
+    </div>
+    <div class="text-center">
+      <input type="hidden" name="user[delete_profile_image]" value="0" data-profile-image-preview-target="deleteProfileImage">
+      <label for="user_profile_image" class="px-3 py-2 rounded-lg text-sm hover:bg-surface-hover border border-secondary inline-flex items-center gap-2 cursor-pointer" data-profile-image-preview-target="uploadButton">
+        <span data-profile-image-preview-target="cameraIcon">{{ crate::web::ui::icon("camera", "w-5 h-5 fg-gray") }}</span>
+        <span data-profile-image-preview-target="uploadText">Upload photo <span class="text-secondary">(optional)</span></span>
+        <span data-profile-image-preview-target="changeText" class="hidden" aria-hidden="true">Change photo</span>
+      </label>
+      <p class="mt-2 text-xs text-secondary">JPG or PNG. 10MB max.</p>
+      <input type="file" name="user[profile_image]" id="user_profile_image" accept="image/png, image/jpeg" class="hidden" data-profile-image-preview-target="input" data-action="change->profile-image-preview#showFileInputPreview">
+    </div>
+  </div>
   <div>
     {% call ui::field("user_email", "user[email]", "email", "Email", current.user.email, false, "placeholder='Email'") %}{% endcall %}
     {% if let Some(email) = current.user.unconfirmed_email.as_deref() %}
@@ -37,7 +59,7 @@
     </div>
     {% for member in members %}
     <div class="flex gap-2 mt-2 items-center bg-container p-4 shadow-border-xs rounded-lg">
-      <div class="w-9 h-9 shrink-0">{% call ui::avatar(member.initials()) %}{% endcall %}</div>
+      <div class="w-9 h-9 shrink-0">{% if pictured.contains(&member.id) %}<img src="/users/{{ member.id }}/profile_image" alt="" class="w-full h-full rounded-full object-cover">{% else %}{% call ui::avatar(member.initials()) %}{% endcall %}{% endif %}</div>
       <p class="text-primary font-medium text-sm">{{ member.display_name() }}</p>
       <div class="rounded-md bg-surface px-1.5 py-0.5">
         <p class="uppercase text-secondary font-medium text-xs">{{ member.role }}</p>
@@ -75,6 +97,27 @@
     {% if current.user.is_admin() %}
     <a class="bg-container-inset flex items-center justify-center gap-2 text-secondary mt-1 hover:bg-container-inset-hover rounded-lg px-4 py-2 w-full text-center" data-turbo-frame="modal" href="/invitations/new">{{ crate::web::ui::icon("plus", "w-5 h-5 fg-gray") }} Add member</a>
     {% endif %}
+  </div>
+</div>
+{% call ui::section_end() %}{% endcall %}
+
+{% call ui::section_start("Danger Zone") %}{% endcall %}
+<div class="space-y-4">
+  {% if current.user.is_admin() %}
+  <div class="flex flex-col md:flex-row md:items-center md:justify-between gap-4">
+    <div class="w-full md:w-2/3">
+      <h3 class="font-medium text-primary">Reset account</h3>
+      <p class="text-secondary text-sm">Resetting your account will delete all your accounts, categories, merchants, tags, and other data, but keep your user account intact.</p>
+    </div>
+    <form class="button_to" method="post" action="/users/{{ current.user.id }}/reset"><input type="hidden" name="_method" value="delete"><button class="rounded-lg px-3 py-2 text-sm font-medium text-red-500 border border-secondary" data-turbo-confirm="{{ confirm_reset }}">Reset account</button></form>
+  </div>
+  {% endif %}
+  <div class="flex flex-col md:flex-row md:items-center md:justify-between gap-4">
+    <div class="w-full md:w-2/3">
+      <h3 class="font-medium text-primary">Delete account</h3>
+      <p class="text-secondary text-sm">Deleting your account will permanently remove all your data and cannot be undone.</p>
+    </div>
+    <form class="button_to" method="post" action="/users/{{ current.user.id }}"><input type="hidden" name="_method" value="delete"><button class="rounded-lg px-3 py-2 text-sm font-medium text-red-500 border border-secondary" data-turbo-confirm="{{ confirm_account }}">Delete account</button></form>
   </div>
 </div>
 {% call ui::section_end() %}{% endcall %}

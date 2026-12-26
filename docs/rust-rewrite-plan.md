@@ -248,7 +248,16 @@ Notes on transfer matching:
 - [x] Transaction form with IDR amounts and date shortcuts (the 2 tests in custom.spec.mjs)
 - [x] Trades, holdings, valuations
 - [x] Categories, tags, merchants, budgets, budget comparison, rules (organise.spec.mjs 6/6, and the tests for comparing months and the help text on the rules page in custom.spec.mjs)
-- [ ] Settings, invitations, onboarding
+- [ ] Settings, invitations, onboarding (done; ticked when "every settings page opens" passes, which also needs `/imports` from Phase 4. The two AI chat tests in chat_settings.spec.mjs belong to Phase 5)
+
+Notes on settings:
+
+- **Different from Rails:**
+  - Resetting a household, deleting an account and clearing prices happen when the page answers.
+  - An API key is shown once. Only its hash is kept. Keys made by the Rails app cannot be read without its secret, so they have to be made again (the live app has none).
+  - The API only lists accounts so far, without rate limits. The rest comes in Phase 5.
+  - Uploaded files are in a folder `storage` next to the database (`STORAGE_DIR` changes it), with the names of Active Storage.
+  - The browser shrinks a profile picture to 300 pixels. The server never decodes pictures.
 
 Notes on accounts:
 

@@ -4,6 +4,8 @@
 mod access;
 mod account_form;
 mod accounts;
+mod api;
+mod api_keys;
 mod assets;
 mod budgets;
 mod categories;
@@ -31,6 +33,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use axum::Router;
+use axum::extract::DefaultBodyLimit;
 use axum::middleware::from_fn;
 use axum::routing::MethodFilter;
 use tokio::net::TcpListener;
@@ -45,6 +48,7 @@ use crate::mail::Mailer;
 use crate::model::account::KINDS;
 use crate::model::{period, sync};
 use crate::prices::Prices;
+use crate::storage::Storage;
 use assets::Assets;
 use request::{Handler, on};
 
@@ -58,6 +62,7 @@ struct App {
     mailer: Mailer,
     assets: Assets,
     prices: Prices,
+    storage: Storage,
 }
 
 /// Runs until the process is asked to stop. Creates the database file if there is none.
@@ -86,7 +91,9 @@ pub fn serve(file: &Path, config: Config) -> Result<()> {
         .enable_all()
         .max_blocking_threads(WORKERS)
         .build()?;
-    runtime.block_on(run(db, secret, config))
+    let storage = config.storage.clone();
+    let storage = Storage::new(storage.unwrap_or_else(|| file.with_file_name("storage")));
+    runtime.block_on(run(db, secret, config, storage))
 }
 
 /// Whether the web server on this machine answers. The container has no other program that could ask.
@@ -100,7 +107,7 @@ pub fn check_health(port: u16) -> Result<bool> {
     Ok(answer.starts_with("HTTP/1.1 200 "))
 }
 
-async fn run(db: Pool, secret: Secret, config: Config) -> Result<()> {
+async fn run(db: Pool, secret: Secret, config: Config, storage: Storage) -> Result<()> {
     let address = SocketAddr::from((Ipv4Addr::UNSPECIFIED, config.port));
     let app = Arc::new(App {
         db,
@@ -108,6 +115,7 @@ async fn run(db: Pool, secret: Secret, config: Config) -> Result<()> {
         mailer: Mailer::new(&config, Handle::current())?,
         assets: Assets::load(config.assets.as_deref())?,
         prices: Prices::new(&config),
+        storage,
         config,
     });
     let listener = TcpListener::bind(address)
@@ -121,6 +129,7 @@ async fn run(db: Pool, secret: Secret, config: Config) -> Result<()> {
     let service = Router::new()
         .fallback_service(routes().with_state(app))
         .layer(from_fn(request::prepare))
+        .layer(DefaultBodyLimit::max(request::MAX_UPLOAD))
         .into_make_service_with_connect_info::<SocketAddr>();
     axum::serve(listener, service)
         .with_graceful_shutdown(stop_signal())
@@ -353,7 +362,28 @@ fn routes() -> Router<Arc<App>> {
             on(GET, SignedIn(onboarding::preferences)),
         )
         .route("/onboarding/goals", on(GET, SignedIn(onboarding::goals)))
-        .route("/users/{id}", on(PATCH, SignedIn(settings::update_user)))
+        .route(
+            "/users/{id}",
+            on(PATCH, SignedIn(settings::update_user))
+                .merge(on(DELETE, SignedIn(settings::delete_user))),
+        )
+        .route("/users/{id}/reset", on(DELETE, SignedIn(settings::reset)))
+        .route(
+            "/users/{id}/profile_image",
+            on(GET, SignedIn(settings::profile_image)),
+        )
+        .route(
+            "/settings/api_key",
+            on(GET, SignedIn(api_keys::show_key))
+                .merge(on(POST, SignedIn(api_keys::create)))
+                .merge(on(DELETE, SignedIn(api_keys::revoke))),
+        )
+        .route("/settings/api_key/new", on(GET, SignedIn(api_keys::new)))
+        .route(
+            "/settings/hosting/clear_cache",
+            on(DELETE, SignedIn(settings::clear_cache)),
+        )
+        .route("/api/v1/accounts", on(GET, Public(api::accounts)))
         .route(
             "/settings/profile",
             on(GET, SignedIn(settings::profile))

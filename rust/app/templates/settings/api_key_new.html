@@ -1,0 +1,27 @@
+{% extends "layouts/settings.html" %}
+{% import "ui.html" as ui %}
+{% block title %}Create New API Key{% endblock %}
+{% block content %}
+{% call ui::section_start("Create New API Key", "Generate a new API key to access your Maybe data programmatically.") %}{% endcall %}
+{% call ui::problems(problems) %}{% endcall %}
+<form class="space-y-4" action="/settings/api_key" method="post" data-turbo="false">
+  {% call ui::field("api_key_name", "api_key[name]", "text", "API Key Name", typed, true, "placeholder='e.g., My Budget App, Portfolio Tracker'") %}{% endcall %}
+  <div class="space-y-2">
+    <p class="text-sm text-secondary">Select the permissions this API key should have:</p>
+    {% for (value, text, description) in [("read", "Read Only", "View your accounts, transactions, and balances"), ("read_write", "Read/Write", "View your data and create new transactions")] %}
+    <div class="bg-surface-inset rounded-lg p-3 border border-primary">
+      <label class="flex items-start gap-3 cursor-pointer">
+        <input type="radio" name="api_key[scopes]" value="{{ value }}" class="mt-1" required{% if *value == scope %} checked{% endif %}>
+        <span class="flex-1"><span class="block font-medium text-primary">{{ text }}</span><span class="block text-sm text-secondary mt-1">{{ description }}</span></span>
+      </label>
+    </div>
+    {% endfor %}
+  </div>
+  <p class="text-sm text-secondary">Your API key will be displayed only once after creation. Anyone with it can access your data according to the permissions you select.</p>
+  <div class="flex justify-end gap-3 pt-4 border-t border-primary">
+    <a class="font-medium rounded-lg px-3 py-2 text-sm text-primary hover:bg-gray-100 theme-dark:hover:bg-gray-700" href="/settings/api_key">Cancel</a>
+    <button class="font-medium rounded-lg px-3 py-2 text-sm text-inverse bg-inverse hover:bg-inverse-hover">Create API Key</button>
+  </div>
+</form>
+{% call ui::section_end() %}{% endcall %}
+{% endblock %}

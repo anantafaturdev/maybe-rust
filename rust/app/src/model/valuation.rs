@@ -173,15 +173,3 @@ pub fn preview(db: &Connection, account: &Account, date: Date, total: Amount) ->
         cash: invested.map_or(Amount::ZERO, |invested| total - invested),
     })
 }
-
-/// What the account was worth first: the price of a house, or the amount of a loan.
-pub fn first(db: &Connection, account: &Account) -> Result<Amount> {
-    let found = db
-        .query_row(
-            "SELECT amount FROM entries WHERE account_id = ? AND entryable_type = 'Valuation' ORDER BY date, id LIMIT 1",
-            [account.id],
-            |row| row.get(0),
-        )
-        .optional()?;
-    Ok(found.unwrap_or(account.balance))
-}

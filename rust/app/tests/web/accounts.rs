@@ -47,18 +47,14 @@ fn forms_for_accounts() {
         .get("/accounts/new?classification=liability&return_to=%2Faccounts")
         .body;
     assert!(page.contains("Credit Card") && !page.contains("Vehicle"));
-    assert!(page.contains("/loans/new?step=method_select&#38;return_to=%2Faccounts"));
-    for (kind, _) in [
-        ("depositories", "Cash"),
-        ("investments", ""),
-        ("cryptos", ""),
-        ("etfs", ""),
-        ("properties", ""),
-        ("vehicles", ""),
-        ("other_assets", ""),
-        ("credit_cards", ""),
-        ("loans", ""),
-        ("other_liabilities", ""),
+    assert!(page.contains("/credit_cards/new?step=method_select&#38;return_to=%2Faccounts"));
+    assert!(!page.contains("Loan") && !page.contains("Other"));
+    for kind in [
+        "depositories",
+        "investments",
+        "cryptos",
+        "etfs",
+        "credit_cards",
     ] {
         let path = format!("/{kind}/new");
         let page = browser.get(&path);
@@ -98,22 +94,16 @@ fn forms_for_accounts() {
             "Subtype is not valid",
         ),
         (
-            "/loans",
-            "account[accountable_attributes][initial_balance]",
-            "",
-            "Original loan balance can&#39;t be blank",
-        ),
-        (
-            "/loans",
-            "account[accountable_attributes][term_months]",
+            "/credit_cards",
+            "account[accountable_attributes][apr]",
             "-5",
-            "Term (months) must be greater than or equal to 0",
+            "APR must be greater than or equal to 0",
         ),
         (
-            "/vehicles",
-            "account[accountable_attributes][mileage_unit]",
+            "/credit_cards",
+            "account[accountable_attributes][expiration_date]",
             "x",
-            "Unit is not valid",
+            "Expiration date is not valid",
         ),
         (
             "/cryptos",
@@ -131,7 +121,6 @@ fn forms_for_accounts() {
         let form = [
             ("account[name]", "Typed <name>"),
             ("account[balance]", "5"),
-            ("account[accountable_attributes][initial_balance]", "7"),
             ("account[accountable_attributes][bitcoin_amount]", "1"),
             ("account[accountable_attributes][shares]", "1"),
             (field, value),
@@ -176,31 +165,17 @@ fn forms_for_accounts() {
         3
     );
 
-    // A loan starts with what was borrowed.
     let form = [
-        ("account[name]", "House"),
+        ("account[name]", "Card"),
         ("account[balance]", "600"),
-        ("account[accountable_attributes][initial_balance]", "1200"),
-        ("account[accountable_attributes][interest_rate]", "0"),
-        ("account[accountable_attributes][rate_type]", "fixed"),
-        ("account[accountable_attributes][term_months]", "12"),
+        ("account[accountable_attributes][available_credit]", "1200"),
+        ("account[accountable_attributes][apr]", "15.25"),
     ];
-    let loan = browser.post("/loans", &form).location;
-    let page = browser.get(&format!("/loans/{}/edit", id(&loan))).body;
-    assert!(
-        page.contains("value=\"fixed\" selected")
-            && !page.contains("value=\"adjustable\" selected")
-    );
-    assert!(page.contains("value=\"House\"") && page.contains("value=\"1200\""));
-    let page = browser.get(&format!("{loan}?tab=overview")).body;
-    for text in [
-        "Original Principal",
-        "$1,200.00",
-        "0.000%",
-        "$100.00",
-        "1 year",
-        "Fixed",
-    ] {
+    let card = browser.post("/credit_cards", &form).location;
+    let page = browser.get(&format!("/credit_cards/{}/edit", id(&card)));
+    assert!(page.body.contains("value=\"Card\"") && page.body.contains("value=\"1200\""));
+    let page = browser.get(&format!("{card}?tab=overview")).body;
+    for text in ["Amount Owed", "$600.00", "$1,200.00", "15.25%", "Unknown"] {
         assert!(page.contains(text), "{text}");
     }
 
@@ -250,7 +225,9 @@ fn forms_for_accounts() {
     );
     // The form of another kind does not work.
     assert_eq!(
-        browser.get(&format!("/loans/{}/edit", id(&wallet))).status,
+        browser
+            .get(&format!("/credit_cards/{}/edit", id(&wallet)))
+            .status,
         404
     );
 }
@@ -305,87 +282,50 @@ fn values_that_follow_from_prices() {
     assert_eq!(server.value(balance), 12_020_000 * 10_000);
 }
 
+/// Accounts of the kinds that were dropped can be in a database of the Rails app.
 #[test]
-fn a_property_is_a_draft_until_all_steps_are_done() {
-    let server = Server::start("property", PEOPLE);
+fn accounts_of_dropped_kinds_count_but_cannot_be_added_or_changed() {
+    let sql = "
+        INSERT INTO properties (id, created_at, updated_at) VALUES (unhex(printf('%032x', 1)), '', '');
+        INSERT INTO loans (id, created_at, updated_at) VALUES (unhex(printf('%032x', 2)), '', '');
+        INSERT INTO accounts (id, family_id, name, accountable_type, accountable_id, status, balance, currency, created_at, updated_at)
+        VALUES (unhex(printf('%032x', 25)), unhex(printf('%032x', 1)), 'House', 'Property', unhex(printf('%032x', 1)), 'active', 5000000, 'USD', '', ''),
+               (unhex(printf('%032x', 26)), unhex(printf('%032x', 1)), 'Mortgage', 'Loan', unhex(printf('%032x', 2)), 'active', 2000000, 'USD', '', ''),
+               (unhex(printf('%032x', 27)), unhex(printf('%032x', 1)), 'Half done', 'Property', NULL, 'draft', 0, 'USD', '', '');
+        INSERT INTO valuations (id, kind, created_at, updated_at) VALUES
+               (unhex(printf('%032x', 1)), 'opening_anchor', '', ''), (unhex(printf('%032x', 2)), 'opening_anchor', '', '');
+        INSERT INTO entries (account_id, entryable_type, entryable_id, amount, currency, date, name, created_at, updated_at)
+        VALUES (unhex(printf('%032x', 25)), 'Valuation', unhex(printf('%032x', 1)), 5000000, 'USD', '2026-01-02', 'Start', '', ''),
+               (unhex(printf('%032x', 26)), 'Valuation', unhex(printf('%032x', 2)), 2000000, 'USD', '2026-01-02', 'Start', '', '');";
+    let server = Server::start("dropped-kinds", &format!("{PEOPLE}{sql}"));
     let mut browser = server.signed_in("admin@one.test");
-    let form = [
-        ("account[name]", "House"),
-        ("account[subtype]", "townhouse"),
-        ("account[accountable_attributes][area_value]", "120"),
-        ("account[accountable_attributes][area_unit]", "sqm"),
-    ];
-    assert_eq!(browser.post("/properties", &form[1..]).status, 422);
-    let value = browser.post("/properties", &form).location;
-    let path = value.strip_suffix("/balances").unwrap().to_owned();
-    let draft = "SELECT count(*) FROM accounts WHERE status = 'draft'";
-    assert_eq!(server.value(draft), 1);
-    assert!(browser.get("/accounts").body.contains("Complete setup"));
-    assert_eq!(browser.get(&value).status, 200);
-
-    let page = browser.post(
-        &format!("{path}/update_balances"),
-        &[PATCH, ("account[balance]", "x")],
-    );
-    assert_eq!(page.status, 422);
-    let page = browser.post(
-        &format!("{path}/update_balances"),
-        &[PATCH, ("account[balance]", "5000")],
-    );
-    assert_eq!(page.location, format!("{path}/address"));
-    let address = |code| {
-        [
-            PATCH,
-            ("property[address_attributes][line1]", "1 Main <Street>"),
-            ("property[address_attributes][postal_code]", code),
-        ]
-    };
-    let to = format!("{path}/update_address");
-    assert_eq!(browser.post(&to, &address("ABC")).status, 422);
-    assert_eq!(server.value(draft), 1);
-    let account = browser.post(&to, &address("12345")).location;
-    assert_eq!(account, format!("/accounts/{}", id(&path)));
-    assert_eq!(server.value(draft), 0);
-    let page = browser.get(&format!("{account}?tab=overview")).body;
-    for text in [
-        "1 Main &#60;Street&#62;, 12345",
-        "120 sqm",
-        "$5,000.00",
-        "Property account created",
+    let page = browser.get("/").body;
+    assert!(page.contains("House") && page.contains("$300.00"));
+    let page = browser.get("/accounts").body;
+    assert!(page.contains("House") && page.contains("Mortgage") && page.contains("Half done"));
+    assert!(!page.contains("/edit\""));
+    let house = path("/accounts", 25, "");
+    let page = browser.get(&house);
+    assert_eq!(page.status, 200);
+    assert!(page.body.contains("Delete account") && !page.body.contains("/edit\""));
+    for kind in [
+        "properties",
+        "vehicles",
+        "loans",
+        "other_assets",
+        "other_liabilities",
     ] {
-        assert!(page.contains(text), "{text}");
+        for path in [
+            format!("/{kind}/new"),
+            format!("/{kind}/{}/edit", id(&house)),
+        ] {
+            assert_eq!(browser.get(&path).status, 404, "{path}");
+        }
+        let form = [("account[name]", "New"), ("account[balance]", "1")];
+        assert_eq!(browser.post(&format!("/{kind}"), &form).status, 404);
     }
-
-    // Afterwards every step is saved on its own.
-    let page = browser.post(
-        &format!("{path}/update_balances"),
-        &[PATCH, ("account[balance]", "6000")],
-    );
-    assert!(page.status == 200 && page.body.contains("Balance updated successfully."));
-    let page = browser.post(
-        &path,
-        &[
-            PATCH,
-            ("account[name]", "Home"),
-            ("account[subtype]", "condominium"),
-        ],
-    );
-    assert!(page.status == 200 && page.body.contains("Property details updated successfully."));
-    assert!(
-        page.body.contains("value=\"120\""),
-        "what was not sent stays"
-    );
-    assert!(
-        browser
-            .get(&format!("{path}/edit"))
-            .body
-            .contains("value=\"Home\"")
-    );
-    assert_eq!(server.value("SELECT count(*) FROM addresses"), 1);
-    assert_eq!(
-        server.value("SELECT balance FROM accounts WHERE name = 'Home'"),
-        60_000_000
-    );
+    browser.post(&house, &[DELETE]);
+    assert_eq!(server.value("SELECT count(*) FROM properties"), 0);
 }
 
 #[test]
@@ -587,16 +527,6 @@ fn accounts_of_another_household_do_not_exist() {
     let server = Server::start("strangers", PEOPLE);
     let mut owner = server.signed_in("admin@one.test");
     let bank = owner.add("/depositories", "Bank", "5000");
-    let house = owner
-        .post(
-            "/properties",
-            &[
-                ("account[name]", "House"),
-                ("account[subtype]", "townhouse"),
-            ],
-        )
-        .location;
-    let house = house.strip_suffix("/balances").unwrap();
     let today = day(0);
     let form = [
         ("entry[date]", today.as_str()),
@@ -604,7 +534,6 @@ fn accounts_of_another_household_do_not_exist() {
         ("entry[account_id]", id(&bank)),
         ("account[name]", "Stolen"),
         ("account[balance]", "1"),
-        ("account[subtype]", "townhouse"),
     ];
     let valuation = link(&owner.get(&bank).body, "/valuations/");
     let edit = format!("/depositories/{}", id(&bank));
@@ -613,9 +542,6 @@ fn accounts_of_another_household_do_not_exist() {
     let pages = [
         bank.clone(),
         format!("{edit}/edit"),
-        format!("{house}/edit"),
-        format!("{house}/balances"),
-        format!("{house}/address"),
         format!("/valuations/new?account_id={}", id(&bank)),
         valuation.clone(),
     ];
@@ -631,9 +557,6 @@ fn accounts_of_another_household_do_not_exist() {
         ("patch", format!("{bank}/toggle_active")),
         ("delete", bank.clone()),
         ("patch", edit),
-        ("patch", house.to_owned()),
-        ("patch", format!("{house}/update_balances")),
-        ("patch", format!("{house}/update_address")),
         ("post", "/valuations/confirm_create".into()),
         ("post", "/valuations".into()),
         ("post", format!("{valuation}/confirm_update")),

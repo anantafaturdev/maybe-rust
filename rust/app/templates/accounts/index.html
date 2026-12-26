@@ -24,13 +24,11 @@
       <a class="{% if account.status == Status::Active %}text-primary{% else %}text-subdued{% endif %} text-sm font-medium hover:underline" data-turbo-frame="_top" href="/accounts/{{ account.id }}">{{ account.name }}</a>
       <p class="text-sm text-secondary truncate">{{ account.long_label() }}</p>
     </div>
-    <a class="group-hover/account:flex hidden hover:opacity-80 items-center justify-center" data-turbo-frame="modal" aria-label="Edit" href="{{ account.edit_path() }}">{{ crate::web::ui::icon("pencil-line", "w-4 h-4 fg-gray") }}</a>
+    {% if account.kind.is_offered() %}<a class="group-hover/account:flex hidden hover:opacity-80 items-center justify-center" data-turbo-frame="modal" aria-label="Edit" href="{{ account.edit_path() }}">{{ crate::web::ui::icon("pencil-line", "w-4 h-4 fg-gray") }}</a>{% endif %}
   </div>
   <div class="flex items-center gap-8">
-    {% if account.status == Status::Draft %}
-    <a class="font-medium whitespace-nowrap inline-flex items-center gap-1 rounded-lg px-3 py-2 text-sm text-primary border border-secondary bg-transparent hover:bg-surface-hover" data-turbo-frame="modal" href="{{ account.edit_path() }}">Complete setup</a>
-    {% else %}
     <p class="text-sm font-medium {% if account.status == Status::Active %}text-primary{% else %}text-subdued{% endif %}">{{ balance }}</p>
+    {% if account.status != Status::Draft %}
     <form action="/accounts/{{ account.id }}/toggle_active" method="post" data-turbo-frame="_top" data-controller="auto-submit-form"><input type="hidden" name="_method" value="patch">{% call ui::toggle(format!("account_{}_active", account.id), "active", account.status == Status::Active) %}{% endcall %}</form>
     {% endif %}
   </div>

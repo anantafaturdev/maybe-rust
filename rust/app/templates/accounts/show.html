@@ -9,19 +9,19 @@
       <div class="truncate">
         <div class="flex items-center gap-3">
           <h2 class="font-medium text-xl truncate">{{ account.name }}</h2>
-          {% if account.status == Status::Draft %}<a class="font-medium whitespace-nowrap inline-flex items-center gap-1 rounded-md px-2 py-1 text-sm text-primary border border-secondary bg-transparent hover:bg-surface-hover" data-turbo-frame="modal" href="{{ account.edit_path() }}">Complete setup</a>{% endif %}
         </div>
-        {% if !address.is_empty() %}<p class="text-sm text-secondary">{{ address }}</p>{% endif %}
       </div>
     </div>
     <div class="flex items-center gap-1 ml-auto">
       <form class="button_to" method="post" action="/accounts/{{ account.id }}/sync"><button aria-label="Sync" title="Sync" class="inline-flex items-center justify-center w-8 h-8 rounded-md hover:bg-gray-100 theme-dark:hover:bg-gray-700" data-turbo-submits-with="…">{{ crate::web::ui::icon("refresh-cw", "w-4 h-4 fg-gray") }}</button></form>
+      {% if account.kind.is_offered() || !account.is_linked %}
       {% call ui::menu("account-menu") %}
-      {% call ui::menu_link("pencil-line", "Edit", account.edit_path()) %}{% endcall %}
+      {% if account.kind.is_offered() %}{% call ui::menu_link("pencil-line", "Edit", account.edit_path()) %}{% endcall %}{% endif %}
       {% if !account.is_linked %}
       <div class="px-1"><form class="button_to" method="post" action="/accounts/{{ account.id }}"><input type="hidden" name="_method" value="delete"><button class="flex items-center gap-2 p-2 rounded-md w-full hover:bg-red-tint-5 theme-dark:hover:bg-red-tint-10" data-turbo-confirm="{{ crate::web::ui::confirm_delete("account") }}">{{ crate::web::ui::icon("trash-2", "w-5 h-5 text-destructive") }}<span class="text-sm text-destructive">Delete account</span></button></form></div>
       {% endif %}
       {% endcall %}
+      {% endif %}
     </div>
   </header>
 
@@ -73,7 +73,7 @@
       <div data-id="overview" data-DS--tabs-target="panel"{% if tab != "overview" %} class="hidden"{% endif %}>
         <div class="grid grid-cols-2 lg:grid-cols-3 gap-2">
           {% for card in cards.iter() %}
-          <div class="rounded-xl bg-container shadow-xs border border-alpha-black-25 p-4"><h4 class="text-secondary text-sm">{{ card.title }}</h4><p class="text-xl font-medium text-primary"{% if !card.color.is_empty() %} style="color: {{ card.color }}"{% endif %}>{{ card.text }}</p></div>
+          <div class="rounded-xl bg-container shadow-xs border border-alpha-black-25 p-4"><h4 class="text-secondary text-sm">{{ card.title }}</h4><p class="text-xl font-medium text-primary">{{ card.text }}</p></div>
           {% endfor %}
         </div>
         <div class="flex justify-center py-8"><a class="font-medium whitespace-nowrap inline-flex items-center gap-1 rounded-lg px-3 py-2 text-sm text-primary bg-transparent hover:bg-gray-100 theme-dark:hover:bg-gray-700" data-turbo-frame="modal" href="{{ account.edit_path() }}">Edit account details</a></div>

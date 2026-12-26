@@ -103,7 +103,6 @@ impl Import {
             currency: &family.currency,
             balance: Amount::ZERO,
             details: &Details::empty(kind),
-            is_draft: false,
         };
         let id = account::create(db, self.family, family.today(), &new)?;
         db.execute(
@@ -121,6 +120,7 @@ impl Import {
                 .iter()
                 .find(|m| m.step == Step::AccountType && m.key == key)
                 .and_then(|m| Kind::by_name(&m.value))
+                .filter(|kind| kind.is_offered())
                 .ok_or("an account type is not assigned")?;
             let new = account::New {
                 kind,
@@ -129,7 +129,6 @@ impl Import {
                 currency: row.get("currency"),
                 balance: Amount::plain(row.get("amount")).unwrap_or(Amount::ZERO),
                 details: &Details::empty(kind),
-                is_draft: false,
             };
             let id = account::create(db, family.id, today, &new)?;
             db.execute(

@@ -97,12 +97,12 @@ test("import trades", async ({ page }) => {
 
 test("import accounts", async ({ page }) => {
   await register(page);
-  await upload(page, "Import accounts", "type,name,amount\nChecking,Old bank,1500\nCar,Old car,9000");
+  await upload(page, "Import accounts", "type,name,amount\nChecking,Old bank,1500\nCard,Old card,9000");
   await columns(page, { entity_type_col_label: "type", name_col_label: "name", amount_col_label: "amount" });
   await publish(page, ["Assign your account types"], choose(page, "Depository"));
   await page.goto("/accounts");
   await expect(page.locator("main").getByRole("link", { name: "Old bank" })).toBeVisible();
-  await expect(page.locator("main").getByRole("link", { name: "Old car" })).toBeVisible();
+  await expect(page.locator("main").getByRole("link", { name: "Old card" })).toBeVisible();
 });
 
 test("import from Mint", async ({ page }) => {

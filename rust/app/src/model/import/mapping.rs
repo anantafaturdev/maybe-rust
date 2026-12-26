@@ -7,7 +7,7 @@ use rusqlite::{Connection, OptionalExtension, params};
 use super::{CREATE_NEW, Import, Row, Type};
 use crate::error::Result;
 use crate::id::Id;
-use crate::model::account::{KINDS, Kind};
+use crate::model::account::Kind;
 use crate::model::now;
 
 /// What a mapping assigns.
@@ -87,7 +87,7 @@ impl Mapping {
                     || self.mappable.is_some()
                     || (self.create_when_empty && !self.key.is_empty())
             }
-            Step::AccountType => Kind::by_name(&self.value).is_some(),
+            Step::AccountType => Kind::by_name(&self.value).is_some_and(Kind::is_offered),
             Step::Category | Step::Tag => true,
         }
     }
@@ -227,7 +227,7 @@ impl Import {
             return Ok(());
         };
         let Some((table, kind)) = mapping.step.table() else {
-            let value = KINDS.iter().find(|known| known.name == choice);
+            let value = Kind::offered().find(|known| known.name == choice);
             db.execute(
                 "UPDATE import_mappings SET value = ?2, updated_at = ?3 WHERE id = ?1",
                 params![mapping.id, value.map(|kind| kind.name), now()],

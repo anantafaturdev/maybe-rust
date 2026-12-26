@@ -23,7 +23,6 @@ mod markdown;
 mod merchants;
 mod onboarding;
 mod prices_job;
-mod properties;
 mod request;
 mod rules;
 mod settings;
@@ -56,7 +55,7 @@ use crate::config::Config;
 use crate::db::{Database, Pool};
 use crate::error::{Error, Result};
 use crate::mail::Mailer;
-use crate::model::account::KINDS;
+use crate::model::account::Kind;
 use crate::model::{period, sync};
 use crate::prices::Prices;
 use crate::storage::Storage;
@@ -333,11 +332,7 @@ fn settings_routes() -> Router<Arc<App>> {
 /// Accounts, and what is in them.
 fn account_routes() -> Router<Arc<App>> {
     let mut router = Router::new();
-    for path in KINDS.iter().map(|kind| kind.path) {
-        // These have a form with several steps.
-        if path == "properties" {
-            continue;
-        }
+    for path in Kind::offered().map(|kind| kind.path) {
         router = router
             .route(&format!("/{path}"), on(POST, Outside(account_form::create)))
             .route(
@@ -367,26 +362,6 @@ fn account_routes() -> Router<Arc<App>> {
             on(PATCH, SignedIn(accounts::toggle)),
         )
         .route("/currencies/{code}", on(GET, SignedIn(accounts::currency)))
-        .route("/properties", on(POST, SignedIn(properties::create)))
-        .route("/properties/new", on(GET, SignedIn(properties::new)))
-        .route("/properties/{id}", on(PATCH, SignedIn(properties::update)))
-        .route("/properties/{id}/edit", on(GET, SignedIn(properties::edit)))
-        .route(
-            "/properties/{id}/balances",
-            on(GET, SignedIn(properties::value)),
-        )
-        .route(
-            "/properties/{id}/update_balances",
-            on(PATCH, SignedIn(properties::update_value)),
-        )
-        .route(
-            "/properties/{id}/address",
-            on(GET, SignedIn(properties::address)),
-        )
-        .route(
-            "/properties/{id}/update_address",
-            on(PATCH, SignedIn(properties::update_address)),
-        )
         .route("/valuations", on(POST, SignedIn(valuations::create)))
         .route("/valuations/new", on(GET, SignedIn(valuations::new)))
         .route(

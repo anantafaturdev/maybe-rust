@@ -1,4 +1,4 @@
-//! What is only known about one kind of account, such as the interest rate of a loan. Every kind has a table of its
+//! What is only known about one kind of account, such as the fee of a credit card. Every kind has a table of its
 //! own. The lists here say what the forms ask for, and how it is stored.
 
 use jiff::civil::Date;
@@ -13,7 +13,6 @@ use crate::money::{Amount, Rate};
 
 pub enum Input {
     Text,
-    Whole,
     /// Stored in units of 10^-decimals. The other value is the smallest step.
     Number(u32, &'static str),
     /// The same, for an amount in the currency of the account.
@@ -21,7 +20,6 @@ pub enum Input {
     /// The same, but typed as text, because a number of coins can be written with a comma.
     Exact(u32),
     Date,
-    Choice(&'static [(&'static str, &'static str)]),
 }
 
 pub struct Field {
@@ -73,30 +71,6 @@ static ETF: [Field; 2] = [
     field("symbol", "Ticker", "VGT", Input::Text).required(),
     field("shares", "Shares", "0.000000", Input::Exact(6)).required(),
 ];
-static PROPERTY: [Field; 3] = [
-    field("year_built", "Year Built (optional)", "1990", Input::Whole),
-    field("area_value", "Area (optional)", "1200", Input::Whole),
-    field(
-        "area_unit",
-        "Area Unit",
-        "",
-        Input::Choice(&[("sqft", "Square Feet"), ("sqm", "Square Meters")]),
-    )
-    .beside(),
-];
-static VEHICLE: [Field; 5] = [
-    field("make", "Make", "Toyota", Input::Text),
-    field("model", "Model", "Camry", Input::Text).beside(),
-    field("year", "Year", "2023", Input::Whole),
-    field("mileage_value", "Mileage", "15000", Input::Whole).beside(),
-    field(
-        "mileage_unit",
-        "Unit",
-        "",
-        Input::Choice(&[("mi", "Miles"), ("km", "Kilometers")]),
-    )
-    .beside(),
-];
 static CREDIT_CARD: [Field; 5] = [
     field(
         "available_credit",
@@ -109,42 +83,12 @@ static CREDIT_CARD: [Field; 5] = [
     field("expiration_date", "Expiration date", "", Input::Date),
     field("annual_fee", "Annual fee", "99", Input::Number(2, "0.01")).beside(),
 ];
-static LOAN: [Field; 4] = [
-    field(
-        "initial_balance",
-        "Original loan balance",
-        "100",
-        Input::Money(4),
-    )
-    .required(),
-    field(
-        "interest_rate",
-        "Interest rate",
-        "5.25",
-        Input::Number(3, "0.005"),
-    ),
-    field(
-        "rate_type",
-        "Rate type",
-        "",
-        Input::Choice(&[
-            ("fixed", "Fixed"),
-            ("variable", "Variable"),
-            ("adjustable", "Adjustable"),
-        ]),
-    )
-    .beside(),
-    field("term_months", "Term (months)", "360", Input::Whole),
-];
 
 pub fn fields(kind: &Kind) -> &'static [Field] {
     match kind.name {
         "Crypto" => &CRYPTO,
         "Etf" => &ETF,
-        "Property" => &PROPERTY,
-        "Vehicle" => &VEHICLE,
         "CreditCard" => &CREDIT_CARD,
-        "Loan" => &LOAN,
         _ => &[],
     }
 }
@@ -158,7 +102,6 @@ pub struct Details {
 impl Details {
     pub fn empty(kind: &'static Kind) -> Self {
         let first = |field: &Field| match field.input {
-            Input::Choice(&[(value, _), ..]) => value.to_owned(),
             _ if field.column == "symbol" => field.placeholder.to_owned(),
             _ => String::new(),
         };
@@ -303,13 +246,12 @@ fn store(field: &Field, text: &str) -> Result<Value, &'static str> {
             Ok(Value::Null)
         };
     }
-    let is_number = !matches!(field.input, Input::Text | Input::Date | Input::Choice(_));
+    let is_number = !matches!(field.input, Input::Text | Input::Date);
     if is_number && text.starts_with('-') {
         return Err("must be greater than or equal to 0");
     }
     match &field.input {
         Input::Text => Some(Value::Text(text.to_owned())),
-        Input::Whole => text.parse::<u32>().ok().map(|n| Value::Integer(n.into())),
         Input::Number(decimals, _) | Input::Money(decimals) | Input::Exact(decimals) => {
             let units = Rate::parse(text).and_then(|number| number.units(*decimals));
             units.map(Value::Integer)
@@ -318,83 +260,6 @@ fn store(field: &Field, text: &str) -> Result<Value, &'static str> {
             .parse::<Date>()
             .ok()
             .map(|d| Value::Text(d.to_string())),
-        Input::Choice(choices) => {
-            let is_known = choices.iter().any(|(value, _)| *value == text);
-            is_known.then(|| Value::Text(text.to_owned()))
-        }
     }
     .ok_or("is not valid")
-}
-
-/// Where a property is.
-#[derive(Default)]
-pub struct Address {
-    pub line1: String,
-    pub locality: String,
-    pub region: String,
-    pub country: String,
-    /// A whole number in the database, as in the Rails app.
-    pub postal_code: String,
-}
-
-impl Address {
-    pub fn load(db: &Connection, property: Option<Id>) -> Result<Self> {
-        let mut statement = db.prepare(
-            "SELECT coalesce(line1, ''), coalesce(locality, ''), coalesce(region, ''), coalesce(country, ''),
-                    coalesce(CAST(postal_code AS TEXT), '')
-             FROM addresses WHERE addressable_type = 'Property' AND addressable_id = ? ORDER BY created_at, id LIMIT 1",
-        )?;
-        let mut rows = statement.query([property])?;
-        let Some(row) = rows.next()? else {
-            return Ok(Self::default());
-        };
-        Ok(Self {
-            line1: row.get(0)?,
-            locality: row.get(1)?,
-            region: row.get(2)?,
-            country: row.get(3)?,
-            postal_code: row.get(4)?,
-        })
-    }
-
-    pub fn problem(&self) -> Option<&'static str> {
-        let is_right = self.postal_code.is_empty() || self.postal_code.parse::<u32>().is_ok();
-        (!is_right).then_some("Postal code must be a number")
-    }
-
-    pub fn save(&self, db: &Connection, property: Id) -> Result<()> {
-        let values = params![
-            property,
-            self.line1,
-            self.locality,
-            self.region,
-            self.country,
-            self.postal_code.parse::<u32>().ok(),
-            now()
-        ];
-        let known = db.execute(
-            "UPDATE addresses SET line1 = nullif(?2, ''), locality = nullif(?3, ''), region = nullif(?4, ''),
-                 country = nullif(?5, ''), postal_code = ?6, updated_at = ?7
-             WHERE addressable_type = 'Property' AND addressable_id = ?1",
-            values,
-        )?;
-        if known == 0 {
-            db.execute(
-                "INSERT INTO addresses (addressable_type, addressable_id, line1, locality, region, country, postal_code,
-                     created_at, updated_at)
-                 VALUES ('Property', ?1, nullif(?2, ''), nullif(?3, ''), nullif(?4, ''), nullif(?5, ''), ?6, ?7, ?7)",
-                values,
-            )?;
-        }
-        Ok(())
-    }
-
-    /// In one line.
-    pub fn text(&self) -> String {
-        let end = format!("{} {} {}", self.region, self.postal_code, self.country);
-        let parts = [&self.line1, &self.locality, &end];
-        let parts: Vec<_> = parts.iter().map(|part| part.trim()).collect();
-        let known: Vec<_> = parts.into_iter().filter(|part| !part.is_empty()).collect();
-        known.join(", ")
-    }
 }

@@ -228,6 +228,26 @@ impl Browser {
         self.send("POST", path, "Origin: http://maybe.test\r\n", &form)
     }
 
+    /// The status line and headers of an answer, for bodies that are not text.
+    fn head_of(&mut self, path: &str) -> String {
+        let cookies: Vec<_> = self
+            .cookies
+            .iter()
+            .map(|(k, v)| format!("{k}={v}"))
+            .collect();
+        let mut stream = TcpStream::connect(("127.0.0.1", self.port)).unwrap();
+        write!(
+            stream,
+            "GET {path} HTTP/1.1\r\nHost: maybe.test\r\nConnection: close\r\nCookie: {}\r\n\r\n",
+            cookies.join("; ")
+        )
+        .unwrap();
+        let mut answer = Vec::new();
+        stream.read_to_end(&mut answer).unwrap();
+        let head = String::from_utf8_lossy(&answer);
+        head.split("\r\n\r\n").next().unwrap().to_owned()
+    }
+
     fn sign_in(&mut self, email: &str, password: &str) -> Page {
         self.post("/sessions", &[("email", email), ("password", password)])
     }

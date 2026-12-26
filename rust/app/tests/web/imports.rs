@@ -41,6 +41,14 @@ fn a_long_file_can_be_pasted() {
         server.value("SELECT length(raw_file_str) FROM imports"),
         i64::try_from(text.len()).unwrap()
     );
+
+    // A script sends the same as a simple form.
+    let import = new_import(&mut browser);
+    let page = browser.post(
+        &format!("{import}/upload"),
+        &[("_method", "patch"), ("import[raw_file_str]", &text)],
+    );
+    assert!(page.location.contains("/configuration"), "{}", page.status);
 }
 
 #[test]
@@ -91,4 +99,40 @@ fn a_waiting_publish_is_done_after_a_restart() {
         server.value("SELECT count(*) FROM imports WHERE status = 'complete'"),
         1
     );
+}
+
+#[test]
+fn only_admins_of_the_household_get_an_export() {
+    let server = Server::start("export", &format!("{PEOPLE}{ACCOUNTS}"));
+    let mut admin = server.signed_in("admin@one.test");
+    assert_eq!(
+        admin.post("/family_exports", &[]).location,
+        "/settings/profile"
+    );
+    for _ in 0..100 {
+        if server.value("SELECT count(*) FROM family_exports WHERE status = 'completed'") == 1 {
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    let page = admin.get("/settings/profile").body;
+    let link = page
+        .split("href=\"/family_exports/")
+        .find(|part| part.contains("/download\""));
+    let id = link.unwrap().split('/').next().unwrap();
+    let path = format!("/family_exports/{id}/download");
+    // The body is a zip, which is not text, so only the start of the answer is read.
+    assert!(
+        admin
+            .head_of(&path)
+            .contains("content-type: application/zip")
+    );
+    for other in ["member@one.test", "admin@two.test"] {
+        let head = server.signed_in(other).head_of(&path);
+        assert!(
+            !head.contains("application/zip") && head.contains("303"),
+            "{other}: {head}"
+        );
+    }
+    assert_eq!(server.browser().get(&path).location, "/sessions/new");
 }

@@ -67,9 +67,9 @@ Tick a box when the item works in the Rust app and its check passes.
 - [x] Keep: rules with conditions, condition groups, actions, preview, apply, delete all, and the offer to create a rule after changing a category (`/rules`). Help text on the page is custom
 
 ### Import and export
-- [ ] Keep: CSV import of transactions, trades and accounts, and Mint files: upload or paste, column setup, saved setup, fix rows, assign, publish, undo (`/imports`). At most 10,000 rows
+- [x] Keep: CSV import of transactions, trades and accounts, and Mint files: upload or paste, column setup, saved setup, fix rows, assign, publish, undo (`/imports`). At most 10,000 rows
 - [ ] Keep: sample CSV files
-- [ ] Keep: export everything as a zip of CSV and NDJSON files (`/family_exports`)
+- [x] Keep: export everything as a zip of CSV and NDJSON files (`/family_exports`)
 
 ### AI chat
 - [ ] Keep: chats in the sidebar and on mobile, rename, delete, retry, consent before first use (`/chats`)
@@ -101,7 +101,7 @@ Tick a box when the item works in the Rust app and its check passes.
 | [x] Update Bitcoin value | Every hour | Keep, custom |
 | [x] Update ETF value | Every hour | Keep, custom |
 | [ ] Apply rules, AI categories, AI merchants | After a sync, or on request | Keep |
-| [ ] CSV import and undo, export | On request | Keep |
+| [x] CSV import and undo, export | On request | Keep |
 | [ ] AI chat answers | On request | Keep |
 | [ ] Delete an account, user or household data, clear cached prices | On request | Keep |
 | Import market data, check securities | Weekdays | Drop with Synth (4) |

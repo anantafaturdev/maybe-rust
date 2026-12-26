@@ -101,6 +101,18 @@
 </div>
 {% call ui::section_end() %}{% endcall %}
 
+{% if current.user.is_admin() %}
+{% call ui::section_start("Data Import/Export") %}{% endcall %}
+<div class="space-y-4">
+  <div class="flex flex-wrap gap-2">
+    <a class="inline-flex items-center gap-2 rounded-lg px-3 py-2 text-sm font-medium text-inverse bg-inverse" data-turbo-frame="modal" href="/family_exports/new">{{ crate::web::ui::icon("database", "w-4 h-4 text-current") }} Export data</a>
+    <a class="inline-flex items-center gap-2 rounded-lg px-3 py-2 text-sm font-medium text-primary border border-secondary" href="/imports">{{ crate::web::ui::icon("download", "w-4 h-4 fg-gray") }} Import data</a>
+  </div>
+  {% include "exports/items.html" %}
+</div>
+{% call ui::section_end() %}{% endcall %}
+{% endif %}
+
 {% call ui::section_start("Danger Zone") %}{% endcall %}
 <div class="space-y-4">
   {% if current.user.is_admin() %}

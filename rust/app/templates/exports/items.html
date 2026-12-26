@@ -1,0 +1,19 @@
+<div class="space-y-3 max-h-96 overflow-y-auto">
+  {% for export in exports.iter() %}
+  <div class="flex items-center justify-between bg-container p-4 rounded-lg border border-primary">
+    <div>
+      <p class="text-sm font-medium text-primary">Export from {{ export.made }}</p>
+      <p class="text-xs text-secondary">{{ export.filename }}</p>
+    </div>
+    {% if export.status == "completed" %}
+    <a class="flex items-center gap-2 text-primary" data-turbo="false" href="/family_exports/{{ export.id }}/download">{{ crate::web::ui::icon("download", "w-5 h-5 fg-gray") }}<span class="text-sm font-medium">Download</span></a>
+    {% else if export.status == "failed" %}
+    <span class="flex items-center gap-2 text-destructive text-sm">{{ crate::web::ui::icon("circle-alert", "w-4 h-4 text-destructive") }} Failed</span>
+    {% else %}
+    <span class="text-sm text-secondary animate-pulse">Exporting...</span>
+    {% endif %}
+  </div>
+  {% else %}
+  <p class="text-sm text-secondary text-center py-4">No exports yet</p>
+  {% endfor %}
+</div>

@@ -13,6 +13,8 @@
 #   ./dev.sh image-test [file or option...]
 #                                       build the image, start it with fresh demo data, run the browser tests, and
 #                                       show its memory at the start, after the tests and after 600 requests
+#   ./dev.sh memory-work                build the image, start it with fresh demo data, run a full sync, an import of
+#                                       10,000 rows and an export, and fail if it uses more than WORK_LIMIT (60 MiB)
 #   ./dev.sh memory-check               build the image, start it with an empty database, and fail if it uses more
 #                                       than MEMORY_LIMIT (20 MiB) at rest, before or after 600 requests
 #
@@ -181,6 +183,43 @@ memory_check() {
   return "$failed"
 }
 
+# The same work as ../reference/measure_memory.py gives the Rails app. The kernel keeps the highest figure of the
+# container, which also counts file cache, so the real need is at most that.
+memory_work() {
+  local name=maybe-rust-memory-work host=maybe-work.test limit=$((${WORK_LIMIT:-60} * 1024)) failed=0 pid group step peak busy=
+  docker build -t "$IMAGE" .
+  import_demo memory-work
+  start_image "$name" --network "${STACK}_ref" --network-alias "$host" -e APP_DOMAIN="$host:3000" "${FAKES[@]}"
+  docker run --rm --network none --volumes-from "$name" -v "$DIR/data/memory-work.sqlite3:/demo.sqlite3:ro" --entrypoint install \
+    maybe-e2e -o 65532 -g 65532 -m 600 /demo.sqlite3 /data/app.sqlite3
+  wait_until_healthy "$name"
+  settle
+  measure "$name" "started"
+  pid="$(docker inspect -f '{{.State.Pid}}' "$name")"
+  group="/sys/fs/cgroup$(sed -n 's/^0:://p' "/proc/$pid/cgroup")"
+  for step in sync import export; do
+    docker run --rm --network "${STACK}_ref" -e BASE_URL="http://$host:3000" -v "$PWD/../reference:/reference:ro" \
+      maybe-e2e node /reference/workload.mjs "$step"
+    # The sync runs after the answer.
+    sleep 3
+    while [ "$(docker top "$name" -o pid,time | awk 'NR == 2 { print $2 }')" != "${busy:-}" ]; do
+      busy="$(docker top "$name" -o pid,time | awk 'NR == 2 { print $2 }')"
+      sleep 3
+    done
+    measure "$name" "after the $step"
+    peak="$(($(cat "$group/memory.peak") / 1024))"
+    awk -v peak="$peak" -v process="$(awk '/^VmHWM/ { print $2 }' "/proc/$pid/status")" \
+      'BEGIN { printf "%-22s process %5.1f MiB          container %5.1f MiB\n", "  highest so far", process / 1024, peak / 1024 }'
+    [ "$peak" -le "$limit" ] || failed=1
+  done
+  if [ "$failed" = 0 ]; then
+    echo "passed: at most $((limit / 1024)) MiB"
+  else
+    echo "FAILED: more than $((limit / 1024)) MiB" >&2
+  fi
+  return "$failed"
+}
+
 case "${1:-}" in
   up) up ;;
   assets) build_assets ;;
@@ -199,6 +238,7 @@ case "${1:-}" in
     image_test "$@"
     ;;
   memory-check) memory_check ;;
+  memory-work) memory_work ;;
   logs) docker logs "$NAME" ;;
   down) down ;;
   *) sed -n '2,/^$/s/^# \{0,1\}//p' "$0" ;;

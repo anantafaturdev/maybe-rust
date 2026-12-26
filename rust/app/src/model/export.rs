@@ -157,7 +157,7 @@ fn scale(column: &str) -> Option<u32> {
 /// A row as a JSON object, the way Rails writes a record.
 fn record(row: &Row<'_>, zone: &TimeZone) -> Result<Map<String, Value>> {
     let mut object = Map::new();
-    for (place, name) in row.as_ref().column_names().into_iter().enumerate() {
+    for (place, name) in row.as_ref().column_names().enumerate() {
         let value = match row.get_ref(place)? {
             ValueRef::Null => Value::Null,
             ValueRef::Integer(number) => match scale(name) {

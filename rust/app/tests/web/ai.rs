@@ -206,3 +206,30 @@ fn a_failing_ai_leaves_everything_as_it_was() {
     let locked = "SELECT count(*) FROM transactions WHERE locked_attributes LIKE '%merchant_id%'";
     assert_eq!(server.value(locked), 0, "so it is asked again another time");
 }
+
+#[test]
+fn the_fallback_model_sets_categories_when_the_first_is_busy() {
+    let (address, asked) = fake_ai_server(|path, body| {
+        if body["model"] == "test-fallback" {
+            return categories_and_merchants(path, body);
+        }
+        let body = r#"{"error":{"message":"Too many requests"}}"#;
+        (429, "application/json", body.to_owned())
+    });
+    let mut env = settings(address);
+    env.push(("OPENAI_FALLBACK_MODEL", "test-fallback".into()));
+    let sql = format!("{PEOPLE}{ACCOUNTS}{TRANSACTIONS}{RULE}");
+    let server = Server::start_with("enrich-fallback", &sql, env);
+    let mut browser = server.signed_in("admin@one.test");
+    browser.post(&path("/rules", 70, "/apply"), &[]);
+    let found = "SELECT count(*) FROM transactions WHERE merchant_id IS NOT NULL";
+    wait(|| (server.value(found) == 1).then_some(()));
+    let models: Vec<Value> = asked
+        .try_iter()
+        .map(|(_, body)| body["model"].clone())
+        .collect();
+    assert_eq!(
+        models,
+        ["test-fast", "test-fallback", "test-fast", "test-fallback"]
+    );
+}

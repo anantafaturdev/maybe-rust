@@ -26,6 +26,8 @@ pub struct Config {
     pub gmail: Option<Gmail>,
     /// The chat, categories and merchants are only there with a key.
     pub ai: Option<Ai>,
+    /// The bot that takes expenses. An error if its settings are wrong, which must not stop the app.
+    pub telegram: Result<Option<Telegram>>,
     /// Where prices come from. Only tests need another address.
     pub bitcoin_url: String,
     pub fund_url: String,
@@ -40,6 +42,49 @@ pub struct Ai {
     pub model: String,
     /// For categories and merchants.
     pub fast_model: String,
+    /// Asked once when one of the others fails.
+    pub fallback_model: Option<String>,
+}
+
+/// Without `Debug`, so that the token cannot end up in a message by accident.
+pub struct Telegram {
+    pub token: String,
+    /// The number of the bot, which is the part of the token that is not secret.
+    pub bot: i64,
+    /// The people who may write to the bot.
+    pub allowed: Vec<i64>,
+    /// Only tests need another address.
+    pub base_url: String,
+}
+
+impl Telegram {
+    /// None unless there is a token and somebody who may use it. No message repeats the token.
+    fn new(token: Option<String>, allowed: Option<&str>, base_url: String) -> Result<Option<Self>> {
+        let Some((token, allowed)) = token.zip(allowed) else {
+            return Ok(None);
+        };
+        let bot = token
+            .split_once(':')
+            .filter(|(_, secret)| {
+                let is_known = |b: u8| b.is_ascii_alphanumeric() || b == b'_' || b == b'-';
+                !secret.is_empty() && secret.bytes().all(is_known)
+            })
+            .and_then(|(bot, _)| bot.parse().ok())
+            .ok_or("TELEGRAM_BOT_TOKEN does not look like a token from @BotFather")?;
+        let allowed = allowed
+            .split(',')
+            .map(str::trim)
+            .filter(|id| !id.is_empty())
+            .map(|id| id.parse().ok().filter(|id| *id > 0))
+            .collect::<Option<Vec<i64>>>()
+            .ok_or("TELEGRAM_ALLOWED_IDS must be numbers with commas between them")?;
+        Ok((!allowed.is_empty()).then_some(Self {
+            token,
+            bot,
+            allowed,
+            base_url,
+        }))
+    }
 }
 
 /// The mailbox that payments are read from, with the names that the Rails app uses.
@@ -109,9 +154,15 @@ impl Config {
             base_url: text("OPENAI_BASE_URL").unwrap_or_else(|| "https://api.openai.com".into()),
             model: text("OPENAI_MODEL").unwrap_or_else(|| "gpt-4.1".into()),
             fast_model: text("OPENAI_FAST_MODEL").unwrap_or_else(|| "gpt-4.1-mini".into()),
+            fallback_model: text("OPENAI_FALLBACK_MODEL"),
         });
         Ok(Self {
             ai,
+            telegram: Telegram::new(
+                text("TELEGRAM_BOT_TOKEN"),
+                text("TELEGRAM_ALLOWED_IDS").as_deref(),
+                text("TELEGRAM_API_URL").unwrap_or_else(|| "https://api.telegram.org".into()),
+            ),
             gmail,
             port,
             base_url: format!("{scheme}://{domain}"),
@@ -152,5 +203,34 @@ fn flag(name: &str, default: bool) -> Result<bool> {
         Some("true") => Ok(true),
         Some("false") => Ok(false),
         Some(_) => Err(Error::Message(format!("{name} must be true or false"))),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_bot_is_off_unless_its_settings_are_right() {
+        let bot = |token: &str, allowed: &str| {
+            let some = |text: &str| Some(text.to_owned()).filter(|text| !text.is_empty());
+            Telegram::new(some(token), some(allowed).as_deref(), String::new())
+        };
+        let right = bot("12:se-cr_et", "5, 6,").ok().flatten().unwrap();
+        assert_eq!((right.bot, right.allowed), (12, vec![5, 6]));
+        for (token, allowed) in [("", "5"), ("12:secret", ""), ("12:secret", " , ")] {
+            assert!(bot(token, allowed).is_ok_and(|bot| bot.is_none()));
+        }
+        // A group has a negative number.
+        for (token, allowed) in [
+            ("secret", "5"),
+            ("12:sec/ret", "5"),
+            ("12:", "5"),
+            ("12:secret", "5,Ada"),
+            ("12:secret", "-5"),
+        ] {
+            let error = bot(token, allowed).err().unwrap().to_string();
+            assert!(!error.contains("sec"), "{error}");
+        }
     }
 }

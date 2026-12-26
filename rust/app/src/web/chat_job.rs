@@ -28,6 +28,8 @@ struct Answer<'a> {
     app: &'a App,
     user: Id,
     question: &'a Message,
+    /// The one that writes the answer.
+    model: String,
     message: Option<Message>,
     text: String,
     sent: Instant,
@@ -42,7 +44,7 @@ impl Answer<'_> {
             let app = self.app;
             let message = app
                 .db
-                .write(|db| chat::add(db, chat, true, &self.text, &self.question.model))?;
+                .write(|db| chat::add(db, chat, true, &self.text, &self.model))?;
             app.live.send(self.user, &chats::stop_thinking(chat));
             app.live
                 .send(self.user, &chats::show_message(&app.assets, &message));
@@ -97,6 +99,7 @@ pub fn run(app: &App, next: &Job) -> Result<()> {
         app,
         user,
         question: &question,
+        model: question.model.clone(),
         message: None,
         text: String::new(),
         sent: Instant::now(),
@@ -136,12 +139,28 @@ fn respond(ai: &Ai, family: &Family, answer: &mut Answer<'_>) -> Result<()> {
     messages.extend(history);
     messages.push(json!({ "role": "user", "content": question.content }));
 
+    let mut model = ai.model();
     let mut looked_up: Vec<(Call, Value)> = Vec::new();
     let mut rounds = 0;
     let mut is_last = false;
     loop {
         let offered: &[Value] = if is_last { &[] } else { &tools };
-        let reply = ai.chat(ai.model(), &messages, offered, &mut |text| answer.add(text))?;
+        // Another model only starts from the beginning: once something was shown or looked up, it would be there twice.
+        let is_untouched = |answer: &Answer<'_>| answer.text.is_empty() && looked_up.is_empty();
+        let other = ai.fallback_for(model).filter(|_| is_untouched(answer));
+        let reply = ai.chat(model, &messages, offered, other.is_some(), &mut |text| {
+            answer.add(text)
+        });
+        let reply = match (reply, other) {
+            (Err(failure), Some(other)) if failure.is_worth_another_try && is_untouched(answer) => {
+                eprintln!("chat: asking the fallback model, because {}", failure.error);
+                // For the rest of this answer, so that a lookup does not go back to the model that failed.
+                model = other;
+                other.clone_into(&mut answer.model);
+                continue;
+            }
+            (reply, _) => reply?,
+        };
         if reply.calls.is_empty() || is_last {
             break;
         }

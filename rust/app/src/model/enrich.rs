@@ -35,6 +35,15 @@ impl Subject {
         }
     }
 
+    /// The list in what the model answered. None if there is none.
+    pub fn answers(self, answer: &Value) -> Option<&Vec<Value>> {
+        let list = match self {
+            Self::Categories => "categorizations",
+            Self::Merchants => "merchants",
+        };
+        answer.get(list)?.as_array()
+    }
+
     pub fn schema_name(self) -> &'static str {
         match self {
             Self::Categories => "auto_categorize_personal_finance_transactions",
@@ -190,13 +199,9 @@ impl Question {
 
     /// Saves what the model answered, and locks every transaction that was asked about. Returns how many got a value.
     pub fn save(&self, db: &Connection, answer: &Value) -> Result<usize> {
-        let list = match self.subject {
-            Subject::Categories => "categorizations",
-            Subject::Merchants => "merchants",
-        };
-        let answers = answer
-            .get(list)
-            .and_then(Value::as_array)
+        let answers = self
+            .subject
+            .answers(answer)
             .ok_or("the answer of the AI service has no list")?;
         let column = self.subject.column();
         let mut changed = 0;

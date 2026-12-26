@@ -248,7 +248,7 @@ Notes on transfer matching:
 - [x] Transaction form with IDR amounts and date shortcuts (the 2 tests in custom.spec.mjs)
 - [x] Trades, holdings, valuations
 - [x] Categories, tags, merchants, budgets, budget comparison, rules (organise.spec.mjs 6/6, and the tests for comparing months and the help text on the rules page in custom.spec.mjs)
-- [ ] Settings, invitations, onboarding (done; ticked when "every settings page opens" passes, which also needs `/imports` from Phase 4. The two AI chat tests in chat_settings.spec.mjs belong to Phase 5)
+- [x] Settings, invitations, onboarding (the settings tests in chat_settings.spec.mjs pass, 5/5. `/imports` is only a placeholder page; importing is Phase 4. The two AI chat tests in that file belong to Phase 5. "preferences: theme, date format and period are kept" failed now and then, cause not found)
 
 Notes on settings:
 

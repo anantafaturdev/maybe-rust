@@ -206,7 +206,7 @@ The live install has no API keys, Plaid tokens, OAuth tokens or uploaded files t
 ### Phase 0: Baseline
 - [x] Measure idle memory per container on the live install
 - [x] Decide the database, with a trial conversion of the live data
-- [ ] Write the checklist of pages, API endpoints, jobs and custom features, marked keep or drop (written as `docs/rust-rewrite-checklist.md`; 5 questions are waiting for your answers)
+- [x] Write the checklist of pages, API endpoints, jobs and custom features, marked keep or drop (`docs/rust-rewrite-checklist.md`; 5 questions answered 26 December 2026: drop Plaid, drop mobile `/api/v1/auth` and OAuth app pages, drop What's new/Feedback, drop Synth, admins only for self-hosting settings)
 - [x] Run the reference app from the patched image, separate from the live containers, with a copy of the live data
 - [x] Load the demo data with a fixed seed for features without live data (the generator refuses to run in production mode, so load it in another mode first)
 - [x] Record memory during a sync, an import and an export, using the script above

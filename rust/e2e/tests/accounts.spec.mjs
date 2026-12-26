@@ -1,4 +1,4 @@
-import { JOBS, confirm, day, dialog, expect, label, register, submit, test } from "./helpers.mjs";
+import { JOBS, confirm, day, dialog, expect, register, submit, test } from "./helpers.mjs";
 
 async function create(page, type, name, balance, fill = async () => {}) {
   await page.goto("/accounts/new");
@@ -74,49 +74,6 @@ test("a new balance shows a preview, and the chart data follows", async ({ page 
   await expect(async () => {
     await page.reload();
     await expect(page.locator("main")).toContainText("$250.75", { timeout: 1000 });
-  }).toPass({ timeout: JOBS });
-});
-
-test("buy, sell, deposit and interest in an investment account", async ({ page }) => {
-  await register(page);
-  await create(page, "Cash", "Bank", 5000);
-  await create(page, "Investment", "Broker", 10000);
-  const url = page.url().split("?")[0];
-  const trade = async (type, fill) => {
-    await page.goto(`${url}?tab=activity`);
-    await page.getByRole("button", { name: "New", exact: true }).click();
-    await page.getByRole("link", { name: "New transaction" }).click();
-    if (type !== "Buy") {
-      await dialog(page).getByLabel(label("Type")).selectOption({ label: type });
-      // The form for this type replaces the first one, together with anything already filled in.
-      await expect(dialog(page).locator("select[name='model[type]'] option[selected]")).toHaveAttribute("value", type.toLowerCase());
-    }
-    await fill(dialog(page));
-    await dialog(page).getByRole("button", { name: "Add transaction" }).click();
-    await expect(page.locator("dialog[open]")).toHaveCount(0);
-  };
-  const shares = (qty, price) => async (form) => {
-    await form.getByLabel("Ticker symbol").fill("ACME");
-    await form.getByLabel("Quantity").fill(String(qty));
-    await form.locator("input[name='model[price]']").fill(String(price));
-  };
-  const amount = (value, account) => async (form) => {
-    await form.locator("input[name='model[amount]']").fill(String(value));
-    if (account) await form.getByLabel(/Transfer account/).selectOption({ label: account });
-  };
-  await trade("Buy", shares(10, 100));
-  await trade("Sell", shares(4, 110));
-  await trade("Deposit", amount(500, "Bank"));
-  await trade("Interest", amount(12.34));
-
-  await page.goto(`${url}?tab=activity`);
-  for (const text of ["Buy 10.0 shares of ACME", "Sell 4.0 shares of ACME", "Transfer from Bank", "Interest payment"]) {
-    await expect(page.locator("main")).toContainText(text);
-  }
-  await expect(async () => {
-    await page.goto(`${url}?tab=holdings`);
-    await expect(page.locator("main")).toContainText("ACME", { timeout: 1000 });
-    await expect(page.locator("main")).toContainText("6", { timeout: 1000 });
   }).toPass({ timeout: JOBS });
 });
 

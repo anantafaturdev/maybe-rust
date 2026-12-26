@@ -27,7 +27,6 @@ mod properties;
 mod request;
 mod rules;
 mod settings;
-mod trades;
 mod transaction_form;
 mod transactions;
 mod transfers;
@@ -403,19 +402,6 @@ fn account_routes() -> Router<Arc<App>> {
         .route(
             "/valuations/{id}/confirm_update",
             on(POST, SignedIn(valuations::confirm_change)),
-        )
-        .route("/trades", on(POST, SignedIn(trades::create)))
-        .route("/trades/new", on(GET, SignedIn(trades::new)))
-        .route(
-            "/trades/{id}",
-            on(GET, SignedIn(trades::show))
-                .merge(on(PATCH, SignedIn(trades::update)))
-                .merge(on(DELETE, SignedIn(trades::delete))),
-        )
-        .route("/holdings", on(GET, SignedIn(trades::holdings)))
-        .route(
-            "/holdings/{id}",
-            on(GET, SignedIn(trades::holding)).merge(on(DELETE, SignedIn(trades::delete_holding))),
         )
         .route(
             "/accounts/{id}/sparkline",

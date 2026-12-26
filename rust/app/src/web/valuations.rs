@@ -284,7 +284,9 @@ pub fn update(request: &mut Request, current: &Current) -> Result<Response> {
             valuation::change(db, entry.id, date, amount)?;
             sync::update_and_match(db, account.id, family)?;
         }
-        entry.update(db, None, request.param("entry[notes]"), None)?;
+        if let Some(notes) = request.param("entry[notes]") {
+            entry.save_notes(db, notes)?;
+        }
         Ok(None)
     })?;
     if let Some(problem) = problem {

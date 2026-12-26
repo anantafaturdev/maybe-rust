@@ -13,7 +13,7 @@ use crate::model::account::{self, Account, Kind};
 use crate::model::details::Details;
 use crate::model::entry::{self, Entry};
 use crate::model::family::Family;
-use crate::model::{attachment, now, trade};
+use crate::model::{attachment, now};
 use crate::money::{Amount, Rate};
 
 impl Import {
@@ -232,7 +232,7 @@ impl Import {
             amount: entry::value(flipped, price)?,
             currency,
         };
-        let security = trade::security(db, &ticker)?;
+        let security = security(db, &ticker)?;
         let entry = new.trade(db, security, count, price)?;
         db.prepare_cached("UPDATE entries SET import_id = ?2 WHERE id = ?1")?
             .execute(params![entry, self.id])?;
@@ -278,4 +278,17 @@ impl Import {
         self.sync_mappings(db)?;
         Ok(files)
     }
+}
+
+/// The security with this ticker. A new one is "offline": nobody looks for its prices.
+fn security(db: &Connection, ticker: &str) -> Result<Id> {
+    let sql = "SELECT id FROM securities WHERE upper(ticker) = ? ORDER BY exchange_operating_mic IS NOT NULL, created_at, id LIMIT 1";
+    if let Some(known) = db.query_row(sql, [ticker], |row| row.get(0)).optional()? {
+        return Ok(known);
+    }
+    Ok(db.query_row(
+        "INSERT INTO securities (ticker, offline, created_at, updated_at) VALUES (?1, 1, ?2, ?2) RETURNING id",
+        params![ticker, now()],
+        |row| row.get(0),
+    )?)
 }

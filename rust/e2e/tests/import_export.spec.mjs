@@ -92,7 +92,6 @@ test("import trades", async ({ page }) => {
   await publish(page, ["Assign your accounts"], choose(page, "Broker"));
   await page.goto("/accounts");
   await page.locator("main").getByRole("link", { name: "Broker" }).click();
-  await page.getByRole("button", { name: "Activity" }).click();
   await expect(page.locator("main")).toContainText("ACME");
 });
 

@@ -34,13 +34,8 @@ pub enum Kind {
         merchant: Option<Id>,
         transfer: Option<Transfer>,
     },
-    Trade {
-        security: Id,
-        ticker: String,
-        /// In ten-thousandths. Negative for a sale.
-        shares: i64,
-        price: Amount,
-    },
+    /// Securities that were bought or sold. Only from imports.
+    Trade,
     Valuation {
         /// The balance that the account started with.
         is_opening: bool,
@@ -65,15 +60,13 @@ pub struct Transfer {
 const COLUMNS: &str = "e.id, e.account_id, e.date, e.name, e.amount, coalesce(e.currency, 'USD'), coalesce(e.notes, ''),
     coalesce(e.excluded, 0), e.plaid_id IS NOT NULL, e.entryable_id, e.entryable_type,
     t.kind, c.name, c.color, coalesce(c.lucide_icon, ''), x.id, x.status = 'confirmed',
-    r.security_id, s.ticker, coalesce(r.qty, 0), coalesce(r.price, 0), v.kind = 'opening_anchor', c.id, t.merchant_id,
+    v.kind = 'opening_anchor', c.id, t.merchant_id,
     x.inflow_transaction_id = t.id";
 
 const TABLES: &str = "entries e
     LEFT JOIN transactions t ON e.entryable_type = 'Transaction' AND t.id = e.entryable_id
     LEFT JOIN categories c ON c.id = t.category_id
     LEFT JOIN transfers x ON x.inflow_transaction_id = t.id OR x.outflow_transaction_id = t.id
-    LEFT JOIN trades r ON e.entryable_type = 'Trade' AND r.id = e.entryable_id
-    LEFT JOIN securities s ON s.id = r.security_id
     LEFT JOIN valuations v ON e.entryable_type = 'Valuation' AND v.id = e.entryable_id";
 
 /// The newest first. On a day, the valuation comes after everything else, so it is on top.
@@ -82,14 +75,9 @@ const NEWEST: &str = "e.date DESC, e.entryable_type = 'Valuation' DESC, e.create
 impl Entry {
     fn from_row(row: &Row<'_>) -> rusqlite::Result<Self> {
         let kind = match row.get_ref(10)?.as_str()? {
-            "Trade" => Kind::Trade {
-                security: row.get(17)?,
-                ticker: row.get(18)?,
-                shares: row.get(19)?,
-                price: row.get(20)?,
-            },
+            "Trade" => Kind::Trade,
             "Valuation" => Kind::Valuation {
-                is_opening: row.get(21)?,
+                is_opening: row.get(17)?,
             },
             _ => {
                 let category: Option<String> = row.get(12)?;
@@ -99,19 +87,19 @@ impl Entry {
                     category: match category {
                         None => None,
                         Some(name) => Some(Category {
-                            id: row.get(22)?,
+                            id: row.get(18)?,
                             name,
                             color: row.get(13)?,
                             icon: row.get(14)?,
                         }),
                     },
-                    merchant: row.get(23)?,
+                    merchant: row.get(19)?,
                     transfer: match transfer {
                         None => None,
                         Some(id) => Some(Transfer {
                             id,
                             is_confirmed: row.get(16)?,
-                            is_inflow: row.get(24)?,
+                            is_inflow: row.get(20)?,
                         }),
                     },
                 }
@@ -153,27 +141,11 @@ impl Entry {
         Ok(entries)
     }
 
-    /// All purchases and sales of a security in an account, the newest first.
-    pub fn trades(db: &Connection, account: Id, security: Id) -> Result<Vec<Self>> {
-        let mut statement = db.prepare(&format!(
-            "SELECT {COLUMNS} FROM {TABLES} WHERE e.account_id = ? AND r.security_id = ? ORDER BY {NEWEST}"
-        ))?;
-        let rows = statement.query_map(params![account, security], Self::from_row)?;
-        Ok(rows.collect::<rusqlite::Result<_>>()?)
-    }
-
-    /// Changes what every entry has, and nothing that is `None`.
-    pub fn update(
-        &self,
-        db: &Connection,
-        date: Option<Date>,
-        notes: Option<&str>,
-        excluded: Option<bool>,
-    ) -> Result<()> {
+    /// Empty notes are removed.
+    pub fn save_notes(&self, db: &Connection, notes: &str) -> Result<()> {
         db.execute(
-            "UPDATE entries SET date = coalesce(?2, date), notes = CASE WHEN ?3 IS NULL THEN notes ELSE nullif(?3, '') END,
-                 excluded = coalesce(?4, excluded), updated_at = ?5 WHERE id = ?1",
-            params![self.id, date.map(|date| date.to_string()), notes, excluded, now()],
+            "UPDATE entries SET notes = nullif(?2, ''), updated_at = ?3 WHERE id = ?1",
+            params![self.id, notes, now()],
         )?;
         Ok(())
     }
@@ -181,7 +153,7 @@ impl Entry {
     /// If it was one half of a transfer, the other one stays as a transaction of its own.
     pub fn delete(&self, db: &Connection) -> Result<()> {
         let table = match self.kind {
-            Kind::Trade { .. } => "trades",
+            Kind::Trade => "trades",
             Kind::Valuation { .. } => "valuations",
             Kind::Transaction { .. } => {
                 for sql in [

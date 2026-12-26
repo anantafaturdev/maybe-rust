@@ -12,12 +12,12 @@
   <div class="col-span-4 justify-self-end"><p class="font-bold text-sm text-primary">{{ self.money(entry.amount) }}</p></div>
 </div>
 </turbo-frame>
-{% when Kind::Trade with { .. } %}
+{% when Kind::Trade %}
 <turbo-frame id="entry_{{ entry.id }}">
 <div class="grid grid-cols-12 items-center text-sm font-medium p-4 {% if entry.excluded %}text-gray-400 bg-gray-25{% else %}text-primary{% endif %}">
   <div class="col-span-8 flex items-center gap-2 min-w-0">
     {% call ui::letter(entry.name) %}{% endcall %}
-    <div class="truncate"><a class="hover:underline" data-turbo-frame="drawer" data-turbo-prefetch="false" href="/trades/{{ entry.id }}">{{ entry.name }}</a></div>
+    <div class="truncate">{{ entry.name }}</div>
   </div>
   <div class="col-span-2 flex items-center">{% call parts::badge("Trade", "#e99537", "") %}{% endcall %}</div>
   <div class="col-span-2 justify-self-end font-medium text-sm">{% call amount() %}{% endcall %}</div>

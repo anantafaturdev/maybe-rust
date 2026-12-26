@@ -105,7 +105,7 @@ pub fn with_decimal(count: Rate) -> String {
 }
 
 /// The security with this ticker. A new one is "offline": nobody looks for its prices.
-fn security(db: &Connection, ticker: &str) -> Result<Id> {
+pub fn security(db: &Connection, ticker: &str) -> Result<Id> {
     let sql = "SELECT id FROM securities WHERE upper(ticker) = ? ORDER BY exchange_operating_mic IS NOT NULL, created_at, id LIMIT 1";
     if let Some(known) = db.query_row(sql, [ticker], |row| row.get(0)).optional()? {
         return Ok(known);

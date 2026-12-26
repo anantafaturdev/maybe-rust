@@ -1,29 +1,31 @@
 //! What every request goes through: form fields, the check against foreign sites, signing in, and messages for
 //! the next page.
 
-use std::net::{IpAddr, SocketAddr};
-use std::sync::Arc;
-
 use std::fs::{File, OpenOptions};
 use std::io::Write;
+use std::net::{IpAddr, SocketAddr};
 use std::os::unix::fs::OpenOptionsExt;
 use std::path::PathBuf;
+use std::pin::Pin;
+use std::sync::Arc;
+use std::time::Duration;
 
-use axum::Extension;
-use axum::body::{Body, to_bytes};
+use axum::body::{Body, HttpBody, to_bytes};
 use axum::extract::{
-    ConnectInfo, FromRequest, Multipart, RawPathParams, Request as HttpRequest, State,
+    ConnectInfo, DefaultBodyLimit, FromRequest, Multipart, RawPathParams, Request as HttpRequest,
+    State,
 };
 use axum::http::header::{
-    ACCEPT, CACHE_CONTROL, CONTENT_TYPE, COOKIE, HOST, HeaderName, LOCATION, ORIGIN, REFERER,
-    REFERRER_POLICY, SET_COOKIE, STRICT_TRANSPORT_SECURITY, USER_AGENT, X_CONTENT_TYPE_OPTIONS,
-    X_FRAME_OPTIONS,
+    ACCEPT, CACHE_CONTROL, CONTENT_LENGTH, CONTENT_TYPE, COOKIE, HOST, HeaderName, LOCATION,
+    ORIGIN, REFERER, REFERRER_POLICY, SET_COOKIE, STRICT_TRANSPORT_SECURITY, USER_AGENT,
+    X_CONTENT_TYPE_OPTIONS, X_FRAME_OPTIONS,
 };
 use axum::http::{HeaderMap, HeaderValue, Method, StatusCode};
 use axum::middleware::Next;
 use axum::response::{IntoResponse, Response};
 use axum::routing::{MethodFilter, MethodRouter};
 use serde_json::Value;
+use tokio::sync::OwnedSemaphorePermit;
 
 use super::App;
 use super::ui::Page;
@@ -47,11 +49,16 @@ const FLASH_COOKIE: &str = "flash";
 /// The longest that browsers keep a cookie.
 const SESSION_DAYS: u32 = 400;
 
+/// The longest that a large body may take. Others wait for it.
+const UPLOAD_TIME: Duration = Duration::from_secs(300);
+
 /// The fields of a form that was sent.
-#[derive(Clone, Default)]
+#[derive(Clone, Default)] // Something that travels with a request has to be `Clone`, but this is never cloned.
 struct Form {
     fields: Vec<(String, String)>,
     files: Vec<(String, Arc<Upload>)>,
+    /// Given back when the request is done, because the form is in memory until then.
+    turn: Option<Arc<OwnedSemaphorePermit>>,
 }
 
 /// A file that was sent with a form. It waits in a temporary file, which is removed with the request.
@@ -92,7 +99,14 @@ pub struct Json(Arc<Value>);
 
 /// Runs before the address is looked up. Stops forms that another site sends in the name of the user, and
 /// reads the hidden `_method` field, because browsers cannot send PATCH, PUT and DELETE from a form.
-pub async fn prepare(mut request: HttpRequest, next: Next) -> Response {
+///
+/// Bodies are read here, before anybody knows who sent them. So a large one is only read where a form has a file and
+/// from a browser that we signed in, and only one at a time.
+pub async fn prepare(
+    State(app): State<Arc<App>>,
+    mut request: HttpRequest,
+    next: Next,
+) -> Response {
     if request.method().is_safe() {
         return next.run(request).await;
     }
@@ -133,29 +147,35 @@ pub async fn prepare(mut request: HttpRequest, next: Next) -> Response {
         request.extensions_mut().insert(Json(Arc::new(value)));
         return next.run(request).await;
     }
-    let form = if content_type.starts_with("application/x-www-form-urlencoded") {
-        // The one form with a whole file in it.
-        let path = request.uri().path();
-        let limit = if path.starts_with("/imports/") && path.ends_with("/upload") {
-            MAX_UPLOAD
-        } else {
-            MAX_FORM
-        };
+    let is_simple = content_type.starts_with("application/x-www-form-urlencoded");
+    let form = if is_simple || content_type.starts_with("multipart/form-data") {
+        let length = request.headers().get(CONTENT_LENGTH);
+        let length = length.and_then(|value| value.to_str().ok()?.parse::<usize>().ok());
+        let is_large = length.is_none_or(|length| length > MAX_FORM);
+        let is_allowed = is_large
+            && takes_files(request.uri().path())
+            && session_of(&app, request.headers()).is_some();
+        let limit = if is_allowed { MAX_UPLOAD } else { MAX_FORM };
         let body = std::mem::take(request.body_mut());
-        let Ok(bytes) = to_bytes(body, limit).await else {
+        if length.is_some_and(|length| length > limit) {
+            skip(body).await;
             return StatusCode::PAYLOAD_TOO_LARGE.into_response();
+        }
+        let turn = match is_allowed {
+            true => app.uploads.clone().acquire_owned().await.ok().map(Arc::new),
+            false => None,
         };
-        Some(Form {
-            fields: form_urlencoded::parse(&bytes).into_owned().collect(),
-            files: Vec::new(),
-        })
-    } else if content_type.starts_with("multipart/form-data") {
-        let (parts, body) = request.into_parts();
-        let form = read_multipart(HttpRequest::from_parts(parts.clone(), body)).await;
-        request = HttpRequest::from_parts(parts, Body::empty());
-        match form {
-            Ok(form) => Some(form),
-            Err(status) => return status.into_response(),
+        let read = async {
+            if is_simple {
+                read_simple(body, limit).await
+            } else {
+                read_multipart(&content_type, body, limit).await
+            }
+        };
+        match tokio::time::timeout(UPLOAD_TIME, read).await {
+            Ok(Ok(form)) => Some(Form { turn, ..form }),
+            Ok(Err(status)) => return status.into_response(),
+            Err(_) => return StatusCode::REQUEST_TIMEOUT.into_response(),
         }
     } else {
         None
@@ -173,8 +193,47 @@ pub async fn prepare(mut request: HttpRequest, next: Next) -> Response {
     next.run(request).await
 }
 
+/// The forms with a file: an import, and the picture of a user.
+fn takes_files(path: &str) -> bool {
+    matches!(
+        path.split('/').collect::<Vec<_>>().as_slice(),
+        ["", "imports", _, "upload"] | ["", "users", _]
+    )
+}
+
+/// Reads a body without keeping it, because browsers only look at the answer when they have sent everything.
+async fn skip(mut body: Body) {
+    let mut size = 0;
+    let read = async {
+        while let Some(Ok(frame)) =
+            std::future::poll_fn(|context| Pin::new(&mut body).poll_frame(context)).await
+        {
+            size += frame.data_ref().map_or(0, |data| data.len());
+            if size > MAX_UPLOAD {
+                break;
+            }
+        }
+    };
+    let _ = tokio::time::timeout(Duration::from_secs(30), read).await;
+}
+
+async fn read_simple(body: Body, limit: usize) -> Result<Form, StatusCode> {
+    let bytes = to_bytes(body, limit)
+        .await
+        .map_err(|_| StatusCode::PAYLOAD_TOO_LARGE)?;
+    Ok(Form {
+        fields: form_urlencoded::parse(&bytes).into_owned().collect(),
+        ..Form::default()
+    })
+}
+
 /// Reads the fields, and writes the files to disk as they arrive.
-async fn read_multipart(request: HttpRequest) -> Result<Form, StatusCode> {
+async fn read_multipart(content_type: &str, body: Body, limit: usize) -> Result<Form, StatusCode> {
+    let mut request = HttpRequest::new(body);
+    if let Ok(value) = HeaderValue::try_from(content_type) {
+        request.headers_mut().insert(CONTENT_TYPE, value);
+    }
+    DefaultBodyLimit::max(limit).apply(&mut request);
     let bad = |error: axum::extract::multipart::MultipartError| error.status();
     let disk = |error: std::io::Error| {
         eprintln!("an upload could not be saved: {error}");
@@ -239,11 +298,15 @@ pub fn is_own_site(headers: &HeaderMap) -> bool {
     }
 }
 
+/// The session in a cookie that we made. It can have ended in the meantime, which only the database knows.
+fn session_of(app: &App, headers: &HeaderMap) -> Option<Id> {
+    let token = cookie_of(headers, SESSION_COOKIE)?;
+    app.secret.verify(Purpose::Session, token)?.parse().ok()
+}
+
 /// The household and the id of whoever is signed in, for requests that are not pages.
 pub fn signed_in_ids(app: &App, headers: &HeaderMap) -> Result<Option<(Id, Id)>> {
-    let token = cookie_of(headers, SESSION_COOKIE);
-    let session = token.and_then(|token| app.secret.verify(Purpose::Session, token));
-    let Some(session) = session.and_then(|value| value.parse::<Id>().ok()) else {
+    let Some(session) = session_of(app, headers) else {
         return Ok(None);
     };
     app.db
@@ -292,6 +355,7 @@ pub struct Request {
     next_flash: Option<Flash>,
     cookies: Vec<HeaderValue>,
     json: Option<Json>,
+    _turn: Option<Arc<OwnedSemaphorePermit>>,
 }
 
 /// A message that the next page shows.
@@ -305,17 +369,14 @@ pub fn on(filter: MethodFilter, handler: Handler) -> MethodRouter<Arc<App>> {
         filter,
         move |State(app): State<Arc<App>>,
               ConnectInfo(address): ConnectInfo<SocketAddr>,
-              form: Option<Extension<Form>>,
-              json: Option<Extension<Json>>,
-
               path_params: RawPathParams,
               request: HttpRequest<Body>| async move {
-            let (parts, _) = request.into_parts();
+            let (mut parts, _) = request.into_parts();
             let own = |(name, value): (&str, &str)| (name.to_owned(), value.to_owned());
             let mut params: Vec<_> = path_params.iter().map(own).collect();
             let query = parts.uri.query().unwrap_or("");
             params.extend(form_urlencoded::parse(query.as_bytes()).into_owned());
-            let Extension(form) = form.unwrap_or_default();
+            let form = parts.extensions.remove::<Form>().unwrap_or_default();
             params.extend(form.fields);
             let request = Request {
                 app,
@@ -328,7 +389,8 @@ pub fn on(filter: MethodFilter, handler: Handler) -> MethodRouter<Arc<App>> {
                 flash: None,
                 next_flash: None,
                 cookies: Vec::new(),
-                json: json.map(|Extension(json)| json),
+                json: parts.extensions.remove(),
+                _turn: form.turn,
             };
             let turn = match handler {
                 Handler::Password(_) => request.app.passwords.clone().acquire_owned().await.ok(),
@@ -587,7 +649,7 @@ impl Request {
 
     /// Remembers who gave the right password and still has to give a two-factor code.
     pub fn start_two_factor(&mut self, user: Id) {
-        let ten_minutes = Some(std::time::Duration::from_secs(600));
+        let ten_minutes = Some(Duration::from_secs(600));
         let token = self
             .app
             .secret

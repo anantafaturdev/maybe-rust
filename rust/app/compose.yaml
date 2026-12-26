@@ -16,6 +16,8 @@ services:
     image: maybe-rust:latest
     container_name: maybe-rust
     restart: unless-stopped
+    # The app needs about 20 MiB at rest and less than 100 while it works. This only protects the rest of the machine.
+    mem_limit: ${MEMORY_LIMIT:-256m}
     ports:
       - 127.0.0.1:3000:3000
     volumes:

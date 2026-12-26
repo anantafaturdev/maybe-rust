@@ -45,7 +45,7 @@ use std::time::Duration;
 
 use axum::Router;
 use axum::extract::DefaultBodyLimit;
-use axum::middleware::from_fn;
+use axum::middleware::from_fn_with_state;
 use axum::routing::MethodFilter;
 use tokio::net::TcpListener;
 use tokio::runtime::{Builder, Handle};
@@ -89,6 +89,8 @@ struct App {
     limits: limits::Limits,
     /// One password is checked at a time. See `Handler::Password`.
     passwords: Arc<Semaphore>,
+    /// One large form is in memory at a time.
+    uploads: Arc<Semaphore>,
 }
 
 /// Runs until the process is asked to stop. Creates the database file if there is none.
@@ -166,6 +168,7 @@ async fn run(
         live: live::Live::default(),
         limits: limits::Limits::default(),
         passwords: Arc::new(Semaphore::new(1)),
+        uploads: Arc::new(Semaphore::new(1)),
         config,
     });
     let listener = TcpListener::bind(address)
@@ -180,7 +183,7 @@ async fn run(
     // happen before the address is looked up, so the routes are inside.
     let service = Router::new()
         .fallback_service(routes().with_state(app.clone()))
-        .layer(from_fn(request::prepare))
+        .layer(from_fn_with_state(app.clone(), request::prepare))
         .layer(DefaultBodyLimit::max(request::MAX_UPLOAD))
         .into_make_service_with_connect_info::<SocketAddr>();
     axum::serve(listener, service)

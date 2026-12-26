@@ -137,7 +137,7 @@ base_url() { echo "http://$(docker inspect -f '{{range .NetworkSettings.Networks
 settle() { sleep 12; }
 
 image_test() { # [file or option...]
-  local name=maybe-rust-image-test host=maybe-image.test jar failed=0
+  local name="$STACK-image-test" host=maybe-image.test jar failed=0
   docker build -t "$IMAGE" .
   import_demo image-test
   start_image "$name" --network "${STACK}_ref" --network-alias "$host" -e APP_DOMAIN="$host:3000" "${FAKES[@]}"
@@ -160,7 +160,7 @@ image_test() { # [file or option...]
 }
 
 memory_check() {
-  local name=maybe-rust-memory-check limit=$((${MEMORY_LIMIT:-20} * 1024)) jar base failed=0
+  local name="$STACK-memory-check" limit=$((${MEMORY_LIMIT:-20} * 1024)) jar base failed=0
   docker build -t "$IMAGE" .
   start_image "$name"
   wait_until_healthy "$name"
@@ -189,7 +189,7 @@ memory_check() {
 # The same work as ../reference/measure_memory.py gives the Rails app. The kernel keeps the highest figure of the
 # container, which also counts file cache, so the real need is at most that.
 memory_work() {
-  local name=maybe-rust-memory-work host=maybe-work.test limit=$((${WORK_LIMIT:-60} * 1024)) failed=0 pid group step peak busy=
+  local name="$STACK-memory-work" host=maybe-work.test limit=$((${WORK_LIMIT:-60} * 1024)) failed=0 pid group step peak busy=
   docker build -t "$IMAGE" .
   import_demo memory-work
   start_image "$name" --network "${STACK}_ref" --network-alias "$host" -e APP_DOMAIN="$host:3000" "${FAKES[@]}"

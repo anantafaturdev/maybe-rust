@@ -1,9 +1,10 @@
+use std::fs::File;
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
 use app::config::{self, Config};
-use app::db::{Database, Pool};
+use app::db::{self, Database, Pool};
 use app::error::Result;
 use app::import::{self, Source};
 use app::model::{balance, holding, period, transfer};
@@ -13,6 +14,7 @@ const USAGE: &str = "\
 Usage:
   app serve [FILE]                                      run the web server on this SQLite file, which is made if needed
   app health                                            ask the web server on this machine whether it works
+  app backup OUT [FILE]                                 copy the database into the new file OUT, also while the app runs
   app import [--container NAME] [--database NAME] FILE   copy Postgres into a new SQLite file, then compare every value
   app check  [--container NAME] [--database NAME] FILE   compare an existing SQLite file with Postgres
   app holdings [--today DATE] FILE                       calculate the securities of all accounts, and count what changed
@@ -20,6 +22,7 @@ Usage:
   app transfers FILE                                     find transactions that are transfers between accounts
 
 The web server reads its settings from the environment, see README.md. Without FILE it uses DATABASE_PATH.
+With - as OUT, the backup goes to the standard output, because the container has no program that could remove a file.
 
 Postgres is only read. With --container, it is read inside that Docker container.
 Otherwise psql runs here and uses PGHOST, PGUSER, PGPASSWORD and so on.
@@ -29,6 +32,16 @@ fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let result = if args == ["health"] {
         Config::from_env().and_then(|config| app::web::check_health(config.port))
+    } else if let [command, out, file @ ..] = args.as_slice()
+        && command == "backup"
+        && file.len() <= 1
+        && (out == "-" || !out.starts_with('-'))
+        && let Some(file) = file
+            .first()
+            .map(PathBuf::from)
+            .or_else(config::database_path)
+    {
+        backup(&file, out)
     } else if let [command, file] = args.as_slice()
         && command == "transfers"
         && !file.starts_with('-')
@@ -75,6 +88,25 @@ fn calculate(command: &str, file: &Path, today: Date) -> Result<bool> {
     } else {
         writeln!(io::stdout(), "{}", balance::update_all(&db, today)?)?;
     }
+    Ok(true)
+}
+
+fn backup(file: &Path, out: &str) -> Result<bool> {
+    if out != "-" {
+        db::backup(file, Path::new(out))?;
+        return Ok(true);
+    }
+    let name = format!(
+        "backup-{}.sqlite3",
+        app::auth::to_hex(&app::auth::random::<8>()?)
+    );
+    let path = std::env::temp_dir().join(name);
+    db::backup(file, &path)?;
+    // Without a name already, so that it is gone whatever happens to this program.
+    let copy = File::open(&path);
+    std::fs::remove_file(&path)?;
+    io::copy(&mut copy?, &mut io::stdout())?;
+    io::stdout().flush()?;
     Ok(true)
 }
 

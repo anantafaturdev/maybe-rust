@@ -94,6 +94,22 @@ Everything is in the volume `/data`: the database `app.sqlite3`, while the app r
 
 The app runs as user 65532. A new named volume gets the right owner by itself. A folder of the host needs `chown 65532:65532 <folder>`, or start the container with `--user` and the owner of the folder.
 
+### Backup
+
+`./backup.sh /backups/maybe-2026-12-26` makes a new folder with the database, its key, the uploaded files and exports, and the rules of the Gmail import. The app keeps running. `CONTAINER` names the container, `maybe-rust` if it is not set. Files in a bucket are not included. The folder holds everything somebody needs to read the data and to sign in, so keep it private.
+
+**Do not copy `app.sqlite3` yourself while the app runs.** What was saved last is only in `app.sqlite3-wal`, so the copy would silently miss it. `app backup OUT` makes a complete copy of the database, and `docker exec maybe-rust /app backup - > app.sqlite3` does it for a container.
+
+To restore, put the files into an empty volume and give them to the user of the app:
+
+```sh
+docker volume create maybe-rust-restored
+docker run --rm -v maybe-rust-restored:/data -v /backups/maybe-2026-12-26:/backup:ro alpine \
+  sh -c 'cp -R /backup/. /data/ && chown -R 65532:65532 /data'
+```
+
+Then start the app with this volume. `./backup_test.sh` does all of this with the image and throwaway data.
+
 ### Holdings and balances
 
 The charts read the table `balances`, which the app calculates from entries, holdings and exchange rates. The holdings, how many shares an account has every day and their value, are calculated from trades and prices before that. At the start the app does both for accounts that were never calculated.

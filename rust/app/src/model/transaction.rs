@@ -277,6 +277,28 @@ pub fn list(
     Entry::list(db, &ids)
 }
 
+/// The ids of one page, by date, for the assistant.
+pub fn page_by_date(
+    db: &Connection,
+    family: Id,
+    filter: &Filter,
+    is_oldest_first: bool,
+    skip: usize,
+    limit: usize,
+) -> Result<Vec<Id>> {
+    let (condition, mut values) = filter.condition(family)?;
+    for number in [limit, skip] {
+        values.push(Box::new(i64::try_from(number).unwrap_or(i64::MAX)));
+    }
+    let direction = if is_oldest_first { "ASC" } else { "DESC" };
+    let mut statement = db.prepare(&format!(
+        "SELECT e.id FROM {TABLES} WHERE {condition}
+         ORDER BY e.date {direction}, e.created_at {direction}, e.id LIMIT ? OFFSET ?"
+    ))?;
+    let rows = statement.query_map(params_from_iter(values), |row| row.get(0))?;
+    Ok(rows.collect::<rusqlite::Result<_>>()?)
+}
+
 /// Saves the order within a day, from top to bottom. Entries of another day or household are left alone.
 pub fn reorder(db: &Connection, family: Id, date: Date, entries: &[Id]) -> Result<()> {
     let mut statement = db.prepare(

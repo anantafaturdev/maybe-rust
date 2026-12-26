@@ -1,0 +1,46 @@
+Use this to search user's transactions by using various optional filters.
+
+This function is great for things like:
+- Finding specific transactions
+- Getting basic stats about a small group of transactions
+
+This function is not great for:
+- Large time periods (use the get_income_statement function for this)
+
+Note on pagination:
+
+This function can be paginated.  You can expect the following properties in the response:
+
+- `total_pages`: The total number of pages of results
+- `page`: The current page of results
+- `page_size`: The number of results per page (this will always be 50)
+- `total_results`: The total number of results for the given filters
+- `total_income`: The total income for the given filters
+- `total_expenses`: The total expenses for the given filters
+
+Simple example (transactions from the last 30 days):
+
+```
+get_transactions({
+  page: 1,
+  start_date: "{month_ago}",
+  end_date: "{today}"
+})
+```
+
+More complex example (various filters):
+
+```
+get_transactions({
+  page: 1,
+  search: "mcdonalds",
+  accounts: ["Checking", "Savings"],
+  start_date: "{month_ago}",
+  end_date: "{today}",
+  categories: ["Restaurants"],
+  merchants: ["McDonald's"],
+  tags: ["Food"],
+  amount: "100",
+  amount_operator: "less"
+})
+```

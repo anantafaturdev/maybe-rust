@@ -9,6 +9,7 @@
     )
 )]
 
+pub mod ai;
 pub mod auth;
 pub mod clock;
 pub mod config;

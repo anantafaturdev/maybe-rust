@@ -10,6 +10,7 @@ use serde::Deserialize;
 use serde_json::{Map, Value};
 
 use super::account::Account;
+use super::enrich::{self, Subject};
 use super::family::Family;
 use super::{entry, now, rule};
 use crate::error::{Error, Result};
@@ -639,6 +640,23 @@ pub fn add(
     )?;
     record(db, mail, "created", Some(entry), Some(payment), more)?;
     Ok(entry)
+}
+
+/// Asks the AI about the categories of these new transactions, if nothing gave them one.
+pub fn categorize_later(db: &Connection, family: Id, entries: &[Id]) -> Result<()> {
+    let mut statement = db.prepare(
+        "SELECT entryable_id FROM entries WHERE id = ? AND entryable_type = 'Transaction'",
+    )?;
+    let mut transactions = Vec::new();
+    for &entry in entries {
+        transactions.extend(
+            statement
+                .query_row([entry], |row| row.get::<_, Id>(0))
+                .optional()?,
+        );
+    }
+    let open = enrich::open(db, Subject::Categories, &transactions)?;
+    enrich::queue(db, family, Subject::Categories, &open)
 }
 
 /// The rules that are switched on run before anything else looks at the new transactions.

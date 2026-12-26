@@ -3,6 +3,8 @@
 
 #[path = "web/accounts.rs"]
 mod accounts;
+#[path = "web/ai.rs"]
+mod ai;
 #[path = "web/gmail.rs"]
 mod gmail;
 #[path = "web/imports.rs"]

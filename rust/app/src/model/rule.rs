@@ -5,6 +5,7 @@ use std::borrow::Borrow;
 use jiff::civil::Date;
 use rusqlite::{Connection, OptionalExtension, params};
 
+use super::enrich::{self, Subject};
 use super::label::{self, Choice};
 use super::transaction::is_own;
 use super::{now, to_date};
@@ -92,8 +93,7 @@ pub enum Change {
     Tag,
     Merchant,
     Name,
-    /// TODO: these two need the AI, which comes with the assistant. Until then they do nothing, and are only kept in
-    /// rules that have them.
+    /// These two ask the AI later, in a job.
     AiCategory,
     AiMerchant,
 }
@@ -135,7 +135,16 @@ impl Change {
     }
 
     pub fn needs_ai(self) -> bool {
-        matches!(self, Self::AiCategory | Self::AiMerchant)
+        self.subject().is_some()
+    }
+
+    /// What the AI is asked about, for the actions that use it.
+    pub fn subject(self) -> Option<Subject> {
+        match self {
+            Self::AiCategory => Some(Subject::Categories),
+            Self::AiMerchant => Some(Subject::Merchants),
+            _ => None,
+        }
     }
 
     /// The kind of form field for its value. "function" has none.
@@ -447,9 +456,15 @@ impl Rule {
                 Change::Tag => is_ours("tags")?,
                 Change::Merchant => is_ours("merchants")?,
                 Change::Name => !value.trim().is_empty(),
-                Change::AiCategory | Change::AiMerchant => false,
+                Change::AiCategory | Change::AiMerchant => true,
             };
             if !is_possible {
+                continue;
+            }
+            if let Some(subject) = change.subject() {
+                let ids: Vec<Id> = found.iter().map(|one| one.transaction).collect();
+                let open = enrich::open(db, subject, &ids)?;
+                enrich::queue(db, family, subject, &open)?;
                 continue;
             }
             for candidate in &found {

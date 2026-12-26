@@ -12,6 +12,7 @@ pub mod cashflow;
 pub mod category;
 pub mod comparison;
 pub mod details;
+pub mod enrich;
 pub mod entry;
 pub mod exchange_rate;
 pub mod export;

@@ -7,6 +7,7 @@ use std::path::Path;
 use std::sync::mpsc::{Receiver, channel};
 use std::time::Duration;
 
+use super::ai::{fake_ai_server, settings, wait};
 use super::{PEOPLE, Server};
 
 const WALLET: &str = "
@@ -84,6 +85,14 @@ fn fake_imap_server() -> (u16, Receiver<String>) {
 }
 
 fn server(name: &str, is_dry_run: bool) -> (Server, Receiver<String>) {
+    server_with(name, is_dry_run, Vec::new())
+}
+
+fn server_with(
+    name: &str,
+    is_dry_run: bool,
+    more: Vec<(&'static str, String)>,
+) -> (Server, Receiver<String>) {
     let (port, commands) = fake_imap_server();
     let rules = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/data/gmail/rules.json");
     let mut env = vec![
@@ -98,6 +107,7 @@ fn server(name: &str, is_dry_run: bool) -> (Server, Receiver<String>) {
     if !is_dry_run {
         env.push(("GMAIL_DRY_RUN", "false".to_owned()));
     }
+    env.extend(more);
     let server = Server::start_with(name, &format!("{PEOPLE}{WALLET}"), env);
     (server, commands)
 }
@@ -176,6 +186,30 @@ fn payments_in_emails_become_transactions_once() {
     assert!(again.iter().any(|c| c.starts_with("UID FETCH ")));
     assert_eq!(server.value("SELECT count(*) FROM entries"), 5);
     assert_eq!(server.value("SELECT count(*) FROM gmail_messages"), 7);
+}
+
+#[test]
+fn the_ai_is_asked_about_what_the_rules_leave() {
+    let (address, asked) = fake_ai_server(|_, _| {
+        let body = r#"{"output":[{"type":"message","content":[{"type":"output_text","text":"{\"categorizations\":[]}"}]}]}"#;
+        (200, "application/json", body.to_owned())
+    });
+    let (mut server, commands) = server_with("gmail-ai", false, settings(address));
+    import(&mut server, &commands);
+    let (_, question) = asked.recv_timeout(Duration::from_secs(10)).unwrap();
+    let input = question["input"][0]["content"].as_str().unwrap();
+    let list = input.rsplit("```json\n").next().unwrap();
+    // Those with a category already are not asked about.
+    assert!(!list.contains("\"Parking\""), "{list}");
+    let open = "SELECT count(*) FROM transactions WHERE category_id IS NULL";
+    let listed = i64::try_from(list.matches("\"id\"").count()).unwrap();
+    assert_eq!(listed, server.value(open));
+    wait(|| {
+        (server.value("SELECT count(*) FROM app_jobs WHERE kind = 'auto_categorize'") == 0)
+            .then_some(())
+    });
+    let locked = "SELECT count(*) FROM transactions WHERE locked_attributes LIKE '%category_id%'";
+    assert_eq!(server.value(locked), listed);
 }
 
 #[test]

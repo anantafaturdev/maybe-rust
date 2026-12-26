@@ -26,9 +26,22 @@ pub struct Config {
     pub smtp: Option<Smtp>,
     /// Emails about payments are read if this is set.
     pub gmail: Option<Gmail>,
+    /// The chat, categories and merchants are only there with a key.
+    pub ai: Option<Ai>,
     /// Where prices come from. Only tests need another address.
     pub bitcoin_url: String,
     pub fund_url: String,
+}
+
+/// An OpenAI-compatible service, with the names that the Rails app uses.
+#[derive(Clone)]
+pub struct Ai {
+    pub token: String,
+    pub base_url: String,
+    /// For the chat.
+    pub model: String,
+    /// For categories and merchants.
+    pub fast_model: String,
 }
 
 /// The mailbox that payments are read from, with the names that the Rails app uses.
@@ -105,7 +118,14 @@ impl Config {
             }
             None => None,
         };
+        let ai = text("OPENAI_ACCESS_TOKEN").map(|token| Ai {
+            token,
+            base_url: text("OPENAI_BASE_URL").unwrap_or_else(|| "https://api.openai.com".into()),
+            model: text("OPENAI_MODEL").unwrap_or_else(|| "gpt-4.1".into()),
+            fast_model: text("OPENAI_FAST_MODEL").unwrap_or_else(|| "gpt-4.1-mini".into()),
+        });
         Ok(Self {
+            ai,
             bucket: bucket()?,
             gmail,
             port,

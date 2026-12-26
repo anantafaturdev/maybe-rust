@@ -1,0 +1,208 @@
+//! Everything that asks the AI service, against a fake one that answers like the recorded answers of the real one.
+
+use std::io::{BufRead, BufReader, Read, Write};
+use std::net::TcpListener;
+use std::sync::mpsc::{Receiver, channel};
+use std::time::{Duration, Instant};
+
+use serde_json::{Value, json};
+
+use super::{ACCOUNTS, PEOPLE, Server, TRANSACTIONS, path};
+
+/// A recorded answer of the Responses API. Its text is replaced, because the ids differ in every question.
+const RECORDED: &str = include_str!("../data/openai/auto_categorize.json");
+
+/// The status, the kind of content and the text of an answer.
+pub type Answer = (u16, &'static str, String);
+
+/// Passes every question on, and answers it with what `answer` makes of it.
+pub fn fake_ai_server(
+    answer: impl Fn(&str, &Value) -> Answer + Send + 'static,
+) -> (String, Receiver<(String, Value)>) {
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let address = format!("http://{}", listener.local_addr().unwrap());
+    let (sender, asked) = channel();
+    std::thread::spawn(move || {
+        for connection in listener.incoming() {
+            let mut connection = connection.unwrap();
+            let mut reader = BufReader::new(connection.try_clone().unwrap());
+            let (mut first, mut length, mut key) = (String::new(), 0, String::new());
+            reader.read_line(&mut first).unwrap();
+            loop {
+                let mut line = String::new();
+                reader.read_line(&mut line).unwrap();
+                let Some((name, value)) = line.trim_end().split_once(": ") else {
+                    break;
+                };
+                match name.to_ascii_lowercase().as_str() {
+                    "content-length" => length = value.parse().unwrap(),
+                    "authorization" => value.clone_into(&mut key),
+                    _ => {}
+                }
+            }
+            assert_eq!(key, "Bearer test-key");
+            let mut body = vec![0; length];
+            reader.read_exact(&mut body).unwrap();
+            let body: Value = serde_json::from_slice(&body).unwrap();
+            let path = first.split(' ').nth(1).unwrap().to_owned();
+            let (status, kind, text) = answer(&path, &body);
+            let _ = sender.send((path, body));
+            let _ = write!(
+                connection,
+                "HTTP/1.1 {status} X\r\nContent-Type: {kind}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{text}",
+                text.len()
+            );
+        }
+    });
+    (address, asked)
+}
+
+pub fn settings(address: String) -> Vec<(&'static str, String)> {
+    vec![
+        ("OPENAI_ACCESS_TOKEN", "test-key".into()),
+        ("OPENAI_BASE_URL", address),
+        ("OPENAI_MODEL", "test-model".into()),
+        ("OPENAI_FAST_MODEL", "test-fast".into()),
+    ]
+}
+
+/// What `check` says, once it does.
+pub fn wait<T>(mut check: impl FnMut() -> Option<T>) -> T {
+    let start = Instant::now();
+    loop {
+        if let Some(found) = check() {
+            return found;
+        }
+        assert!(
+            start.elapsed() < Duration::from_secs(10),
+            "nothing happened"
+        );
+        std::thread::sleep(Duration::from_millis(20));
+    }
+}
+
+/// The transactions of a question, with their ids.
+fn transactions(body: &Value) -> Vec<(String, String)> {
+    let input = body["input"][0]["content"].as_str().unwrap();
+    let json = input.rsplit("```json\n").next().unwrap();
+    let list: Vec<Value> = serde_json::from_str(json.split("\n```").next().unwrap()).unwrap();
+    let text = |one: &Value, name: &str| one[name].as_str().unwrap().to_owned();
+    list.iter()
+        .map(|one| (text(one, "id"), text(one, "description")))
+        .collect()
+}
+
+/// Categories: "Rent" for what is called "Paid". Merchants: a diner for lunch.
+fn categories_and_merchants(_: &str, body: &Value) -> Answer {
+    let is_categories = body["text"]["format"]["name"]
+        .as_str()
+        .unwrap()
+        .contains("categorize");
+    let found: Vec<Value> = transactions(body)
+        .into_iter()
+        .map(|(id, name)| {
+            if is_categories {
+                let category = if name == "Paid" { "Rent" } else { "null" };
+                json!({ "transaction_id": id, "category_name": category })
+            } else {
+                let is_lunch = name.starts_with("Lunch");
+                json!({
+                    "transaction_id": id,
+                    "business_name": is_lunch.then_some("Diner"),
+                    "business_url": is_lunch.then_some("diner.example.com"),
+                })
+            }
+        })
+        .collect();
+    let list = if is_categories {
+        "categorizations"
+    } else {
+        "merchants"
+    };
+    let mut answer: Value = serde_json::from_str(RECORDED).unwrap();
+    answer["output"][0]["content"][0]["text"] = json!({ list: found }).to_string().into();
+    (200, "application/json", answer.to_string())
+}
+
+const RULE: &str = "
+    INSERT INTO rules (id, family_id, resource_type, active, created_at, updated_at)
+    VALUES (unhex(printf('%032x', 70)), unhex(printf('%032x', 1)), 'transaction', 0, '', '');
+    INSERT INTO rule_actions (rule_id, action_type, created_at, updated_at) VALUES
+      (unhex(printf('%032x', 70)), 'auto_categorize', '1', ''),
+      (unhex(printf('%032x', 70)), 'auto_detect_merchants', '2', '');
+    UPDATE transactions SET locked_attributes = '{\"category_id\":\"2026\"}' WHERE id = unhex(printf('%032x', 33));";
+
+#[test]
+fn a_rule_asks_for_categories_and_merchants_once() {
+    let (address, asked) = fake_ai_server(categories_and_merchants);
+    let server = Server::start_with(
+        "enrich",
+        &format!("{PEOPLE}{ACCOUNTS}{TRANSACTIONS}{RULE}"),
+        settings(address),
+    );
+    let mut browser = server.signed_in("admin@one.test");
+    assert!(
+        browser
+            .get("/rules/new?resource_type=transaction")
+            .body
+            .contains("Auto-categorize transactions with AI"),
+        "offered when there is an AI"
+    );
+    let page = browser.post(&path("/rules", 70, "/apply"), &[]);
+    assert_eq!(page.status, 303, "{}", page.body);
+
+    let (first_path, first) = asked.recv_timeout(Duration::from_secs(10)).unwrap();
+    let (_, second) = asked.recv_timeout(Duration::from_secs(10)).unwrap();
+    assert_eq!(first_path, "/v1/responses");
+    assert_eq!(first["model"], "test-fast");
+    let mut names: Vec<String> = transactions(&first).into_iter().map(|(_, n)| n).collect();
+    names.sort();
+    // Not the one that somebody decided about, and nothing of the other household.
+    assert_eq!(names, ["Lunch <b>", "Paid", "Received"]);
+    assert_eq!(transactions(&second).len(), 4);
+
+    let count = |sql: &str| server.value(sql);
+    wait(|| {
+        (count("SELECT count(*) FROM transactions WHERE merchant_id IS NOT NULL") == 1)
+            .then_some(())
+    });
+    let rent = "SELECT count(*) FROM transactions t JOIN categories c ON c.id = t.category_id WHERE c.name = 'Rent'";
+    assert_eq!(count(rent), 1);
+    assert_eq!(
+        count(
+            "SELECT count(*) FROM merchants WHERE type = 'ProviderMerchant' AND source = 'ai' AND name = 'Diner' AND family_id IS NULL"
+        ),
+        1
+    );
+    assert_eq!(
+        count("SELECT count(*) FROM data_enrichments WHERE source = 'ai'"),
+        2
+    );
+    let locked = "SELECT count(*) FROM transactions WHERE json_extract(locked_attributes, '$.category_id') IS NOT NULL";
+    assert_eq!(count(locked), 4);
+
+    // Everything was answered, so nothing is asked again.
+    browser.post(&path("/rules", 70, "/apply"), &[]);
+    wait(|| (count("SELECT count(*) FROM app_jobs") == 0).then_some(()));
+    assert!(asked.recv_timeout(Duration::from_millis(500)).is_err());
+}
+
+#[test]
+fn a_failing_ai_leaves_everything_as_it_was() {
+    let (address, asked) = fake_ai_server(|_, _| {
+        let body = r#"{"error":{"message":"The AI service is unavailable"}}"#;
+        (503, "application/json", body.to_owned())
+    });
+    let server = Server::start_with(
+        "enrich-fails",
+        &format!("{PEOPLE}{ACCOUNTS}{TRANSACTIONS}{RULE}"),
+        settings(address),
+    );
+    let mut browser = server.signed_in("admin@one.test");
+    browser.post(&path("/rules", 70, "/apply"), &[]);
+    asked.recv_timeout(Duration::from_secs(10)).unwrap();
+    asked.recv_timeout(Duration::from_secs(10)).unwrap();
+    wait(|| (server.value("SELECT count(*) FROM app_jobs") == 0).then_some(()));
+    let locked = "SELECT count(*) FROM transactions WHERE locked_attributes LIKE '%merchant_id%'";
+    assert_eq!(server.value(locked), 0, "so it is asked again another time");
+}

@@ -19,7 +19,7 @@
 #                                       than MEMORY_LIMIT (20 MiB) at rest, before or after 600 requests
 #
 # The app runs in a container of its own on the network of the reference stack, which has no internet. There it
-# finds a fake mail server and fake prices, and browsers find it as http://maybe.test:3000. A name without a dot would
+# finds a fake mail server, fake prices and a fake AI service, and browsers find it as http://maybe.test:3000. A name without a dot would
 # not work, because browsers turn some of those into https.
 set -euo pipefail
 cd "$(dirname "$0")"
@@ -31,7 +31,9 @@ NAME="$STACK-rust"
 HOST=maybe.test
 IMAGE=maybe-rust
 FAKES=(-e BITCOIN_PRICE_URL=http://fakes:8081 -e ETF_PRICE_URL=http://fakes:8081
-  -e SMTP_ADDRESS=fakes -e SMTP_PORT=2525 -e EMAIL_SENDER=reference@example.com)
+  -e SMTP_ADDRESS=fakes -e SMTP_PORT=2525 -e EMAIL_SENDER=reference@example.com
+  -e OPENAI_ACCESS_TOKEN=fake -e OPENAI_BASE_URL=http://fakes:8080 -e OPENAI_MODEL=fake-model
+  -e OPENAI_FAST_MODEL=fake-model)
 PATH="$PATH:$HOME/.cargo/bin"
 
 # Needs Node.js 22 or newer. Installs Tailwind again only when the list of packages changed.

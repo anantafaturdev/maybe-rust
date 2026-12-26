@@ -91,6 +91,24 @@ fn only_a_known_key_gets_in() {
     assert_eq!(get(&server, "/accounts", "other-key").0, 401);
 }
 
+/// The sign-in of the mobile app and OAuth were dropped: only keys count.
+#[test]
+fn there_is_no_sign_in_for_programs_but_keys() {
+    let server = start("api-no-sign-in");
+    let headers = "Authorization: Bearer read-key\r\n";
+    let page = server
+        .browser()
+        .send_as("GET", "/api/v1/accounts", headers, "application/json", "");
+    assert_eq!(page.status, 401);
+    let body = json!({});
+    assert_eq!(
+        call(&server, "POST", "/auth/login", "read-key", &body).status,
+        404
+    );
+    let mut admin = server.signed_in("admin@one.test");
+    assert_eq!(admin.get("/oauth/applications").status, 404);
+}
+
 #[test]
 fn a_read_only_key_cannot_write() {
     let server = start("api-scope");

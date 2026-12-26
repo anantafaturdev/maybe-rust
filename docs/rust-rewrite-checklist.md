@@ -1,20 +1,20 @@
 # Rust rewrite checklist
 
-Status: **draft, waiting for approval**. "Keep" and "Drop" are proposals.
+Status: the 5 questions were decided on 26 December 2026. Dropped items are ticked; nothing of them is in the Rust app.
 
 This lists what the live app contains: Maybe 0.6.0 plus the custom patches. It was built from the running image's routes, jobs, emails and settings. The switch to Rust only happens when every "Keep" item is done and checked against the reference app.
 
 Tick a box when the item works in the Rust app and its check passes.
 
-## To decide
+## Decisions
 
-| # | Question | Proposal |
+| # | Question | Decision |
 |---|---|---|
 | 1 | Plaid (US and EU bank connections). Not used by the live install, needs a paid Plaid account, and is one of the larger parts | **Decided: drop.** Live has 0 `plaid_items`, no `PLAID_*` settings and no Plaid requests; remove the Rust Plaid code to save memory |
 | 2 | API sign-in for the mobile app (`/api/v1/auth`), OAuth app pages. Not used by the live install | **Decided: drop.** Live login is the web `/sessions` login (15 requests in 72 h); `/api/v1/auth` had 0 requests and `api_keys` has 0 rows. Remove the mobile sign-in/OAuth app pages from the Rust app |
 | 3 | "What's new" and "Feedback" pages. They show Maybe's own releases and links | **Decided: drop** |
 | 4 | Stock price lookup (Synth). The service no longer exists, so ticker search returns nothing today | **Decided: drop Synth**, keep typing a ticker by hand |
-| 5 | Members who are not admins can change the "Self hosting" settings today | **Decided: admins only** |
+| 5 | Members who are not admins can change the "Self hosting" settings today | **Decided: admins only**. The Rust app does this; `tests/web.rs` checks it |
 
 ## Pages
 
@@ -26,7 +26,7 @@ Tick a box when the item works in the Rust app and its check passes.
 - [ ] Keep: two-factor login, backup codes, turning it off (`/mfa`)
 - [x] Keep: accept an invitation (`/invitations/:id/accept`)
 - [x] Keep: first-time setup: name, preferences, goals (`/onboarding`)
-- Drop: trial step (`/onboarding/trial`)
+- [x] Dropped: trial step (`/onboarding/trial`)
 
 ### Dashboard and layout
 - [ ] Keep: net worth chart with period choice, assets and liabilities, cash flow diagram (`/`)
@@ -81,13 +81,13 @@ Tick a box when the item works in the Rust app and its check passes.
 - [x] Keep: currency, language, time zone, date format, country, default period, theme (`/settings/preferences`)
 - [x] Keep: security (`/settings/security`), API key (`/settings/api_key`)
 - [x] Keep: self hosting: invite-only sign-up, email confirmation, invite codes, clear cached prices (`/settings/hosting`)
-- [ ] Decide (3): `/changelog`, `/feedback`
+- [x] Dropped (decision 3): `/changelog`, `/feedback`; not in the Rust app
 
 ## API
 
 - [x] Keep: accounts, transactions (list, filter, create, change, delete), usage, chats and messages (`/api/v1`)
 - [x] Keep: API keys with read or read and write access, rate limits and their headers
-- [x] Decide (2): `/api/v1/auth` sign-up, login and refresh, OAuth with PKCE (`/oauth`)
+- [x] Dropped (decision 2): `/api/v1/auth` sign-up, login and refresh, OAuth with PKCE (`/oauth`); code removed
 - [x] Dropped (decision 1): Plaid webhooks (`/webhooks/plaid`, `/webhooks/plaid_eu`); code removed
 - [ ] Keep: health check (`/up`), uploaded files
 
@@ -104,7 +104,7 @@ Tick a box when the item works in the Rust app and its check passes.
 | [x] CSV import and undo, export | On request | Keep |
 | [x] AI chat answers | On request | Keep |
 | [ ] Delete an account, user or household data, clear cached prices | On request | Keep |
-| Import market data, check securities | Weekdays | Drop with Synth (4) |
+| Import market data, check securities | Weekdays | Dropped with Synth (4); not in the Rust app |
 | Stripe events | On request | Drop |
 
 ## Emails

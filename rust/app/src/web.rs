@@ -21,7 +21,6 @@ mod layout;
 mod limits;
 mod live;
 mod markdown;
-mod oauth;
 mod onboarding;
 mod prices_job;
 mod properties;
@@ -500,33 +499,6 @@ fn routes() -> Router<Arc<App>> {
             on(DELETE, SignedIn(settings::clear_cache)),
         )
         .route("/api/v1/accounts", on(GET, Public(api::accounts)))
-        .route("/api/v1/auth/signup", on(POST, Public(api::auth::signup)))
-        .route("/api/v1/auth/login", on(POST, Public(api::auth::login)))
-        .route("/api/v1/auth/refresh", on(POST, Public(api::auth::refresh)))
-        .route(
-            "/oauth/authorize",
-            on(GET, SignedIn(oauth::consent_page))
-                .merge(on(POST, SignedIn(oauth::allow)))
-                .merge(on(DELETE, SignedIn(oauth::deny))),
-        )
-        .route("/oauth/token", on(POST, Public(oauth::token)))
-        .route("/oauth/revoke", on(POST, Public(oauth::revoke)))
-        .route(
-            "/oauth/applications",
-            on(GET, SignedIn(oauth::applications)).merge(on(POST, SignedIn(oauth::register))),
-        )
-        .route(
-            "/oauth/applications/{id}",
-            on(DELETE, SignedIn(oauth::unregister)),
-        )
-        .route(
-            "/oauth/authorized_applications",
-            on(GET, SignedIn(oauth::authorized)),
-        )
-        .route(
-            "/oauth/authorized_applications/{id}",
-            on(DELETE, SignedIn(oauth::withdraw)),
-        )
         .route("/api/v1/usage", on(GET, Public(api::usage)))
         .route(
             "/api/v1/transactions",

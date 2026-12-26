@@ -99,7 +99,7 @@ pub async fn prepare(mut request: HttpRequest, next: Next) -> Response {
     // Programs prove who they are with a header or with what they send, never with a cookie, so it does not
     // matter which site they come from.
     let path = request.uri().path();
-    let is_program = path.starts_with("/api/") || ["/oauth/token", "/oauth/revoke"].contains(&path);
+    let is_program = path.starts_with("/api/");
     if !is_program && !is_own_site(request.headers()) {
         return (
             StatusCode::FORBIDDEN,

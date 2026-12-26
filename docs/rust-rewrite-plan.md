@@ -92,7 +92,7 @@ They add two tables (`gmail_messages`, `etfs`) and two columns (`cryptos.bitcoin
 
 Stock features (proposed). Unused features cost almost no memory in Rust, so everything useful to a self-hoster stays.
 
-- **Keep:** accounts, transactions, trades, holdings, budgets, categories, tags, merchants, rules, transfers, CSV and Mint import, export, two-factor login, invitations and invite codes, email, AI chat, public API with OAuth and API keys.
+- **Keep:** accounts, transactions, trades, holdings, budgets, categories, tags, merchants, rules, transfers, CSV and Mint import, export, two-factor login, invitations and invite codes, email, AI chat, public API with API keys.
 - **Drop:** Stripe billing, impersonation, Intercom, Sentry, Skylight, Logtail, Lookbook, the Sidekiq dashboard. Logs go to standard output.
 
 **This repo is public.** Bank and shop names, account names, merchant rules, sample emails and anything taken from the live data stay out of it. The Gmail import reads its personal rules from a private config file.
@@ -122,7 +122,7 @@ The code lives in a new `rust/` folder. The Rails app stays untouched as the ref
 | ERB, ViewComponent (332 templates) | Askama templates, compiled into the program |
 | Sidekiq, sidekiq-cron, Redis | Jobs table in the database plus a built-in scheduler |
 | Action Cable | WebSocket feeding Turbo Streams |
-| Doorkeeper | OAuth with PKCE and refresh tokens, same endpoints |
+| Doorkeeper | Dropped (decision 2); only API keys |
 | Net::IMAP, Mail | Rust libraries for IMAP and for reading emails |
 | ruby-openai | HTTP requests with streaming. Chat uses Chat Completions, categorisation and merchant detection use the Responses API |
 | libvips | Resizing in the browser |
@@ -194,7 +194,7 @@ A one-time importer reads the Postgres database without changing it, then compar
 | Gmail import history | Carried over, so no email is imported twice |
 | API keys | Encrypted with keys normally derived from `SECRET_KEY_BASE`, so that value is needed to read them |
 | Plaid tokens | Plaid was dropped (decision 1). The importer copies the rows; nothing reads them |
-| OAuth tokens | Stored as hashes and carried over |
+| OAuth tokens | OAuth was dropped (decision 2). The importer copies the rows; nothing reads them |
 | Uploaded files | Copied from the storage volume |
 
 The live install has no API keys, Plaid tokens, OAuth tokens or uploaded files today. The importer checks this again at the switch, and stops if it finds something it cannot convert.
@@ -322,7 +322,7 @@ Notes on background work:
 ### Phase 5: Integrations
 - [x] AI chat, auto-categorization, merchant detection, with any OpenAI-compatible service (tests/web/ai.rs and chats.rs against fake services with recorded and invented answers, the 2 AI chat tests in chat_settings.spec.mjs, and tests/demo_assistant.rs, where the 4 lookup functions answer like those of Rails. Not tried against a real service)
 - [x] Plaid, US and EU: dropped by decision 1; code removed
-- [x] Public API, OAuth, API keys, rate limits (tests/web/api.rs, oauth.rs and chats.rs, api.spec.mjs, and tests/demo_api.rs, where 43 saved answers of Rails on the demo data are the same)
+- [x] Public API, API keys, rate limits (tests/web/api.rs and chats.rs, api.spec.mjs, and tests/demo_api.rs, where 43 saved answers of Rails on the demo data are the same). Mobile auth and OAuth pages dropped by decision 2; API keys and API kept
 
 Notes on the AI:
 
@@ -336,16 +336,14 @@ Notes on the AI:
 
 Notes on the API:
 
-- Addresses, JSON and limits are those of the Rails app. The limits are those of a self-hosted one: 10,000 requests an hour for a key or token, 20,000 from one address, and 10 a minute for OAuth tokens. They are counted in memory.
+- Addresses, JSON and limits are those of the Rails app. The limits are those of a self-hosted one: 10,000 requests an hour for a key, and 20,000 from one address. They are counted in memory.
 - **Different from Rails:**
   - Answers to a key have the headers `X-RateLimit-Limit`, `-Remaining` and `-Reset` with real numbers, and `/usage` shows them. A self-hosted Rails app says "Infinity" and counts nothing.
-  - PKCE works. Rails has no column for the challenge, so it never checked it. A program without a secret has to use it.
-  - A refresh token ends the pair it belonged to at once. Doorkeeper waits until the new token is used.
   - With a filter by tag, each transaction still shows all of its tags. Rails shows only the one that was asked for, and a program that sends the list back would remove the others.
   - A missing account or a missing `transaction` object is answered with 404 or 400 instead of 500. A change never alters the amount of a transfer or of a transaction from a bank.
   - `model` is that of this install if a message does not name one, not `gpt-4`.
-  - There is no list of blocked user agents, and no `/oauth/introspect` or `/oauth/token/info`. The pages for OAuth applications can add and delete, not edit.
-  - Keys from the Rails app do not work, as above. Tokens of OAuth should, because both keep the same hashes; not tried.
+  - There is no list of blocked user agents.
+  - Keys from the Rails app do not work, as above.
 
 **Done when:** recorded responses pass and you have checked real accounts.
 
@@ -368,7 +366,7 @@ Notes on the API:
 | Money calculations differ slightly | Port tests first, compare every row with Rails |
 | SQLite behaves differently from Postgres | Known differences are listed above, and the trial's comparisons run again on every import |
 | Behaviour hidden in Rails defaults is missed | Compare pages and API responses, not only database rows |
-| Mistakes in login, sessions or OAuth | Use established libraries, port the existing tests, separate security review before cutover |
+| Mistakes in login or sessions | Use established libraries, port the existing tests, separate security review before cutover |
 | Data lost during the switch | The importer only reads, and the old database is kept |
 | The old app is needed again after the switch | The old database is kept, but newer changes are not in it. Decide before the switch whether to build a converter back to Postgres |
 | A price source stops working | Swappable provider, the last value stays, manual values as fallback |

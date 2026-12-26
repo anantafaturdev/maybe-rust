@@ -69,8 +69,6 @@ pub fn delete(db: &Connection, family: Id) -> Result<Vec<String>> {
 pub fn delete_user(db: &Connection, user: &User) -> Result<Vec<String>> {
     let files = attachment::detach(db, "User", user.id, None)?;
     for sql in [
-        "DELETE FROM app_oauth_challenges WHERE grant_id IN
-             (SELECT id FROM oauth_access_grants WHERE resource_owner_id = ?)",
         "DELETE FROM oauth_access_grants WHERE resource_owner_id = ?",
         "DELETE FROM oauth_access_tokens WHERE resource_owner_id = ?",
     ] {

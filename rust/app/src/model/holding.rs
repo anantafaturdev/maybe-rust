@@ -190,7 +190,7 @@ impl Account {
     fn days(&self, db: &Connection, security: Id) -> Result<BTreeMap<Date, Day>> {
         const BANK: i64 = 3;
         // Rails takes the exchange rate of today for the prices of all days, and 1 if there is none.
-        // CROSS JOIN makes SQLite start with the entries. There is no index to find the entry of a trade.
+        // CROSS JOIN makes SQLite start with the entries of the account, not with every trade of the security.
         let mut statement = db.prepare(
             "SELECT p.date, p.source, p.qty, p.price, r.rate
              FROM (SELECT date, 1 AS source, 0 AS qty, price, currency, created_at, id FROM security_prices

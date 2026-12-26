@@ -2,21 +2,23 @@
 
 use std::fs::File;
 use std::path::Path;
-use std::sync::Arc;
 use std::time::Duration;
 
 use hmac::{Hmac, KeyInit, Mac};
 use sha2::{Digest, Sha256};
-use ureq::tls::{RootCerts, TlsConfig};
-use ureq::{Agent, Body, http::Response};
+use ureq::http::Response;
+use ureq::{Agent, Body};
 
 use crate::auth::to_hex;
 use crate::clock;
 use crate::config::Bucket;
 use crate::error::{Error, Result};
+use crate::http;
+use crate::storage::Stored;
 
-/// The largest file that is read back, such as an export of many years.
-const LARGEST: u64 = 512 * 1024 * 1024;
+const REQUEST: Duration = Duration::from_secs(300);
+/// Passing a file on takes as long as the browser needs for it.
+const DOWNLOAD: Duration = Duration::from_secs(60 * 60);
 /// The content is not part of the signature, so that a file does not have to be read twice. TLS protects it.
 const UNSIGNED: &str = "UNSIGNED-PAYLOAD";
 
@@ -25,26 +27,26 @@ pub fn put(bucket: &Bucket, key: &str, source: &Path) -> Result<()> {
     let length = file.metadata()?.len();
     let request = Signed::new(bucket, "PUT", key)?;
     let sent = request
-        .sign(agent().put(&request.url))
+        .sign(agent(REQUEST).put(&request.url))
         .header("Content-Length", length.to_string())
         .send(file);
     accepted(sent).map(|_| ())
 }
 
-pub fn get(bucket: &Bucket, key: &str) -> Result<Vec<u8>> {
+/// The content is read from the bucket while it is used, and its length is there if the bucket says it.
+pub fn get(bucket: &Bucket, key: &str) -> Result<Stored> {
     let request = Signed::new(bucket, "GET", key)?;
-    let mut answer = accepted(request.sign(agent().get(&request.url)).call())?;
-    answer
-        .body_mut()
-        .with_config()
-        .limit(LARGEST)
-        .read_to_vec()
-        .map_err(failed)
+    let answer = accepted(request.sign(agent(DOWNLOAD).get(&request.url)).call())?;
+    let body = answer.into_body();
+    Ok(Stored {
+        length: body.content_length(),
+        content: Box::new(body.into_reader()),
+    })
 }
 
 pub fn delete(bucket: &Bucket, key: &str) -> Result<()> {
     let request = Signed::new(bucket, "DELETE", key)?;
-    accepted(request.sign(agent().delete(&request.url)).call()).map(|_| ())
+    accepted(request.sign(agent(REQUEST).delete(&request.url)).call()).map(|_| ())
 }
 
 fn accepted(answer: std::result::Result<Response<Body>, ureq::Error>) -> Result<Response<Body>> {
@@ -62,23 +64,8 @@ fn failed(error: ureq::Error) -> Error {
     Error::Message(format!("the file storage cannot be reached: {error}"))
 }
 
-fn agent() -> Agent {
-    // As for prices: ureq has no other choice built in.
-    #[expect(deprecated)]
-    let ring = Arc::new(rustls::crypto::ring::default_provider());
-    let tls = TlsConfig::builder()
-        .root_certs(RootCerts::WebPki)
-        .unversioned_rustls_crypto_provider(ring)
-        .build();
-    Agent::config_builder()
-        .timeout_connect(Some(Duration::from_secs(10)))
-        .timeout_global(Some(Duration::from_secs(300)))
-        .http_status_as_error(false)
-        // A redirect would need a signature of its own.
-        .max_redirects(0)
-        .tls_config(tls)
-        .build()
-        .into()
+fn agent(at_most: Duration) -> Agent {
+    http::client(at_most).build().new_agent()
 }
 
 struct Signed {

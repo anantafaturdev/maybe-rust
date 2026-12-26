@@ -13,6 +13,7 @@ use super::details::Details;
 use super::entry::{self, Entry};
 use super::family::Family;
 use super::{job, now, options, trade};
+use crate::clock;
 use crate::error::{Error, Result};
 use crate::id::Id;
 use crate::money::{Amount, Rate};
@@ -520,7 +521,7 @@ impl Import {
             .collect();
         format!(
             "SELECT id, family_id, type, account_id, coalesce(status, 'pending'), coalesce(col_sep, ','),
-             coalesce(raw_file_str, '') <> '', coalesce(error, ''), updated_at, {} FROM imports",
+             coalesce(octet_length(raw_file_str), 0) > 0, coalesce(error, ''), updated_at, {} FROM imports",
             settings.join(", ")
         )
     }
@@ -1207,27 +1208,23 @@ impl Import {
             };
             let (entry, transaction) = new.transaction(db, "standard")?;
             let notes = row.get("notes");
-            db.execute(
-                "UPDATE entries SET import_id = ?2, notes = ?3 WHERE id = ?1",
-                params![entry, self.id, (!notes.is_empty()).then_some(notes)],
-            )?;
+            db.prepare_cached("UPDATE entries SET import_id = ?2, notes = ?3 WHERE id = ?1")?
+                .execute(params![entry, self.id, (!notes.is_empty()).then_some(notes)])?;
             let category = ids.get(&(Step::Category.name(), row.get("category").to_owned()));
             if let Some(category) = category {
-                db.execute(
-                    "UPDATE transactions SET category_id = ?2 WHERE id = ?1",
-                    params![transaction, category],
-                )?;
+                db.prepare_cached("UPDATE transactions SET category_id = ?2 WHERE id = ?1")?
+                    .execute(params![transaction, category])?;
             }
             let mut added = HashSet::new();
             for tag in row.tags() {
                 if let Some(tag) = ids.get(&(Step::Tag.name(), tag))
                     && added.insert(*tag)
                 {
-                    db.execute(
+                    db.prepare_cached(
                         "INSERT INTO taggings (tag_id, taggable_type, taggable_id, created_at, updated_at)
                          VALUES (?1, 'Transaction', ?2, ?3, ?3)",
-                        params![tag, transaction, now()],
-                    )?;
+                    )?
+                    .execute(params![tag, transaction, now()])?;
                 }
             }
             Ok(())
@@ -1270,10 +1267,8 @@ impl Import {
         };
         let security = trade::security(db, &ticker)?;
         let entry = new.trade(db, security, count, price)?;
-        db.execute(
-            "UPDATE entries SET import_id = ?2 WHERE id = ?1",
-            params![entry, self.id],
-        )?;
+        db.prepare_cached("UPDATE entries SET import_id = ?2 WHERE id = ?1")?
+            .execute(params![entry, self.id])?;
         Ok(())
     }
 
@@ -1336,6 +1331,18 @@ impl Import {
 /// What tells that two jobs are for the same import.
 pub fn job_key(import: Id) -> String {
     format!("import {import}")
+}
+
+/// The file of a finished import is only needed to read it again with other columns after a revert. That can still be
+/// done later, but then the file has to be uploaded again.
+pub fn forget_old_files(db: &Connection) -> Result<()> {
+    let month = std::time::Duration::from_secs(30 * 24 * 60 * 60);
+    db.execute(
+        "UPDATE imports SET raw_file_str = NULL
+         WHERE status = 'complete' AND updated_at < ? AND raw_file_str IS NOT NULL",
+        [clock::timestamp(clock::now() - month)],
+    )?;
+    Ok(())
 }
 
 /// An import that says it is being published or reverted, but has no job that does it, never will be. That happens
@@ -1456,6 +1463,31 @@ mod tests {
         ("tags_col_label", "Tags"),
         ("notes_col_label", "Notes"),
     ];
+
+    #[test]
+    fn files_of_old_imports_are_removed() {
+        let world = world();
+        let text = "Date,Amount,Name\n2026-12-01,1,Tea\n";
+        let import = |status: &str, updated: &str| {
+            let account = Some(world.account("Checking"));
+            let import = world.import(Type::Transaction, account, ',', text, &COLUMNS);
+            let sql = "UPDATE imports SET status = ?2, updated_at = ?3 WHERE id = ?1";
+            world
+                .db
+                .execute(sql, params![import.id, status, updated])
+                .unwrap();
+            import.id
+        };
+        let now = now();
+        let old = import("complete", "2020-01-01 00:00:00.000000");
+        let kept = [
+            import("complete", &now),
+            import("pending", "2020-01-01 00:00:00.000000"),
+        ];
+        forget_old_files(&world.db).unwrap();
+        assert!(!world.find(old).is_uploaded);
+        assert!(kept.iter().all(|id| world.find(*id).is_uploaded));
+    }
 
     #[test]
     fn transactions_are_published_and_reverted() {

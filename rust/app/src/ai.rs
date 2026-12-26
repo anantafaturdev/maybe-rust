@@ -2,15 +2,13 @@
 //! have nothing newer. Categories and merchants use the Responses API with a JSON schema, like the Rails app.
 
 use std::io::{BufRead, BufReader, Read};
-use std::sync::Arc;
 use std::time::Duration;
 
 use serde_json::{Value, json};
-use ureq::Agent;
-use ureq::tls::{RootCerts, TlsConfig};
 
 use crate::config;
 use crate::error::{Error, Result};
+use crate::http;
 
 /// Far more than any answer of a model.
 const MAX_ANSWER: u64 = 4 * 1024 * 1024;
@@ -204,21 +202,7 @@ impl Ai {
         let base = self.settings.base_url.trim_end_matches('/');
         // Like the library of the Rails app: an address that already names the version keeps it.
         let version = if base.contains("/v1") { "" } else { "/v1" };
-        // The same as for email and prices. ureq has no other choice built in.
-        #[expect(deprecated)]
-        let ring = Arc::new(rustls::crypto::ring::default_provider());
-        let tls = TlsConfig::builder()
-            .root_certs(RootCerts::WebPki)
-            .unversioned_rustls_crypto_provider(ring)
-            .build();
-        let agent: Agent = Agent::config_builder()
-            .tls_config(tls)
-            .http_status_as_error(false)
-            // The key must not be sent on to another address.
-            .max_redirects(0)
-            .timeout_global(Some(timeout))
-            .build()
-            .into();
+        let agent = http::client(timeout).build().new_agent();
         let response = agent
             .post(format!("{base}{version}{path}"))
             .header("Authorization", &format!("Bearer {}", self.settings.token))

@@ -283,9 +283,10 @@ pub struct New<'a> {
 
 impl New<'_> {
     fn insert(&self, db: &Connection, kind: &str, detail: Id) -> Result<Id> {
-        Ok(db.query_row(
+        Ok(db.prepare_cached(
             "INSERT INTO entries (account_id, entryable_type, entryable_id, amount, currency, date, name, created_at, updated_at)
              VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?8) RETURNING id",
+        )?.query_row(
             params![
                 self.account,
                 kind,
@@ -302,8 +303,9 @@ impl New<'_> {
 
     /// Returns the entry and the transaction.
     pub fn transaction(&self, db: &Connection, kind: &str) -> Result<(Id, Id)> {
-        let transaction = db.query_row(
+        let transaction = db.prepare_cached(
             "INSERT INTO transactions (kind, created_at, updated_at) VALUES (?1, ?2, ?2) RETURNING id",
+        )?.query_row(
             params![kind, now()],
             |row| row.get(0),
         )?;
@@ -320,12 +322,15 @@ impl New<'_> {
     }
 
     pub fn trade(&self, db: &Connection, security: Id, shares: i64, price: Amount) -> Result<Id> {
-        let trade = db.query_row(
-            "INSERT INTO trades (security_id, qty, price, currency, created_at, updated_at)
+        let trade = db
+            .prepare_cached(
+                "INSERT INTO trades (security_id, qty, price, currency, created_at, updated_at)
              VALUES (?1, ?2, ?3, ?4, ?5, ?5) RETURNING id",
-            params![security, shares, price, self.currency, now()],
-            |row| row.get(0),
-        )?;
+            )?
+            .query_row(
+                params![security, shares, price, self.currency, now()],
+                |row| row.get(0),
+            )?;
         self.insert(db, "Trade", trade)
     }
 }

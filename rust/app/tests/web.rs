@@ -254,6 +254,13 @@ impl Browser {
 
     /// The status line and headers of an answer, for bodies that are not text.
     fn head_of(&mut self, path: &str) -> String {
+        let answer = self.bytes_of(path);
+        let head = String::from_utf8_lossy(&answer);
+        head.split("\r\n\r\n").next().unwrap().to_owned()
+    }
+
+    /// The whole answer, with its headers.
+    fn bytes_of(&mut self, path: &str) -> Vec<u8> {
         let cookies: Vec<_> = self
             .cookies
             .iter()
@@ -268,8 +275,7 @@ impl Browser {
         .unwrap();
         let mut answer = Vec::new();
         stream.read_to_end(&mut answer).unwrap();
-        let head = String::from_utf8_lossy(&answer);
-        head.split("\r\n\r\n").next().unwrap().to_owned()
+        answer
     }
 
     fn sign_in(&mut self, email: &str, password: &str) -> Page {

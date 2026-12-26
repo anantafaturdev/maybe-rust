@@ -185,6 +185,7 @@ mod tests {
 
     fn database() -> Connection {
         let db = Connection::open_in_memory().unwrap();
+        db.execute_batch(include_str!("../schema.sql")).unwrap();
         db.execute_batch(include_str!("../app_schema.sql")).unwrap();
         db
     }

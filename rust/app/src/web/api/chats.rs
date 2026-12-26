@@ -125,6 +125,16 @@ fn messages(db: &Connection, chat: Id) -> Result<Vec<Message>> {
     Ok(rows.collect::<rusqlite::Result<_>>()?)
 }
 
+/// How many questions and answers a chat has, and when the first one was written.
+fn count(db: &Connection, chat: Id) -> Result<(u32, Option<String>)> {
+    Ok(db.query_row(
+        "SELECT count(*), min(created_at) FROM messages
+         WHERE chat_id = ? AND type IN ('UserMessage', 'AssistantMessage')",
+        [chat],
+        |row| Ok((row.get(0)?, row.get(1)?)),
+    )?)
+}
+
 /// What the assistant looked up for an answer.
 fn calls(db: &Connection, message: Id) -> Result<Vec<Value>> {
     let mut statement = db.prepare(
@@ -189,15 +199,15 @@ pub fn index(request: &mut Request) -> Result<Response> {
                 .skip((page - 1) * CHATS_PER_PAGE)
                 .take(CHATS_PER_PAGE)
             {
-                let all = messages(db, chat.id)?;
+                let (count, first) = count(db, chat.id)?;
                 let mut body = summary(chat);
                 // The Rails app says the time of the first one, although the name says otherwise.
                 set(
                     &mut body,
                     "last_message_at",
-                    json!(all.first().map(|first| iso(&first.created_at))),
+                    json!(first.as_deref().map(iso)),
                 );
-                set(&mut body, "message_count", json!(all.len()));
+                set(&mut body, "message_count", json!(count));
                 shown.push(body);
             }
             let pagination = pagination(page, CHATS_PER_PAGE, chats.len());

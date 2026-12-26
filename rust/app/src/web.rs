@@ -14,6 +14,7 @@ mod chats;
 mod dashboard;
 mod enrich_job;
 mod exports;
+mod files;
 mod gmail_job;
 mod imports;
 mod invitations;
@@ -65,8 +66,11 @@ use crate::storage::Storage;
 use assets::Assets;
 use request::{Handler, on};
 
-/// One for the writing database connection, two for the reading ones.
-const WORKERS: usize = 3;
+/// The database works for three at a time: one that saves, and two that read. The others can wait for it, or for
+/// another server, while pages still open. Threads without work end after ten seconds.
+const WORKERS: usize = 8;
+/// How many of them can wait for other servers.
+const OUTSIDE: usize = 2;
 
 struct App {
     db: Pool,
@@ -89,6 +93,8 @@ struct App {
     limits: limits::Limits,
     /// One password is checked at a time. See `Handler::Password`.
     passwords: Arc<Semaphore>,
+    /// Requests that may ask another server. See `Handler::Outside`.
+    outside: Arc<Semaphore>,
     /// One large form is in memory at a time.
     uploads: Arc<Semaphore>,
 }
@@ -168,6 +174,7 @@ async fn run(
         live: live::Live::default(),
         limits: limits::Limits::default(),
         passwords: Arc::new(Semaphore::new(1)),
+        outside: Arc::new(Semaphore::new(OUTSIDE)),
         uploads: Arc::new(Semaphore::new(1)),
         config,
     });
@@ -196,7 +203,7 @@ async fn run(
 }
 
 fn routes() -> Router<Arc<App>> {
-    use Handler::{Password, Public, SignedIn};
+    use Handler::{Outside, Password, Public, SignedIn};
     const GET: MethodFilter = MethodFilter::GET;
     const POST: MethodFilter = MethodFilter::POST;
     const PUT: MethodFilter = MethodFilter::PUT;
@@ -210,17 +217,14 @@ fn routes() -> Router<Arc<App>> {
             continue;
         }
         router = router
-            .route(
-                &format!("/{path}"),
-                on(POST, SignedIn(account_form::create)),
-            )
+            .route(&format!("/{path}"), on(POST, Outside(account_form::create)))
             .route(
                 &format!("/{path}/new"),
                 on(GET, SignedIn(account_form::new)),
             )
             .route(
                 &format!("/{path}/{{id}}"),
-                on(PATCH, SignedIn(account_form::update)),
+                on(PATCH, Outside(account_form::update)),
             )
             .route(
                 &format!("/{path}/{{id}}/edit"),
@@ -299,11 +303,11 @@ fn routes() -> Router<Arc<App>> {
         .route("/family_exports/new", on(GET, SignedIn(exports::new)))
         .route(
             "/family_exports/{id}/download",
-            on(GET, SignedIn(exports::download)),
+            on(GET, Outside(exports::download)),
         )
         .route(
             "/imports/{id}",
-            on(GET, SignedIn(imports::show_import)).merge(on(DELETE, SignedIn(imports::delete))),
+            on(GET, SignedIn(imports::show_import)).merge(on(DELETE, Outside(imports::delete))),
         )
         .route(
             "/imports/{id}/upload",
@@ -489,13 +493,13 @@ fn routes() -> Router<Arc<App>> {
         .route("/onboarding/goals", on(GET, SignedIn(onboarding::goals)))
         .route(
             "/users/{id}",
-            on(PATCH, SignedIn(settings::update_user))
-                .merge(on(DELETE, SignedIn(settings::delete_user))),
+            on(PATCH, Outside(settings::update_user))
+                .merge(on(DELETE, Outside(settings::delete_user))),
         )
-        .route("/users/{id}/reset", on(DELETE, SignedIn(settings::reset)))
+        .route("/users/{id}/reset", on(DELETE, Outside(settings::reset)))
         .route(
             "/users/{id}/profile_image",
-            on(GET, SignedIn(settings::profile_image)),
+            on(GET, Outside(settings::profile_image)),
         )
         .route(
             "/settings/api_key",
@@ -548,7 +552,7 @@ fn routes() -> Router<Arc<App>> {
         .route(
             "/settings/profile",
             on(GET, SignedIn(settings::profile))
-                .merge(on(DELETE, SignedIn(settings::remove_member))),
+                .merge(on(DELETE, Outside(settings::remove_member))),
         )
         .route(
             "/settings/preferences",

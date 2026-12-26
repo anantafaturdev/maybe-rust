@@ -10,6 +10,7 @@ use axum::response::{IntoResponse, Response};
 use serde_json::json;
 
 use super::App;
+use super::files;
 use super::layout::Layout;
 use super::request::{Current, Request, redirect};
 use super::ui::{Page, show};
@@ -136,7 +137,7 @@ pub fn download(request: &mut Request, current: &Current) -> Result<Response> {
             format!("attachment; filename=\"{}\"", blob.filename),
         ),
     ];
-    Ok((headers, request.app.storage.read(&blob.key)?).into_response())
+    Ok((headers, files::send(request.app.storage.open(&blob.key)?)).into_response())
 }
 
 /// Makes the file of an export. Called by the worker.
@@ -188,8 +189,11 @@ fn make(app: &App, family: &Family, export: &Export) -> Result<()> {
             if Export::find(db, family.id, export.id)?.is_none() {
                 return Err(Error::from("the export was deleted"));
             }
-            let old = attachment::attach(db, RECORD, export.id, FILE, &new)?;
+            let mut old = attachment::attach(db, RECORD, export.id, FILE, &new)?;
             Export::set_status(db, export.id, "completed")?;
+            for outdated in Export::take_outdated(db, family.id)? {
+                old.extend(attachment::detach(db, RECORD, outdated, None)?);
+            }
             Ok(old)
         });
         match old {

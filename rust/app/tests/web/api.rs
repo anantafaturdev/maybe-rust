@@ -1,5 +1,8 @@
 //! The public API, with keys.
 
+use std::time::{Duration, Instant};
+
+use app::db::Database;
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 
@@ -89,6 +92,49 @@ fn only_a_known_key_gets_in() {
     assert_eq!(get(&server, "/nothing", "other-key").0, 404);
     server.execute("UPDATE api_keys SET revoked_at = '2026'");
     assert_eq!(get(&server, "/accounts", "other-key").0, 401);
+}
+
+/// Somebody else who saves for a long time, such as an import, does not hold up those who only read.
+#[test]
+fn reading_does_not_wait_for_saving() {
+    let server = start("api-busy");
+    let used = "SELECT count(*) FROM api_keys WHERE last_used_at > '2026-06'";
+    assert_eq!(get(&server, "/accounts", "read-key").0, 200);
+    assert_eq!(server.value(used), 1);
+    let mut admin = server.signed_in("admin@one.test");
+
+    let database = Database::open(&server.file).unwrap();
+    database.writer.execute_batch("BEGIN IMMEDIATE").unwrap();
+    // More of them than read at the same time, and fewer than there are threads.
+    let waiting: Vec<_> = (0..5)
+        .map(|number| {
+            let mut admin = admin.clone();
+            std::thread::spawn(move || admin.post("/tags", &[("tag[name]", &format!("T{number}"))]))
+        })
+        .collect();
+    std::thread::sleep(Duration::from_millis(300));
+    let start = Instant::now();
+    assert_eq!(get(&server, "/accounts", "read-key").0, 200);
+    assert_eq!(server.browser().get("/sessions/new").status, 200);
+    assert_eq!(admin.get("/settings/security").status, 200);
+    let time = start.elapsed();
+    assert!(time < Duration::from_secs(1), "{time:?}");
+    database.writer.execute_batch("ROLLBACK").unwrap();
+    for thread in waiting {
+        assert_eq!(thread.join().unwrap().status, 303);
+    }
+    assert_eq!(server.value("SELECT count(*) FROM tags"), 5);
+
+    // Within the same minute the use of a key is only noted once.
+    let recent =
+        "UPDATE api_keys SET last_used_at = strftime('%F %H:%M:%f000', 'now', '-30 seconds')";
+    let old = "UPDATE api_keys SET last_used_at = strftime('%F %H:%M:%f000', 'now', '-90 seconds')";
+    let just_now = "SELECT count(*) FROM api_keys WHERE last_used_at > strftime('%F %T', 'now', '-20 seconds')";
+    for (before, noted) in [(recent, 0), (old, 1)] {
+        server.execute(before);
+        assert_eq!(get(&server, "/accounts", "read-key").0, 200);
+        assert_eq!(server.value(just_now), noted);
+    }
 }
 
 /// The sign-in of the mobile app and OAuth were dropped: only keys count.

@@ -1,7 +1,7 @@
 //! Just enough of IMAP to read emails: sign in, open the inbox without changing it, search and fetch.
 
 use std::io::{BufRead, BufReader, Read, Write};
-use std::net::{TcpStream, ToSocketAddrs};
+use std::net::{SocketAddr, TcpStream, ToSocketAddrs};
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -9,8 +9,11 @@ use rustls::pki_types::ServerName;
 use rustls::{ClientConfig, ClientConnection, RootCertStore, StreamOwned};
 
 use crate::error::{Error, Result};
+use crate::http;
 
 const TIMEOUT: Duration = Duration::from_secs(30);
+/// For each address of the server.
+const TO_CONNECT: Duration = Duration::from_secs(10);
 /// Larger emails are not about a payment. Gmail takes up to 25 MB.
 const LARGEST: usize = 5 * 1024 * 1024;
 const LONGEST_LINE: u64 = 1024 * 1024;
@@ -32,14 +35,11 @@ struct Answer {
 impl Mailbox {
     /// Without `tls` the password goes over the network as it is, so that is only allowed on this machine.
     pub fn open(host: &str, port: u16, tls: bool) -> Result<Self> {
-        let address = (host, port)
-            .to_socket_addrs()?
-            .next()
-            .ok_or("the mail server has no address")?;
-        if !tls && !address.ip().is_loopback() {
+        let addresses: Vec<SocketAddr> = (host, port).to_socket_addrs()?.collect();
+        if !tls && !addresses.iter().all(|address| address.ip().is_loopback()) {
             return Err("the mail server is only used without encryption on this machine".into());
         }
-        let connection = TcpStream::connect_timeout(&address, TIMEOUT)?;
+        let connection = connect(&addresses)?;
         connection.set_read_timeout(Some(TIMEOUT))?;
         connection.set_write_timeout(Some(TIMEOUT))?;
         let stream: Box<dyn Stream> = if tls {
@@ -80,6 +80,12 @@ impl Mailbox {
             .flat_map(str::split_whitespace)
             .filter_map(|number| number.parse().ok())
             .collect())
+    }
+
+    /// The header line with the identity of an email, which is enough to know whether it was dealt with before.
+    pub fn fetch_identity(&mut self, number: u32) -> Result<Option<Vec<u8>>> {
+        let part = "BODY.PEEK[HEADER.FIELDS (MESSAGE-ID)]";
+        Ok(self.command(&format!("UID FETCH {number} {part}"))?.literal)
     }
 
     /// The whole email, or nothing if it is too large or gone. It is not marked as read.
@@ -145,6 +151,18 @@ impl Mailbox {
     }
 }
 
+/// The first address that answers. A server often has one for IPv6 too, which does not work in every network.
+fn connect(addresses: &[SocketAddr]) -> Result<TcpStream> {
+    let mut problem = Error::from("the mail server has no address");
+    for address in addresses {
+        match TcpStream::connect_timeout(address, TO_CONNECT) {
+            Ok(connection) => return Ok(connection),
+            Err(error) => problem = Error::from(error).at(address),
+        }
+    }
+    Err(problem)
+}
+
 fn quoted(text: &str) -> Result<String> {
     if text.chars().any(char::is_control) {
         return Err("a line break cannot be sent to the mail server".into());
@@ -155,9 +173,6 @@ fn quoted(text: &str) -> Result<String> {
     ))
 }
 
-// rustls marks `ring` as old because it has no post-quantum key exchange. It is kept because
-// the rest of the app already builds it, and it is much smaller than the other one.
-#[allow(deprecated)]
 fn encrypted(
     host: &str,
     connection: TcpStream,
@@ -166,14 +181,34 @@ fn encrypted(
     let roots = RootCertStore {
         roots: webpki_roots::TLS_SERVER_ROOTS.to_vec(),
     };
-    let config =
-        ClientConfig::builder_with_provider(Arc::new(rustls::crypto::ring::default_provider()))
-            .with_safe_default_protocol_versions()
-            .map_err(unusable)?
-            .with_root_certificates(roots)
-            .with_no_client_auth();
+    let config = ClientConfig::builder_with_provider(http::encryption())
+        .with_safe_default_protocol_versions()
+        .map_err(unusable)?
+        .with_root_certificates(roots)
+        .with_no_client_auth();
     let name = ServerName::try_from(host.to_owned())
         .map_err(|_| Error::from("the name of the mail server is not valid"))?;
     let client = ClientConnection::new(Arc::new(config), name).map_err(unusable)?;
     Ok(StreamOwned::new(client, connection))
+}
+
+#[cfg(test)]
+mod tests {
+    use std::net::{Ipv4Addr, TcpListener};
+
+    use super::*;
+
+    #[test]
+    fn tries_every_address() {
+        let gone = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
+        let closed = gone.local_addr().unwrap();
+        drop(gone);
+        let server = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
+        let open = server.local_addr().unwrap();
+        let found = connect(&[closed, open]).unwrap();
+        assert_eq!(found.peer_addr().unwrap(), open);
+        let error = connect(&[closed]).unwrap_err().to_string();
+        assert!(error.contains(&closed.to_string()), "{error}");
+        assert!(connect(&[]).is_err());
+    }
 }

@@ -421,7 +421,8 @@ impl Save<'_> {
         let sql = format!(
             "UPDATE {table} SET {column} = ?2, updated_at = ?3 WHERE id = ?1 AND {column} IS NOT ?2"
         );
-        if self.db.execute(&sql, params![id, value, now()])? > 0 {
+        let mut statement = self.db.prepare_cached(&sql)?;
+        if statement.execute(params![id, value, now()])? > 0 {
             lock(self.db, table, id, &[column])?;
         }
         Ok(())

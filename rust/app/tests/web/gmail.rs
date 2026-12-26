@@ -65,12 +65,21 @@ fn fake_imap_server() -> (u16, Receiver<String>) {
                         .collect();
                     write!(connection, "* SEARCH {}\r\n", found.join(" ")).unwrap();
                 } else if let Some(rest) = command.strip_prefix("UID FETCH ") {
-                    let number: usize = rest.split(' ').next().unwrap().parse().unwrap();
+                    let (number, part) = rest.split_once(" BODY.PEEK").unwrap();
+                    let number: usize = number.parse().unwrap();
                     let email = &emails[number - 1];
+                    let identity = email.lines().find(|line| line.starts_with("Message-ID:"));
+                    let text = match part {
+                        "[]" => email.clone(),
+                        "[HEADER.FIELDS (MESSAGE-ID)]" => {
+                            format!("{}\r\n\r\n", identity.unwrap())
+                        }
+                        other => panic!("{other}"),
+                    };
                     write!(
                         connection,
-                        "* {number} FETCH (UID {number} BODY[] {{{}}}\r\n{email})\r\n",
-                        email.len()
+                        "* {number} FETCH (UID {number} BODY{part} {{{}}}\r\n{text})\r\n",
+                        text.len()
                     )
                     .unwrap();
                 }
@@ -157,7 +166,7 @@ fn payments_in_emails_become_transactions_once() {
     for command in &asked[2..asked.len() - 1] {
         assert!(
             command.starts_with("UID SEARCH ")
-                || (command.starts_with("UID FETCH ") && command.ends_with(" BODY.PEEK[]")),
+                || (command.starts_with("UID FETCH ") && command.contains(" BODY.PEEK[")),
             "{command}"
         );
     }
@@ -183,7 +192,13 @@ fn payments_in_emails_become_transactions_once() {
         "UPDATE gmail_messages SET entry_id = NULL; DELETE FROM entries WHERE name = 'Parking';",
     );
     let again = import(&mut server, &commands);
-    assert!(again.iter().any(|c| c.starts_with("UID FETCH ")));
+    // Only what is new is read as a whole. The one from before the date and the opening of the deposit were not noted.
+    let read = |asked: &[String]| {
+        let whole = asked.iter().filter(|c| c.ends_with(" BODY.PEEK[]"));
+        whole.count()
+    };
+    assert!(read(&asked) >= EMAILS.len(), "{asked:?}");
+    assert!(read(&again) <= 2, "{again:?}");
     assert_eq!(server.value("SELECT count(*) FROM entries"), 5);
     assert_eq!(server.value("SELECT count(*) FROM gmail_messages"), 7);
 }

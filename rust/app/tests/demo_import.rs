@@ -170,7 +170,8 @@ fn postgres_is_only_read() {
 }
 
 /// Columns, defaults, keys, indexes and references must be the same on both sides. The import checks the types.
-/// Tables that start with `app_` are only of this app, so they are left out, as in the import.
+/// Tables that start with `app_` are only of this app, so they are left out, as in the import. So are the
+/// indexes that this app adds or does not need. See app_schema.sql.
 #[test]
 fn schema_is_the_same() {
     let Some(source) = demo() else { return };
@@ -213,14 +214,15 @@ fn schema_is_the_same() {
                 (SELECT string_agg(coalesce(a.attname, '?') || CASE WHEN i.indoption[k.n - 1] & 1 = 1 THEN ' desc' ELSE '' END, ',' ORDER BY k.n)
                  FROM unnest(i.indkey) WITH ORDINALITY k(attnum, n) LEFT JOIN pg_attribute a ON a.attrelid = t.oid AND a.attnum = k.attnum AND k.attnum > 0))
          FROM pg_index i JOIN pg_class c ON c.oid = i.indexrelid JOIN pg_class t ON t.oid = i.indrelid
-         WHERE t.relnamespace = 'public'::regnamespace AND NOT i.indisprimary",
+         WHERE t.relnamespace = 'public'::regnamespace AND NOT i.indisprimary
+         AND c.relname NOT IN ('index_entries_on_account_id', 'index_balances_on_account_id')",
         &sqlite,
         "SELECT concat_ws(' ', m.name, i.name, i.\"unique\", i.partial,
                 (SELECT group_concat(coalesce(k.name, '?') || iif(k.\"desc\", ' desc', ''), ',' ORDER BY k.seqno) FROM pragma_index_xinfo(i.name) k WHERE k.key))
          FROM sqlite_schema m JOIN pragma_index_list(m.name) i WHERE m.type = 'table' AND i.origin = 'c'
-         AND m.name NOT LIKE 'app\\_%' ESCAPE '\\'",
+         AND m.name NOT LIKE 'app\\_%' ESCAPE '\\' AND i.name NOT LIKE 'app\\_%' ESCAPE '\\'",
     );
-    assert_eq!((columns, references, indexes), (596, 53, 115));
+    assert_eq!((columns, references, indexes), (596, 53, 113));
 }
 
 /// Runs a query with one column on both sides, and returns the number of rows if they are the same.

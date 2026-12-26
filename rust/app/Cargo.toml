@@ -6,11 +6,13 @@ license = "AGPL-3.0-only"
 publish = false
 
 [dependencies]
-# "bundled" builds SQLite into the program. The default features only add a cache for prepared statements.
-rusqlite = { version = "0.44.0", default-features = false, features = ["bundled"] }
+# "bundled" builds SQLite into the program. "cache" keeps prepared statements, for loops with many rows.
+rusqlite = { version = "0.44.0", default-features = false, features = ["bundled", "cache"] }
 
 # Web server. Only HTTP/1.1, because a reverse proxy sits in front of it.
 axum = { version = "0.8.9", default-features = false, features = ["http1", "tokio", "multipart", "ws"] }
+# Only the trait for a body that is sent in parts. Already used by axum.
+futures-core = { version = "0.3", default-features = false }
 tokio = { version = "1.55.0", default-features = false, features = ["macros", "net", "rt", "signal", "sync", "time"] }
 # Pages, compiled into the program.
 askama = { version = "0.16.1", default-features = false, features = ["derive", "std"] }

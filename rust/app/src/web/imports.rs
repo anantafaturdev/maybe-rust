@@ -753,7 +753,8 @@ pub fn update_mapping(request: &mut Request, current: &Current) -> Result<Respon
 
 pub fn show_import(request: &mut Request, current: &Current) -> Result<Response> {
     with_import(request, current, |request, import| {
-        if !import.is_uploaded {
+        // The file of an old import that is finished was removed.
+        if !import.is_uploaded && import.status == "pending" {
             request.alert("Please finalize your file upload.");
             return redirect(&path(&import, "/upload"));
         }

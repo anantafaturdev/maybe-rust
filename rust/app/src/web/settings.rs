@@ -9,7 +9,7 @@ use axum::response::{IntoResponse, Response};
 
 use super::request::{Current, Request, redirect};
 use super::ui::{self, Page, confirm, show};
-use super::{access, exports, invitations};
+use super::{access, exports, files, invitations};
 use crate::error::Result;
 use crate::id::Id;
 use crate::model::attachment::{self, PROFILE_IMAGE};
@@ -194,7 +194,7 @@ pub fn profile_image(request: &mut Request, current: &Current) -> Result<Respons
         _ => "image/jpeg",
     };
     let headers = [(axum::http::header::CONTENT_TYPE, content_type)];
-    Ok((headers, request.app.storage.read(&blob.key)?).into_response())
+    Ok((headers, files::send(request.app.storage.open(&blob.key)?)).into_response())
 }
 
 /// Saves a new picture, or removes the old one. Returns false if the file is not a picture.

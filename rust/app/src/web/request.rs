@@ -236,6 +236,16 @@ impl Request {
         }
     }
 
+    /// Whether the address has nothing but the path.
+    pub fn is_bare(&self) -> bool {
+        self.params.is_empty()
+    }
+
+    /// Shows the message on the next page, because this one only leads there.
+    pub fn keep_flash(&mut self) {
+        self.next_flash = self.flash.take();
+    }
+
     /// A field from the path, the query or the form. The last one counts if there are several, because a
     /// checkbox is sent after a hidden field with its value when it is not checked.
     pub fn param(&self, name: &str) -> Option<&str> {

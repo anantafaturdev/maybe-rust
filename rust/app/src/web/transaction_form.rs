@@ -1,0 +1,559 @@
+//! One transaction: adding it, and the drawer and the small menu that change it.
+
+use askama::Template;
+use axum::http::StatusCode;
+use axum::response::Response;
+use jiff::civil::Date;
+use rusqlite::Connection;
+
+use super::access::missing;
+use super::layout::show_dialog;
+use super::request::{Current, Request, redirect};
+use super::transactions::{LIST, Row, STILL_USED, choices, ids, is_still_used};
+use super::ui;
+use crate::error::Result;
+use crate::id::Id;
+use crate::model::account::{Account, Status};
+use crate::model::entry::{self, Entry, Kind};
+use crate::model::label::{self, Category, Choice};
+use crate::model::options::CURRENCIES;
+use crate::model::transaction::{self, Changes};
+use crate::model::{sync, valuation};
+use crate::money::{Amount, Currency};
+
+const BREADCRUMBS: &[&str] = &["Home", "Transactions"];
+const NATURES: [(&str, &str); 2] = [("outflow", "Expense"), ("inflow", "Income")];
+/// The form for new transactions is always in rupiah, in every household.
+const FORM_CURRENCY: &str = "IDR";
+const TAGS: &str = "entry[tag_ids][]";
+const OLD_DATE: &str = "Enter a date within the last 30 years";
+
+#[derive(Template)]
+#[template(path = "transactions/new.html")]
+struct NewDialog<'a> {
+    request: &'a Request,
+    is_income: bool,
+    /// Given by the page of an account. Otherwise it is chosen in the form.
+    account: Option<Account>,
+    accounts: Vec<Choice>,
+    categories: Vec<Choice>,
+    tags: Vec<Choice>,
+    today: Date,
+    problem: &'a str,
+}
+
+/// The part of the drawer that changes when a form in it is saved.
+#[derive(Template)]
+#[template(path = "transactions/header.html")]
+struct Header<'a> {
+    entry: &'a Entry,
+    currency: &'a Currency,
+}
+
+#[derive(Template)]
+#[template(path = "transactions/drawer.html")]
+struct Drawer<'a> {
+    entry: &'a Entry,
+    account: Account,
+    currency: &'a Currency,
+    today: Date,
+    is_transfer: bool,
+    is_one_time: bool,
+    /// The chosen one, or none.
+    category: Vec<Id>,
+    categories: Vec<Choice>,
+    merchant: Vec<Id>,
+    merchants: Vec<Choice>,
+    chosen_tags: Vec<Id>,
+    tags: Vec<Choice>,
+    problem: &'a str,
+}
+
+/// The list that opens when somebody clicks on the category in a row.
+#[derive(Template)]
+#[template(path = "transactions/category_menu.html")]
+struct CategoryMenu<'a> {
+    entry: &'a Entry,
+    chosen: Option<Id>,
+    is_transfer: bool,
+    is_one_time: bool,
+    categories: Vec<Category>,
+}
+
+/// Offers a rule after somebody changed a category.
+#[derive(Template)]
+#[template(path = "transactions/rule_offer.html")]
+struct RuleOffer<'a> {
+    user: Id,
+    category: &'a entry::Category,
+}
+
+/// Neither in the future nor so old that it must be a mistake.
+pub fn is_possible(date: Date, today: Date) -> bool {
+    date <= today && !valuation::is_too_old(date, today)
+}
+
+impl NewDialog<'_> {
+    fn typed(&self, field: &str) -> &str {
+        self.request.text(&format!("entry[{field}]"))
+    }
+
+    fn chosen(&self, name: &str) -> Vec<Id> {
+        ids(self.request, name)
+    }
+
+    fn open_tab(&self) -> &'static str {
+        if self.is_income { "Income" } else { "Expense" }
+    }
+
+    fn date(&self) -> String {
+        let typed = self.request.param("entry[date]");
+        typed.map_or_else(|| self.today.to_string(), str::to_owned)
+    }
+
+    fn nature(&self) -> &'static str {
+        if self.is_income { "inflow" } else { "outflow" }
+    }
+
+    /// Keeps the account when somebody switches between expense and income.
+    fn tab(&self, nature: &str) -> String {
+        let account = self.account.as_ref();
+        let account = account.map_or(String::new(), |account| {
+            format!("&account_id={}", account.id)
+        });
+        format!("{LIST}/new?nature={nature}{account}")
+    }
+}
+
+impl Drawer<'_> {
+    fn nature(&self) -> &'static str {
+        nature(self.entry)
+    }
+
+    fn one_time(&self) -> &'static str {
+        if self.entry.amount < Amount::ZERO {
+            "One-time income"
+        } else {
+            "One-time expense"
+        }
+    }
+
+    fn amount(&self) -> String {
+        self.entry.amount.abs().for_field(self.currency)
+    }
+
+    /// A bank decides about its transactions.
+    fn disabled(&self) -> &'static str {
+        if self.entry.is_linked { "disabled" } else { "" }
+    }
+}
+
+impl CategoryMenu<'_> {
+    fn is_chosen(&self, category: &Category) -> bool {
+        self.chosen == Some(category.id)
+    }
+}
+
+fn nature(entry: &Entry) -> &'static str {
+    if entry.amount < Amount::ZERO {
+        "inflow"
+    } else {
+        "outflow"
+    }
+}
+
+/// Accounts that somebody can add transactions to.
+pub fn manual_accounts(db: &Connection, family: Id) -> Result<Vec<Account>> {
+    let mut accounts = Account::visible_in(db, family)?;
+    accounts.retain(|account| !account.is_linked);
+    Ok(accounts)
+}
+
+pub fn new(request: &mut Request, current: &Current) -> Result<Response> {
+    show_new(request, current, "")
+}
+
+/// Shows the form, and again with what was entered if there is a problem.
+fn show_new(request: &Request, current: &Current, problem: &str) -> Result<Response> {
+    let family = current.family.id;
+    let nature = request
+        .param("entry[nature]")
+        .unwrap_or(request.text("nature"));
+    let is_income = nature == "inflow";
+    let given = request.text("account_id").parse::<Id>().ok();
+    let dialog = request.app.db.read(|db| {
+        let accounts = manual_accounts(db, family)?;
+        let mut categories = label::categories(db, family)?;
+        categories.retain(|category| category.is_income == is_income);
+        Ok(NewDialog {
+            request,
+            is_income,
+            account: given
+                .map(|id| Account::find(db, family, id))
+                .transpose()?
+                .flatten(),
+            accounts: choices(accounts),
+            categories: choices(categories),
+            tags: choices(label::tags(db, family)?),
+            today: current.family.today(),
+            problem,
+        })
+    })?;
+    let status = if problem.is_empty() {
+        StatusCode::OK
+    } else {
+        StatusCode::UNPROCESSABLE_ENTITY
+    };
+    show_dialog(request, current, status, BREADCRUMBS, &dialog)
+}
+
+/// After a dialog saved something: leaves it, and shows the page behind it again.
+pub fn leave(request: &Request, to: &str) -> Result<Response> {
+    if request.frame().is_none() || !request.wants_stream() {
+        return redirect(to);
+    }
+    // A redirect would only load the frame of the dialog.
+    let to = to
+        .replace('&', "&amp;")
+        .replace('"', "&quot;")
+        .replace('<', "&lt;");
+    Ok(ui::stream(&format!(
+        r#"<turbo-stream action="redirect" target="{to}"></turbo-stream>"#
+    )))
+}
+
+pub fn create(request: &mut Request, current: &Current) -> Result<Response> {
+    let family = &current.family;
+    let name = request.text("entry[name]").trim();
+    let amount = Amount::typed(
+        request.text("entry[amount]"),
+        &Currency::new(FORM_CURRENCY, &family.locale),
+    );
+    let date = request.text("entry[date]").parse::<Date>().ok();
+    let date = date.filter(|date| is_possible(*date, family.today()));
+    let account = request.text("entry[account_id]").parse::<Id>().ok();
+    let account = request.app.db.read(|db| match account {
+        Some(id) => Account::find(db, family.id, id),
+        None => Ok(None),
+    })?;
+    let account =
+        account.filter(|account| !account.is_linked && account.status != Status::Deleting);
+
+    let (account, amount, date) = match (account, amount, date) {
+        _ if name.is_empty() => return show_new(request, current, "Enter a description"),
+        (None, ..) => return show_new(request, current, "Choose an account"),
+        (_, None, _) => {
+            return show_new(request, current, "Enter an amount, such as 25.000 or 25000");
+        }
+        (.., None) => return show_new(request, current, OLD_DATE),
+        (Some(account), Some(amount), Some(date)) => (account, amount, date),
+    };
+    let is_income = request.text("entry[nature]") == "inflow";
+    let new = entry::New {
+        account: account.id,
+        date,
+        name,
+        amount: if is_income {
+            -amount.abs()
+        } else {
+            amount.abs()
+        },
+        currency: FORM_CURRENCY,
+    };
+    let changes = Changes {
+        notes: request
+            .param("entry[notes]")
+            .filter(|notes| !notes.is_empty()),
+        category: request.text("entry[category_id]").parse().ok().map(Some),
+        tags: Some(ids(request, TAGS)).filter(|tags| !tags.is_empty()),
+        ..Changes::default()
+    };
+    request.app.db.write(|db| {
+        let (id, _) = new.transaction(db, "standard")?;
+        let entry = Entry::find(db, family.id, id)?.ok_or("the new transaction is gone")?;
+        changes.save(db, family.id, &entry)?;
+        sync::update_and_match(db, account.id, family)
+    })?;
+    request.notice("Transaction created");
+    leave(request, &request.page_behind_or(LIST))
+}
+
+/// The transaction whose entry is in the address.
+fn find(db: &Connection, request: &Request, current: &Current) -> Result<Option<Entry>> {
+    let Ok(id) = request.text("id").parse::<Id>() else {
+        return Ok(None);
+    };
+    let entry = Entry::find(db, current.family.id, id)?;
+    Ok(entry.filter(|entry| matches!(entry.kind, Kind::Transaction { .. })))
+}
+
+pub fn show(request: &mut Request, current: &Current) -> Result<Response> {
+    show_drawer(request, current, "")
+}
+
+fn show_drawer(request: &mut Request, current: &Current, problem: &str) -> Result<Response> {
+    let family = &current.family;
+    let status = if problem.is_empty() {
+        StatusCode::OK
+    } else {
+        StatusCode::UNPROCESSABLE_ENTITY
+    };
+    let page = request.app.db.read(|db| {
+        let Some(entry) = find(db, request, current)? else {
+            return Ok(None);
+        };
+        let Kind::Transaction {
+            kind,
+            category,
+            merchant,
+            transfer,
+        } = &entry.kind
+        else {
+            return Ok(None);
+        };
+        let Some(account) = Account::find(db, family.id, entry.account)? else {
+            return Ok(None);
+        };
+        let dialog = Drawer {
+            account,
+            currency: &Currency::new(&entry.currency, &family.locale),
+            today: family.today(),
+            is_transfer: transfer.is_some() || transaction::is_transfer(kind),
+            is_one_time: kind == "one_time",
+            category: category.iter().map(|category| category.id).collect(),
+            categories: choices(label::categories(db, family.id)?),
+            merchant: merchant.iter().copied().collect(),
+            merchants: choices(label::merchants(db, family.id, *merchant)?),
+            chosen_tags: label::tags_of(db, entry.detail)?,
+            tags: choices(label::tags(db, family.id)?),
+            problem,
+            entry: &entry,
+        };
+        Ok(Some(dialog.render()?))
+    })?;
+    match page {
+        Some(dialog) => show_dialog(request, current, status, BREADCRUMBS, &Rendered { dialog }),
+        None => missing(request, current),
+    }
+}
+
+/// A dialog that is already HTML.
+#[derive(Template)]
+#[template(source = "{{ dialog|safe }}", ext = "html")]
+struct Rendered {
+    dialog: String,
+}
+
+pub fn category_menu(request: &mut Request, current: &Current) -> Result<Response> {
+    let family = current.family.id;
+    let found = request.app.db.read(|db| {
+        let Some(entry) = find(db, request, current)? else {
+            return Ok(None);
+        };
+        let Kind::Transaction {
+            kind,
+            category,
+            transfer,
+            ..
+        } = &entry.kind
+        else {
+            return Ok(None);
+        };
+        let menu = CategoryMenu {
+            entry: &entry,
+            chosen: category.as_ref().map(|category| category.id),
+            is_transfer: transfer.is_some(),
+            is_one_time: kind == "one_time",
+            categories: label::categories(db, family)?,
+        };
+        ui::show(&menu).map(Some)
+    })?;
+    match found {
+        Some(menu) => Ok(menu),
+        None => missing(request, current),
+    }
+}
+
+/// What a form in the drawer or in the menu changed. The forms also send what stays as it is, which must not be
+/// remembered as a decision, and must not calculate the account again.
+fn changes<'a>(
+    request: &'a Request,
+    current: &Current,
+    entry: &'a Entry,
+) -> Result<Changes<'a>, &'static str> {
+    let mut changes = Changes {
+        notes: request.param("entry[notes]"),
+        excluded: request.param("entry[excluded]").map(|value| value == "1"),
+        one_time: request.param("entry[one_time]").map(|value| value == "1"),
+        // Neither empty nor an id: nobody chose that.
+        category: chosen(request, "entry[category_id]"),
+        merchant: chosen(request, "entry[merchant_id]"),
+        tags: request.param(TAGS).map(|_| ids(request, TAGS)),
+        ..Changes::default()
+    };
+    if let Some(name) = request.param("entry[name]") {
+        let name = name.trim();
+        if name.is_empty() {
+            return Err("Enter a name");
+        }
+        changes.name = Some(name);
+    }
+    if let Some(date) = request.param("entry[date]") {
+        let date = date.parse::<Date>().map_err(|_| OLD_DATE)?;
+        if date != entry.date {
+            if !is_possible(date, current.family.today()) {
+                return Err(OLD_DATE);
+            }
+            changes.date = Some(date);
+        }
+    }
+    let currency = request.param("entry[currency]").unwrap_or(&entry.currency);
+    if currency != entry.currency {
+        if !CURRENCIES.contains(currency) {
+            return Err("Choose a currency");
+        }
+        changes.currency = Some(currency);
+    }
+    if let Some(typed) = request.param("entry[amount]") {
+        let typed = Amount::plain(typed).ok_or("Enter an amount")?.abs();
+        let nature_now = nature(entry);
+        let new_nature = request.param("entry[nature]").unwrap_or(nature_now);
+        // The field shows fewer decimals than some amounts have.
+        let shown = Currency::new(&entry.currency, &current.family.locale);
+        let is_same = typed.for_field(&shown) == entry.amount.abs().for_field(&shown);
+        let amount = if is_same { entry.amount.abs() } else { typed };
+        let amount = if new_nature == "inflow" {
+            -amount
+        } else {
+            amount
+        };
+        changes.amount = Some(amount).filter(|amount| *amount != entry.amount);
+    }
+    Ok(changes)
+}
+
+fn chosen(request: &Request, name: &str) -> Option<Option<Id>> {
+    match request.param(name)? {
+        "" => Some(None),
+        id => id.parse().ok().map(Some),
+    }
+}
+
+pub fn update(request: &mut Request, current: &Current) -> Result<Response> {
+    enum Done {
+        Saved {
+            entry: Box<Entry>,
+            offer: Option<String>,
+            moved: bool,
+        },
+        Problem(&'static str),
+        Missing,
+    }
+    let family = &current.family;
+    let done = request.app.db.write(|db| {
+        let Some(old) = find(db, request, current)? else {
+            return Ok(Done::Missing);
+        };
+        let changes = match changes(request, current, &old) {
+            Ok(changes) => changes,
+            Err(problem) => return Ok(Done::Problem(problem)),
+        };
+        changes.save(db, family.id, &old)?;
+        let moved = changes.moves_money();
+        if moved {
+            sync::update_and_match(db, old.account, family)?;
+        }
+        let entry = Entry::find(db, family.id, old.id)?.ok_or("the transaction is gone")?;
+        let before = category(&old).map(|category| category.id);
+        let offer = match category(&entry) {
+            Some(new)
+                if Some(new.id) != before
+                    && current.user.wants_rule_offers(db)?
+                    && !transaction::has_rule(db, family.id, new.id)? =>
+            {
+                let offer = RuleOffer {
+                    user: current.user.id,
+                    category: new,
+                };
+                Some(offer.render()?)
+            }
+            _ => None,
+        };
+        Ok(Done::Saved {
+            entry: Box::new(entry),
+            offer,
+            moved,
+        })
+    })?;
+    let (entry, offer, moved) = match done {
+        Done::Missing => return missing(request, current),
+        Done::Problem(problem) => return show_drawer(request, current, problem),
+        Done::Saved {
+            entry,
+            offer,
+            moved,
+        } => (entry, offer, moved),
+    };
+    let behind = request.page_behind_or(LIST);
+    if !request.wants_stream() {
+        request.notice("Entry updated");
+        return redirect(&behind);
+    }
+
+    let account = request
+        .app
+        .db
+        .read(|db| Account::find(db, family.id, entry.account))?;
+    let account = account.ok_or("the account is gone")?;
+    let header = Header {
+        entry: &entry,
+        currency: &Currency::new(&entry.currency, &family.locale),
+    };
+    let row = Row::new(
+        &entry,
+        &account,
+        &family.locale,
+        !behind.starts_with("/accounts/"),
+    );
+    let row = row.ok_or("not a transaction")?;
+    let mut actions = replace(&format!("header_entry_{}", entry.id), &header.render()?);
+    actions += &replace(&format!("entry_{}", entry.id), &row.render()?);
+    if let Some(offer) = offer {
+        actions += &replace("cta", &offer);
+    }
+    if moved {
+        actions += r#"<turbo-stream action="reload_on_close"></turbo-stream>"#;
+    }
+    Ok(ui::stream(&actions))
+}
+
+fn category(entry: &Entry) -> Option<&entry::Category> {
+    match &entry.kind {
+        Kind::Transaction { category, .. } => category.as_ref(),
+        _ => None,
+    }
+}
+
+fn replace(target: &str, html: &str) -> String {
+    format!(
+        r#"<turbo-stream action="replace" target="{target}"><template>{html}</template></turbo-stream>"#
+    )
+}
+
+pub fn delete(request: &mut Request, current: &Current) -> Result<Response> {
+    let deleted = request.app.db.write(|db| {
+        let entry = find(db, request, current)?;
+        if let Some(entry) = &entry {
+            entry.delete(db)?;
+            sync::update_and_match(db, entry.account, &current.family)?;
+        }
+        Ok(entry.is_some())
+    });
+    match deleted {
+        Ok(true) => request.notice("Entry deleted"),
+        Ok(false) => return missing(request, current),
+        Err(error) if is_still_used(&error) => request.alert(STILL_USED),
+        Err(error) => return Err(error),
+    }
+    redirect(&request.page_behind_or(LIST))
+}

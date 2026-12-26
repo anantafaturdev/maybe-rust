@@ -5,7 +5,7 @@ use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
 
 use super::request::{Current, Request, redirect};
-use super::ui::{Page, confirm, show};
+use super::ui::{self, Page, confirm, show};
 use super::{access, invitations};
 use crate::error::Result;
 use crate::id::Id;
@@ -172,6 +172,22 @@ pub fn update_user(request: &mut Request, current: &Current) -> Result<Response>
         request.notice("Your profile has been updated.");
     }
     redirect(to)
+}
+
+/// Closes the offer to make a rule. It comes back after a day, unless somebody never wants to see it again.
+pub fn answer_rule_offer(request: &mut Request, current: &Current) -> Result<Response> {
+    let is_last = request.text("user[rule_prompts_disabled]") == "1";
+    let user = &current.user;
+    request
+        .app
+        .db
+        .write(|db| user.dismiss_rule_offer(db, is_last))?;
+    if request.wants_stream() {
+        return Ok(ui::stream(
+            r#"<turbo-stream action="replace" target="cta"><template><div id="cta"></div></template></turbo-stream>"#,
+        ));
+    }
+    redirect(&request.back_or("/transactions"))
 }
 
 fn change_email(request: &mut Request, current: &Current, email: &str) -> Result<Response> {

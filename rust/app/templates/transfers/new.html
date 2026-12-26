@@ -1,0 +1,16 @@
+{% import "ui.html" as ui %}
+{% import "dialogs.html" as dialogs %}
+{% import "transactions/parts.html" as parts %}
+{% call dialogs::modal("New transfer", false, true) %}
+{% call ui::error(problem) %}{% endcall %}
+<form class="space-y-4" action="/transfers" method="post">
+  {% call parts::tabs("Transfer", "/transactions/new?nature=outflow", "/transactions/new?nature=inflow") %}{% endcall %}
+  <section class="space-y-2" data-controller="amount-paste">
+    {% let chosen_1 = self.chosen("from_account_id") %}{% call ui::choice("transfer_from_account_id", "transfer[from_account_id]", "From", accounts, chosen_1.as_slice(), "Select account", true) %}{% endcall %}
+    {% let chosen_2 = self.chosen("to_account_id") %}{% call ui::choice("transfer_to_account_id", "transfer[to_account_id]", "To", accounts, chosen_2.as_slice(), "Select account", true) %}{% endcall %}
+    {% call ui::field("transfer_amount", "transfer[amount]", "text", "Amount", self.typed("amount"), true, "inputmode='decimal' autocomplete='off' placeholder='100'") %}{% endcall %}
+    {% call ui::field("transfer_date", "transfer[date]", "date", "Date", self.date(), true, format!("max='{}'", self.today)) %}{% endcall %}
+  </section>
+  {% call ui::submit("Create transfer") %}{% endcall %}
+</form>
+{% endcall %}

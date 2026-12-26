@@ -1,0 +1,22 @@
+{% import "ui.html" as ui %}
+{% import "dialogs.html" as dialogs %}
+{% call dialogs::drawer("bulk_transaction_edit_drawer") %}
+<header data-bulk-select-target="bulkEditDrawerHeader"><h2 class="font-medium text-primary">Edit transactions</h2></header>
+<form class="h-full flex flex-col justify-between gap-4 text-primary" action="/transactions/bulk_update" method="post" data-turbo-frame="_top">
+  <div class="space-y-4">
+    {% call dialogs::section("Overview", true) %}{% call ui::field("bulk_update_date", "bulk_update[date]", "date", "Date", "", false, format!("max='{}'", self.today)) %}{% endcall %}{% endcall %}
+    {% call dialogs::section("Transactions", true) %}
+    <div class="space-y-2">
+      {% call ui::choice("bulk_update_category_id", "bulk_update[category_id]", "Category", categories, self.none(), "Select a category") %}{% endcall %}
+      {% call ui::choice("bulk_update_merchant_id", "bulk_update[merchant_id]", "Merchant", merchants, self.none(), "Select a merchant") %}{% endcall %}
+      {% call ui::choices("bulk_update_tag_ids", "bulk_update[tag_ids][]", "Tags", tags, self.none()) %}{% endcall %}
+      {% call ui::notes_field("bulk_update_notes", "bulk_update[notes]", "Notes", "Enter a note that will be applied to selected transactions", "") %}{% endcall %}
+    </div>
+    {% endcall %}
+  </div>
+  <div class="flex justify-end gap-2 mt-auto">
+    <button type="button" class="font-medium whitespace-nowrap rounded-lg px-3 py-2 text-sm text-primary hover:bg-container-inset-hover" data-action="DS--dialog#close">Cancel</button>
+    <button type="button" class="font-medium whitespace-nowrap rounded-lg px-3 py-2 text-sm text-inverse bg-inverse hover:bg-inverse-hover" data-bulk-select-scope-param="bulk_update" data-action="bulk-select#submitBulkRequest">Save</button>
+  </div>
+</form>
+{% endcall %}

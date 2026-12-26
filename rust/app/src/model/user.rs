@@ -178,6 +178,25 @@ impl User {
         }
     }
 
+    /// Whether to offer a rule after a category was changed.
+    pub fn wants_rule_offers(&self, db: &Connection) -> Result<bool> {
+        Ok(db.query_row(
+            "SELECT NOT coalesce(rule_prompts_disabled, 0)
+                AND (rule_prompt_dismissed_at IS NULL OR julianday(?2) - julianday(rule_prompt_dismissed_at) > 1)
+             FROM users WHERE id = ?1",
+            params![self.id, now()],
+            |row| row.get(0),
+        )?)
+    }
+
+    pub fn dismiss_rule_offer(&self, db: &Connection, is_last: bool) -> Result<()> {
+        db.execute(
+            "UPDATE users SET rule_prompt_dismissed_at = ?2, rule_prompts_disabled = ?3, updated_at = ?2 WHERE id = ?1",
+            params![self.id, now(), is_last],
+        )?;
+        Ok(())
+    }
+
     pub fn initials(&self) -> String {
         let first = |text: &str| text.chars().next().into_iter().flat_map(char::to_uppercase);
         match (&self.first_name, &self.last_name) {

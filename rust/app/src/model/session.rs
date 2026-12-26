@@ -23,6 +23,23 @@ pub fn end(db: &Connection, id: Id, user: Id) -> Result<()> {
     Ok(())
 }
 
+/// The filters and the page of the transaction list that was open last, as in its address. Empty if there were none.
+pub fn transaction_query(db: &Connection, id: Id) -> Result<String> {
+    Ok(db.query_row(
+        "SELECT coalesce(prev_transaction_page_params ->> '$.query', '') FROM sessions WHERE id = ?",
+        [id],
+        |row| row.get(0),
+    )?)
+}
+
+pub fn set_transaction_query(db: &Connection, id: Id, query: &str) -> Result<()> {
+    db.execute(
+        "UPDATE sessions SET updated_at = ?3, prev_transaction_page_params = json_object('query', ?2) WHERE id = ?1",
+        params![id, query, now()],
+    )?;
+    Ok(())
+}
+
 /// The tab of the account list that was open last.
 pub fn account_tab(db: &Connection, id: Id) -> Result<Option<String>> {
     Ok(db.query_row(

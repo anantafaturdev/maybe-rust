@@ -1,0 +1,41 @@
+{% import "ui.html" as ui %}
+{% import "transactions/parts.html" as parts %}
+{% import "transfers/parts.html" as transfers %}
+<turbo-frame id="entry_{{ entry.id }}">
+<div {% if is_global %}draggable="true" data-day-reorder-target="row" {% endif %}data-entry-id="{{ entry.id }}" data-entry-date="{{ entry.date }}" class="grid grid-cols-12 items-center text-primary text-sm font-medium p-4 {% if is_global %}cursor-grab{% endif %} {% if entry.excluded %}opacity-50 text-gray-400{% endif %}">
+  <div class="pr-4 lg:pr-10 flex items-center gap-3 lg:gap-4 col-span-8 lg:col-span-6 min-w-0">
+    {% if is_global %}<input type="checkbox" id="selection_entry_{{ entry.id }}" aria-label="Select {{ entry.name }}" class="checkbox checkbox--light" data-id="{{ entry.id }}" data-bulk-select-target="row" data-action="bulk-select#toggleRowSelection"{% if transfer.is_some() %} disabled{% endif %}>{% endif %}
+    <div class="max-w-full min-w-0 flex items-center gap-2">
+      {% call ui::letter(entry.name) %}{% endcall %}
+      <div class="truncate space-y-0.5">
+        <div class="flex items-center gap-1 min-w-0">
+          <div class="truncate flex-shrink"><a class="hover:underline" data-turbo-frame="drawer" data-turbo-prefetch="false" href="{{ self.path() }}">{{ entry.name }}</a></div>
+          <div class="flex items-center gap-1 flex-shrink-0">
+            {% if self.kind == "one_time" %}<span class="text-orange-500" title="One-time {% if self.is_inflow() %}income{% else %}expense{% endif %} (excluded from averages)">{{ crate::web::ui::icon("asterisk", "w-4 h-4 text-current") }}</span>{% endif %}
+            {% if let Some(transfer) = transfer %}{% call transfers::status(transfer.id, transfer.is_confirmed, account.kind.is_liability) %}{% endcall %}{% endif %}
+          </div>
+        </div>
+        <div class="lg:hidden text-secondary text-xs font-normal flex items-center gap-1 min-w-0">{% call category() %}{% endcall %}<span>•</span><span class="truncate">{{ account.name }}</span></div>
+        <div class="text-secondary text-xs font-normal hidden lg:block">{% if crate::model::transaction::is_transfer(kind) %}{% if self.kind == "loan_payment" %}Loan Payment{% else %}Transfer{% endif %} • {{ account.name }}{% else %}<a class="hover:underline" data-turbo-frame="_top" href="/accounts/{{ account.id }}">{{ account.name }}</a>{% endif %}</div>
+      </div>
+    </div>
+  </div>
+  <div class="hidden lg:flex items-center gap-1 col-span-3 min-w-0 pr-2">{% call category() %}{% endcall %}</div>
+  <div class="col-span-4 lg:col-span-3 justify-self-end text-right"><p class="whitespace-nowrap{% if self.is_inflow() %} text-green-600{% endif %}">{{ self.amount() }}</p></div>
+</div>
+</turbo-frame>
+
+{# It is in a row twice: for phones and for larger screens. #}
+{% macro category() %}
+{% if self.has_menu() %}
+<div class="min-w-0" data-controller="DS--menu" data-DS--menu-placement-value="bottom-end" data-DS--menu-offset-value="12">
+  <button type="button" class="flex max-w-full" data-DS--menu-target="button">{% call parts::category_badge(self.category) %}{% endcall %}</button>
+  <div data-DS--menu-target="content" class="px-2 lg:px-0 max-w-full hidden z-50">
+    <div class="mx-auto min-w-[200px] shadow-border-xs bg-container rounded-lg">
+      <turbo-frame id="category_dropdown_{{ entry.id }}" src="/transactions/{{ entry.id }}/category" loading="lazy"><div class="p-6 flex items-center justify-center"><p class="text-sm text-secondary animate-pulse">Loading...</p></div></turbo-frame>
+    </div>
+  </div>
+</div>
+{% else if self.kind == "cc_payment" || (self.is_inflow() && account.kind.is_liability) %}{% call parts::badge("Payment", "#db5a54", "arrow-right") %}{% endcall %}
+{% else %}{% call parts::badge("Transfer", "#444CE7", "arrow-right-left") %}{% endcall %}{% endif %}
+{% endmacro %}

@@ -1,0 +1,7 @@
+<header class="mb-4 space-y-1" id="header_entry_{{ entry.id }}">
+  <div class="flex items-center gap-4">
+    <h3 class="font-medium"><span class="text-2xl">{{ (-entry.amount).format(currency) }}</span> <span class="text-lg text-secondary">{{ entry.currency }}</span></h3>
+    {% if entry.is_linked %}<span title="Linked with a bank">{{ crate::web::ui::icon("refresh-ccw", "w-4 h-4 fg-gray") }}</span>{% endif %}
+  </div>
+  <span class="text-sm text-secondary">{{ crate::web::ui::long_date(entry.date) }}</span>
+</header>

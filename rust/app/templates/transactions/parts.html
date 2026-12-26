@@ -1,0 +1,32 @@
+{% import "ui.html" as ui %}
+{# What rows, menus and filters of transactions share. #}
+{% macro badge(name, color, icon) %}
+<span class="inline-flex max-w-full items-center gap-1 text-sm font-medium rounded-full px-1.5 py-1 border truncate" style="background-color: color-mix(in oklab, {{ color }} 10%, transparent); border-color: color-mix(in oklab, {{ color }} 10%, transparent); color: {{ color }};">{% if !icon.is_empty() %}{{ crate::web::ui::icon(icon, "w-4 h-4 text-current") }}{% endif %}{{ name }}</span>
+{% endmacro %}
+
+{% macro category_badge(category) %}
+{% if let Some(category) = category %}{% call badge(category.name, category.color, category.icon) %}{% endcall %}
+{% else %}{% call badge("Uncategorized", "#737373", "circle-dashed") %}{% endcall %}{% endif %}
+{% endmacro %}
+
+{# At the top of the forms for something new. `open` is the name of one of them. #}
+{% macro tabs(open, expense, income) %}
+<fieldset class="bg-surface-inset rounded-lg p-1 grid grid-flow-col justify-stretch gap-x-2">
+  {% call tab("Expense", "circle-minus", expense, open == "Expense") %}{% endcall %}
+  {% call tab("Income", "circle-plus", income, open == "Income") %}{% endcall %}
+  {% call tab("Transfer", "arrow-right-left", "/transfers/new", open == "Transfer") %}{% endcall %}
+</fieldset>
+{% endmacro %}
+
+{% macro tab(text, icon, path, is_open) %}
+<a class="flex px-4 py-1 rounded-lg items-center space-x-2 justify-center text-sm {% if is_open %}bg-container text-primary shadow-sm{% else %}hover:bg-container text-subdued hover:text-primary hover:shadow-sm{% endif %}" data-turbo-frame="modal" href="{{ path }}">{{ crate::web::ui::icon(icon, "w-5 h-5 fg-gray") }}<span>{{ text }}</span></a>
+{% endmacro %}
+
+{# A switch with an explanation, in a form of its own that saves it. #}
+{% macro setting(path, id, name, title, text, is_on) %}
+<form class="p-3 flex cursor-pointer items-center gap-4 justify-between" action="{{ path }}" method="post" data-controller="auto-submit-form">
+  <input type="hidden" name="_method" value="patch">
+  <div class="text-sm space-y-1"><h4 class="text-primary">{{ title }}</h4><p class="text-secondary">{{ text }}</p></div>
+  {% call ui::toggle(id, name, is_on) %}{% endcall %}
+</form>
+{% endmacro %}

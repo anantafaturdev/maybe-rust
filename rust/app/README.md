@@ -89,8 +89,12 @@ They are in the folder `storage` next to the database (`STORAGE_DIR`), or in a b
 Everything is in the volume `/data`: the database `app.sqlite3`, while the app runs also `app.sqlite3-wal` and `app.sqlite3-shm`, and `app.sqlite3.secret`, the key that signs sessions and links in emails. Without the key file the app makes a new one, and everybody has to sign in again.
 
 - **No database yet:** the app creates an empty one and says so in its log. This also happens when the wrong volume is mounted, so an app that suddenly asks for a first account probably has the wrong volume.
-- **Existing database:** it is used as it is.
+- **Existing database:** its data is used as it is. The app only adds the tables and indexes that it needs.
 - **The volume or the file cannot be written, or the file is not a database of this app:** the app stops with an error that names the file. It does not change the file.
+
+Two things are not kept forever: a household has its last five exports, and the file of an import is removed 30 days after the import is finished. After that, an import can still be undone, but it needs the file again to try it with other columns.
+
+**After a power failure** or a crash of the whole machine, changes of the last moments can be missing, although the app said that they were saved. The database itself stays whole. This makes saving faster; `src/db.rs` says how to change it. Stopping the app or its container loses nothing.
 
 The app runs as user 65532. A new named volume gets the right owner by itself. A folder of the host needs `chown 65532:65532 <folder>`, or start the container with `--user` and the owner of the folder.
 

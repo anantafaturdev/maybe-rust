@@ -11,7 +11,7 @@ Tick a box when the item works in the Rust app and its check passes.
 | # | Question | Proposal |
 |---|---|---|
 | 1 | Plaid (US and EU bank connections). Not used by the live install, needs a paid Plaid account, and is one of the larger parts | **Decided: drop.** Live has 0 `plaid_items`, no `PLAID_*` settings and no Plaid requests; remove the Rust Plaid code to save memory |
-| 2 | API sign-in for the mobile app (`/api/v1/auth`), OAuth app pages. Not used by the live install | Pending answer. Live login is the web `/sessions` login (15 requests in 72 h); `/api/v1/auth` had 0 requests and `api_keys` has 0 rows |
+| 2 | API sign-in for the mobile app (`/api/v1/auth`), OAuth app pages. Not used by the live install | **Decided: drop.** Live login is the web `/sessions` login (15 requests in 72 h); `/api/v1/auth` had 0 requests and `api_keys` has 0 rows. Remove the mobile sign-in/OAuth app pages from the Rust app |
 | 3 | "What's new" and "Feedback" pages. They show Maybe's own releases and links | **Decided: drop** |
 | 4 | Stock price lookup (Synth). The service no longer exists, so ticker search returns nothing today | **Decided: drop Synth**, keep typing a ticker by hand |
 | 5 | Members who are not admins can change the "Self hosting" settings today | **Decided: admins only** |

@@ -94,7 +94,7 @@ Everything is in the volume `/data`: the database `app.sqlite3`, while the app r
 
 Two things are not kept forever: a household has its last five exports, and the file of an import is removed 30 days after the import is finished. After that, an import can still be undone, but it needs the file again to try it with other columns.
 
-**After a power failure** or a crash of the whole machine, changes of the last moments can be missing, although the app said that they were saved. The database itself stays whole. This makes saving faster; `src/db.rs` says how to change it. Stopping the app or its container loses nothing.
+Every save waits for the disk (`synchronous=FULL`), the same durability as Postgres: after a power failure or a crash of the whole machine, a change that the app reported as saved is kept. Stopping the app or its container loses nothing.
 
 The app runs as user 65532. A new named volume gets the right owner by itself. A folder of the host needs `chown 65532:65532 <folder>`, or start the container with `--user` and the owner of the folder.
 

@@ -28,6 +28,8 @@ struct Answer<'a> {
     app: &'a App,
     user: Id,
     question: &'a Message,
+    /// The id that the answer gets, if a program was told one.
+    id: Option<Id>,
     message: Option<Message>,
     text: String,
     sent: Instant,
@@ -40,9 +42,14 @@ impl Answer<'_> {
         let chat = self.question.chat_id;
         if self.message.is_none() {
             let app = self.app;
-            let message = app
-                .db
-                .write(|db| chat::add(db, chat, true, &self.text, &self.question.model))?;
+            let message = app.db.write(|db| {
+                let mut message = chat::add(db, chat, true, &self.text, &self.question.model)?;
+                if let Some(id) = self.id {
+                    chat::renumber(db, message.id, id)?;
+                    message.id = id;
+                }
+                Ok(message)
+            })?;
             app.live.send(self.user, &chats::stop_thinking(chat));
             app.live.send(self.user, &chats::show_message(&message));
             self.message = Some(message);
@@ -94,6 +101,7 @@ pub fn run(app: &App, next: &Job) -> Result<()> {
         app,
         user,
         question: &question,
+        id: next.id_of("answer").ok(),
         message: None,
         text: String::new(),
         sent: Instant::now(),

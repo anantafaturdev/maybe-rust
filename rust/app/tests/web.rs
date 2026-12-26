@@ -5,6 +5,8 @@
 mod accounts;
 #[path = "web/ai.rs"]
 mod ai;
+#[path = "web/api.rs"]
+mod api;
 #[path = "web/chats.rs"]
 mod chats;
 #[path = "web/gmail.rs"]

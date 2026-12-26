@@ -35,6 +35,11 @@ pub fn verify(secret: &str, code: &str, now: u64) -> bool {
     })
 }
 
+/// The code that an app shows at this time.
+pub fn code(secret: &str, now: u64) -> Option<String> {
+    decode(secret).map(|key| code_at(&key, now / STEP))
+}
+
 /// What the QR code contains.
 pub fn address(secret: &str, email: &str) -> String {
     // Letters, digits and "-_.~" stay. The rest becomes %XX.

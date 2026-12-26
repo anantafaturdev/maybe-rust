@@ -9,6 +9,7 @@ mod layout;
 mod onboarding;
 mod request;
 mod settings;
+mod transfers;
 mod two_factor;
 mod ui;
 
@@ -62,6 +63,7 @@ pub fn serve(file: &Path, config: Config) -> Result<()> {
     if let Some(done) = sync::update_missing(&db, period::today(None))? {
         println!("holdings that were missing: {}", done.holdings);
         println!("balances that were missing: {}", done.balances);
+        println!("transfers that were found: {}", done.transfers);
     }
     let mut secret_file = file.as_os_str().to_owned();
     secret_file.push(".secret");
@@ -188,6 +190,20 @@ fn routes() -> Router<Arc<App>> {
             "/invite_codes",
             on(GET, SignedIn(invitations::codes))
                 .merge(on(POST, SignedIn(invitations::create_code))),
+        )
+        .route(
+            "/transfers/{id}",
+            on(GET, SignedIn(transfers::show))
+                .merge(on(PATCH, SignedIn(transfers::update)))
+                .merge(on(DELETE, SignedIn(transfers::remove))),
+        )
+        .route(
+            "/transactions/{id}/transfer_match/new",
+            on(GET, SignedIn(transfers::match_page)),
+        )
+        .route(
+            "/transactions/{id}/transfer_match",
+            on(POST, SignedIn(transfers::create_match)),
         )
         .route("/assets/{*file}", axum::routing::get(assets::serve))
         .route("/up", axum::routing::get(|| async { "ok" }))

@@ -1,6 +1,6 @@
 # Rust rewrite plan
 
-Status: **Phase 2 (money logic) in progress: only transfer matching is missing** — `rust/app` has the SQLite schema and importer, sign-in and the account flows, the layout with the asset build, the dashboard, and a 20.6 MB image that idles at 6.4 MiB. Phases 0 and 1 were checked again on 26 December 2026: 54 of 54 browser tests pass on the reference app, 7 of 7 sign-in tests on the Rust app. Cross-currency conversion matches Rails on demo data (40,810 numbers, 0 differ) and on the live copy (26,716 numbers, 0 differ). Phase 3 (screens) comes after transfer matching. The checklist in `docs/rust-rewrite-checklist.md` still needs your answers to 5 questions. The database is decided: SQLite.
+Status: **Phase 2 (money logic) is done, Phase 3 (screens) is next** — `rust/app` has the SQLite schema and importer, sign-in and the account flows, the layout with the asset build, the dashboard, and a 20.6 MB image that idles at 6.4 MiB. Phases 0 and 1 were checked again on 26 December 2026: 54 of 54 browser tests pass on the reference app, 7 of 7 sign-in tests on the Rust app. Cross-currency conversion matches Rails on demo data (40,810 numbers, 0 differ) and on the live copy (26,716 numbers, 0 differ). Transfer matching finds the same 461 pairs as Rails in the demo data. The checklist in `docs/rust-rewrite-checklist.md` still needs your answers to 5 questions. The database is decided: SQLite.
 
 ## Goal
 
@@ -231,9 +231,16 @@ The live install has no API keys, Plaid tokens, OAuth tokens or uploaded files t
 - [x] Forward and reverse holdings calculation
 - [x] Bitcoin and ETF values
 - [x] Balance sheet, income statement, chart data
-- [ ] Transfer matching. Totals already leave out transfers that Rails matched before the import, but nothing in Rust finds new pairs yet (`app/models/family/auto_transfer_matchable.rb`, with its tests)
+- [x] Transfer matching (`src/model/transfer.rs`, with the 8 tests of the Rails app and more). With all transfers forgotten, both apps find the same 461 pairs in the demo data and set the same kind on all 922 transactions. It runs after balances are calculated at the start, and with `app transfers FILE`
+- [x] Confirm, reject, remove and match by hand: `/transfers/{id}` and `/transactions/{id}/transfer_match`. No page links to them until the transaction list exists (Phase 3). The form for a new transfer (`/transfers/new`) also belongs to Phase 3
 
-**Done when:** all rows and totals match Rails, on both the live copy and the demo data. — Totals met (demo: 40,810 numbers, live: 26,716 numbers, 0 differ), transfer matching still open. The comparison is `cargo test --test demo_totals` with `REFERENCE_RESULTS` set to a capture folder. Without a capture in `demo/results`, a plain `cargo test` skips it and still passes.
+Notes on transfer matching:
+
+- **Equally close pairs:** Rails does not say which one wins, and leaves it to Postgres. Rust takes the pair whose inflow was made first. On the live copy both apps find 95 pairs, and 93 are the same. The other 2 are the same four transactions on the same day, paired the other way round. Running the Rails query with other Postgres plans there changes up to 8 pairs, so Rails does not always agree with itself either.
+- **Same as Rails, perhaps not wanted:** a match that is found by itself gets its kind from the account that *pays*. A loan payment from a bank account becomes `funds_movement`, which is not an expense. The transfer form uses the account that *receives*, so there the same payment is `loan_payment`, which is an expense.
+- **Different from Rails:** confirming a match keeps its notes and category. Rails empties both.
+
+**Done when:** all rows and totals match Rails, on both the live copy and the demo data. — Met (demo: 40,810 numbers, live: 26,716 numbers, 0 differ; transfers as above). The comparisons are `cargo test --test demo_totals` with `REFERENCE_RESULTS` set to a capture folder, and `cargo test --test demo_transfers` after `./reference matches demo`. Without those files, a plain `cargo test` skips them and still passes.
 
 ### Phase 3: Screens
 - [ ] Accounts, all types, including Bitcoin and ETF

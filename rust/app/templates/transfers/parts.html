@@ -1,0 +1,45 @@
+{% import "ui.html" as ui %}
+{# Whether somebody looked at the transfer, with the buttons to do so. #}
+{% macro status(transfer) %}
+<div id="transfer_match_{{ transfer.id }}" class="flex items-center gap-1">
+  {% if transfer.is_confirmed %}
+  <span title="{% if transfer.inflow.account.kind.is_liability %}Payment{% else %}Transfer{% endif %} is confirmed">{{ crate::web::ui::icon("link-2", "w-4 h-4 text-secondary") }}</span>
+  {% else %}
+  <span class="inline-flex items-center rounded-full bg-surface-inset px-2 py-0.5 text-xs font-medium text-secondary">Auto-matched</span>
+  {% call decide(transfer, "confirmed", "Confirm match") %}{{ crate::web::ui::icon("check", "w-4 h-4 text-secondary hover:text-primary") }}{% endcall %}
+  {% call decide(transfer, "rejected", "Reject match") %}{{ crate::web::ui::icon("x", "w-4 h-4 text-subdued hover:text-primary") }}{% endcall %}
+  {% endif %}
+</div>
+{% endmacro %}
+
+{% macro decide(transfer, status, title) %}
+<form class="button_to" method="post" action="/transfers/{{ transfer.id }}" data-turbo-frame="_top"><input type="hidden" name="_method" value="patch"><input type="hidden" name="transfer[status]" value="{{ status }}"><button class="text-secondary hover:text-primary flex items-center justify-center cursor-pointer" title="{{ title }}" aria-label="{{ title }}">{{ caller() }}</button></form>
+{% endmacro %}
+
+{# One of the two accounts in the drawer. #}
+{% macro side(label, side, date, money, color) %}
+<div class="space-y-3">
+  <dl class="flex items-center gap-2 justify-between">
+    <dt class="text-secondary">{{ label }}</dt>
+    <dd class="flex items-center gap-2 font-medium">{% call ui::account_logo(side.account) %}{% endcall %}<a href="/accounts/{{ side.account.id }}" data-turbo-frame="_top">{{ side.account.name }}</a></dd>
+  </dl>
+  <dl class="flex items-center gap-2 justify-between"><dt class="text-secondary">Date</dt><dd class="font-medium">{{ date }}</dd></dl>
+  <dl class="flex items-center gap-2 justify-between"><dt class="text-secondary">Amount</dt><dd class="font-medium {{ color }}">{{ money }}</dd></dl>
+</div>
+{% endmacro %}
+
+{# The other half: a transaction that exists, or a new one in another account. #}
+{% macro other_half(candidates, accounts) %}
+{% if candidates.is_empty() %}
+<p class="text-sm text-secondary">We couldn't find any transactions to match from your other accounts. Please select an account and we will create a new transaction for you.</p>
+<input type="hidden" name="transfer_match[method]" value="new">
+{% call ui::select("transfer_match_target_account_id", "transfer_match[target_account_id]", "Target account", accounts, "") %}{% endcall %}
+{% else %}
+<div data-controller="transfer-match" class="space-y-2">
+  <p class="text-sm text-secondary">Select a method for matching your transactions.</p>
+  {% call ui::select("transfer_match_method", "transfer_match[method]", "Matching method", crate::web::transfers::METHODS, &"existing", "data-action='change->transfer-match#update'") %}{% endcall %}
+  <div data-transfer-match-target="existingSelect">{% call ui::select("transfer_match_matched_entry_id", "transfer_match[matched_entry_id]", "Matching transaction", candidates, "") %}{% endcall %}</div>
+  <div data-transfer-match-target="newSelect" class="hidden">{% call ui::select("transfer_match_target_account_id", "transfer_match[target_account_id]", "Target account", accounts, "") %}{% endcall %}</div>
+</div>
+{% endif %}
+{% endmacro %}

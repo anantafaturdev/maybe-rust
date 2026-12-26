@@ -1,0 +1,49 @@
+{% import "ui.html" as ui %}
+{% import "transfers/parts.html" as parts %}
+<turbo-frame id="drawer">
+  <dialog class="w-full h-full bg-transparent theme-dark:backdrop:bg-alpha-black-900 backdrop:bg-overlay lg:p-3" data-controller="DS--dialog hotkey" data-DS--dialog-auto-open-value="true" data-DS--dialog-reload-on-close-value="false" data-action="mousedown->DS--dialog#clickOutside" data-hotkey="esc:DS--dialog#close">
+    <div class="flex h-full w-full items-end justify-end">
+      <div class="flex flex-col bg-container rounded-xl shadow-border-xs mx-3 lg:mx-0 w-full overflow-hidden lg:w-[550px] h-full" data-DS--dialog-target="content">
+        <div class="grow overflow-y-auto py-4 space-y-4 flex flex-col">
+          <header class="px-4 flex flex-col gap-2">
+            <div class="flex items-center justify-between gap-2">
+              <h3 class="font-medium flex items-center gap-4"><span><span class="text-2xl">{{ self.money(transfer.inflow, "") }}</span> <span class="text-lg text-secondary">{{ transfer.inflow.currency }}</span></span>{{ crate::web::ui::icon("arrow-left-right", "w-4 h-4 fg-gray") }}</h3>
+              {% call ui::icon_button("x", "Close", "DS--dialog#close") %}{% endcall %}
+            </div>
+            <div class="flex items-center gap-2"><span class="text-sm text-secondary">{{ transfer.name() }}</span>{% call parts::status(transfer) %}{% endcall %}</div>
+          </header>
+          <div class="px-4 grow space-y-4">
+            <section>
+              <h4 class="text-sm font-medium px-3 py-2 rounded-xl bg-surface">Overview</h4>
+              <div class="pb-4 px-3 pt-2 text-sm space-y-3 text-primary">
+                {% call parts::side("From", transfer.outflow, self.date(transfer.outflow), self.money(transfer.outflow, "-"), "text-red-500") %}{% endcall %}
+                <hr class="border-divider my-2">
+                {% call parts::side("To", transfer.inflow, self.date(transfer.inflow), self.money(transfer.inflow, "+"), "text-green-500") %}{% endcall %}
+              </div>
+            </section>
+            <section>
+              <h4 class="text-sm font-medium px-3 py-2 mb-2 rounded-xl bg-surface">Details</h4>
+              <form class="space-y-2" data-controller="auto-submit-form" action="/transfers/{{ transfer.id }}" method="post">
+                <input type="hidden" name="_method" value="patch">
+                {% if !categories.is_empty() %}
+                {% call ui::select("transfer_category_id", "transfer[category_id]", "Category", categories, &self.category(), "data-auto-submit-form-target='auto'") %}{% endcall %}
+                {% endif %}
+                <div class="form-field"><div class="form-field__body"><label class="form-field__label" for="transfer_notes">Notes</label><textarea class="form-field__input" name="transfer[notes]" id="transfer_notes" rows="5" placeholder="Add a note to this transfer" data-auto-submit-form-target="auto">{{ transfer.notes }}</textarea></div></div>
+              </form>
+            </section>
+            <section>
+              <h4 class="text-sm font-medium px-3 py-2 rounded-xl bg-surface">Settings</h4>
+              <div class="flex items-center justify-between gap-2 p-3">
+                <div class="text-sm space-y-1">
+                  <h4 class="text-primary">Remove transfer?</h4>
+                  <p class="text-secondary">This removes the transfer. It will not delete the underlying transactions.</p>
+                </div>
+                <form class="button_to" method="post" action="/transfers/{{ transfer.id }}" data-turbo-frame="_top"><input type="hidden" name="_method" value="delete"><button class="rounded-lg px-3 py-2 whitespace-nowrap text-red-500 text-sm font-medium border border-secondary" data-turbo-confirm="{{ crate::web::ui::confirm("Remove transfer?", "This removes the transfer. It will not delete the underlying transactions.", "Remove transfer", "destructive") }}">Remove transfer</button></form>
+              </div>
+            </section>
+          </div>
+        </div>
+      </div>
+    </div>
+  </dialog>
+</turbo-frame>

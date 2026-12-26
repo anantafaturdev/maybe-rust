@@ -26,7 +26,7 @@ impl Database {
         new_private_file(path)?;
         let mut writer = connect(path, OpenFlags::SQLITE_OPEN_READ_WRITE)?;
         use_write_ahead_log(&writer)?;
-        do_not_wait_for_the_disk(&writer)?;
+        wait_for_the_disk(&writer)?;
         let transaction = writer.transaction()?;
         transaction.execute_batch(SCHEMA)?;
         transaction.execute_batch(APP_SCHEMA)?;
@@ -37,7 +37,7 @@ impl Database {
     pub fn open(path: &Path) -> Result<Self> {
         let writer = connect(path, OpenFlags::SQLITE_OPEN_READ_WRITE)
             .map_err(|error| error.at(path.display()))?;
-        do_not_wait_for_the_disk(&writer)?;
+        wait_for_the_disk(&writer)?;
         Self::with_readers(path, writer)
     }
 
@@ -128,14 +128,10 @@ fn use_write_ahead_log(writer: &Connection) -> Result<()> {
     }
 }
 
-/// With a write-ahead log, SQLite then waits for the disk only when it moves the log into the main file, and not each
-/// time that something is saved. That makes saving faster, also for those who wait for it.
-///
-/// The price: if the power fails or the whole machine crashes, what was saved in the last moments can be gone,
-/// although the app said that it was saved. The file itself cannot be damaged by it, a change is still there completely
-/// or not at all, and nothing is lost when only the app or its container stops. Set it to FULL to wait every time.
-fn do_not_wait_for_the_disk(writer: &Connection) -> Result<()> {
-    writer.pragma_update(None, "synchronous", "NORMAL")?;
+/// Wait for the disk on every save, the same durability as Postgres: a change that the app reports as saved is on
+/// disk before the answer is sent. The write-ahead log is still used, so readers do not wait for a writer.
+fn wait_for_the_disk(writer: &Connection) -> Result<()> {
+    writer.pragma_update(None, "synchronous", "FULL")?;
     Ok(())
 }
 

@@ -21,7 +21,6 @@ LIVE=${LIVE_POSTGRES_CONTAINER:-finance-postgres}
 DATE=${SIDE_BY_SIDE_DATE:-$(date +%F)}
 NAME="side-by-side-$DATE"
 OUT="$DIR/side-by-side/$DATE"
-DB="$OUT/app.sqlite3"
 LOG="$OUT/run.log"
 mkdir -p "$OUT"
 
@@ -43,14 +42,11 @@ say "capturing the Rails numbers..."
 REFERENCE_RESULTS="$DIR/live/$NAME"
 REFERENCE_MATCHES="$DIR/live/matches"
 
-say "converting the live copy to SQLite..."
-(cd ../app && cargo run --release --quiet -- import --container "$STACK-db" --database input_live "$DB" >>"$LOG" 2>&1)
-
 say "comparing Rust with Rails..."
 status=0
-(cd ../app && REFERENCE_STACK="$STACK" REFERENCE_DATABASE="$DB" REFERENCE_RESULTS="$REFERENCE_RESULTS" \
+(cd ../app && REFERENCE_STACK="$STACK" REFERENCE_DATABASE="input_live" REFERENCE_RESULTS="$REFERENCE_RESULTS" \
     cargo test --test demo_totals -- --nocapture) 2>&1 | tee -a "$LOG" || status=$?
-(cd ../app && REFERENCE_STACK="$STACK" REFERENCE_DATABASE="$DB" REFERENCE_MATCHES="$REFERENCE_MATCHES" \
+(cd ../app && REFERENCE_STACK="$STACK" REFERENCE_DATABASE="input_live" REFERENCE_MATCHES="$REFERENCE_MATCHES" \
     cargo test --test demo_transfers -- --nocapture) 2>&1 | tee -a "$LOG" || status=$?
 
 if [ "$status" = 0 ]; then

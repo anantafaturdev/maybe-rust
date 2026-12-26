@@ -1,6 +1,6 @@
 # Rust rewrite plan
 
-Status: **Phase 2 (money logic) done** — `rust/app` has the SQLite schema and importer, sign-in and the account flows, the layout with the asset build, the dashboard, and a 20.6 MB image that idles at 6.4 MiB. All six Phase 2 boxes are ticked; cross-currency conversion matches Rails on demo data (40,810 numbers, 0 differ) and on the live copy (26,716 numbers, 0 differ). Phase 3 (screens) is next. The checklist in `docs/rust-rewrite-checklist.md` still needs your answers to 5 questions. The database is decided: SQLite.
+Status: **Phase 2 (money logic) in progress: only transfer matching is missing** — `rust/app` has the SQLite schema and importer, sign-in and the account flows, the layout with the asset build, the dashboard, and a 20.6 MB image that idles at 6.4 MiB. Phases 0 and 1 were checked again on 26 December 2026: 54 of 54 browser tests pass on the reference app, 7 of 7 sign-in tests on the Rust app. Cross-currency conversion matches Rails on demo data (40,810 numbers, 0 differ) and on the live copy (26,716 numbers, 0 differ). Phase 3 (screens) comes after transfer matching. The checklist in `docs/rust-rewrite-checklist.md` still needs your answers to 5 questions. The database is decided: SQLite.
 
 ## Goal
 
@@ -231,9 +231,9 @@ The live install has no API keys, Plaid tokens, OAuth tokens or uploaded files t
 - [x] Forward and reverse holdings calculation
 - [x] Bitcoin and ETF values
 - [x] Balance sheet, income statement, chart data
-- [x] Transfer matching
+- [ ] Transfer matching. Totals already leave out transfers that Rails matched before the import, but nothing in Rust finds new pairs yet (`app/models/family/auto_transfer_matchable.rb`, with its tests)
 
-**Done when:** all rows and totals match Rails, on both the live copy and the demo data. — Met (demo: 40,810 numbers, live: 26,716 numbers, 0 differ).
+**Done when:** all rows and totals match Rails, on both the live copy and the demo data. — Totals met (demo: 40,810 numbers, live: 26,716 numbers, 0 differ), transfer matching still open. The comparison is `cargo test --test demo_totals` with `REFERENCE_RESULTS` set to a capture folder. Without a capture in `demo/results`, a plain `cargo test` skips it and still passes.
 
 ### Phase 3: Screens
 - [ ] Accounts, all types, including Bitcoin and ETF

@@ -12,7 +12,9 @@ mod categories;
 mod dashboard;
 mod invitations;
 mod layout;
+mod live;
 mod onboarding;
+mod prices_job;
 mod properties;
 mod request;
 mod rules;
@@ -25,6 +27,7 @@ mod transfers;
 mod two_factor;
 mod ui;
 mod valuations;
+mod worker;
 
 use std::io::{Read, Write};
 use std::net::{Ipv4Addr, SocketAddr, TcpStream};
@@ -63,6 +66,9 @@ struct App {
     assets: Assets,
     prices: Prices,
     storage: Storage,
+    /// Wakes the worker.
+    bell: worker::Bell,
+    live: live::Live,
 }
 
 /// Runs until the process is asked to stop. Creates the database file if there is none.
@@ -77,6 +83,7 @@ pub fn serve(file: &Path, config: Config) -> Result<()> {
     database
         .check_writable()
         .map_err(|error| error.at(file.display()))?;
+    database.add_app_tables()?;
     let db = Pool::new(database);
     // Rails leaves an account without balances until something in it changes. The import copies it like that.
     if let Some(done) = sync::update_missing(&db, period::today(None))? {
@@ -116,6 +123,8 @@ async fn run(db: Pool, secret: Secret, config: Config, storage: Storage) -> Resu
         assets: Assets::load(config.assets.as_deref())?,
         prices: Prices::new(&config),
         storage,
+        bell: worker::Bell::default(),
+        live: live::Live::default(),
         config,
     });
     let listener = TcpListener::bind(address)
@@ -127,12 +136,16 @@ async fn run(db: Pool, secret: Secret, config: Config, storage: Storage) -> Resu
     // Forms can only send GET and POST. `prepare` turns a POST into the method that the form means, which must
     // happen before the address is looked up, so the routes are inside.
     let service = Router::new()
-        .fallback_service(routes().with_state(app))
+        .fallback_service(routes().with_state(app.clone()))
         .layer(from_fn(request::prepare))
         .layer(DefaultBodyLimit::max(request::MAX_UPLOAD))
         .into_make_service_with_connect_info::<SocketAddr>();
+    worker::start(app.clone())?;
     axum::serve(listener, service)
-        .with_graceful_shutdown(stop_signal())
+        .with_graceful_shutdown(async move {
+            stop_signal().await;
+            app.live.stop();
+        })
         .await?;
     Ok(())
 }
@@ -471,6 +484,7 @@ fn routes() -> Router<Arc<App>> {
         )
         .route("/assets/{*file}", axum::routing::get(assets::serve))
         .route("/up", axum::routing::get(|| async { "ok" }))
+        .route("/live", axum::routing::get(live::connect))
         .route(
             "/{*other}",
             on(

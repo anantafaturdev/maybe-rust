@@ -300,12 +300,18 @@ Notes on categories, tags, merchants, rules and budgets:
 **Done when:** the browser tests pass against both apps.
 
 ### Phase 4: Background work
-- [ ] Job queue and scheduler, with unfinished jobs resumed after a restart
-- [ ] Sync, with live page updates
+- [x] Job queue and scheduler, with unfinished jobs resumed after a restart
+- [x] Sync, with live page updates
 - [ ] Gmail import, with personal rules in a private config file
-- [ ] Hourly Bitcoin and ETF prices
+- [x] Hourly Bitcoin and ETF prices
 - [ ] CSV and Mint import, export
 - [ ] Email, and S3 or R2 file storage
+
+Notes on background work:
+
+- Jobs are rows in `app_jobs`, done by one thread, one at a time. A job that was running when the app stopped is done again, at most 3 times. Times of schedules are kept in `app_schedules`, and missed ones are made up with one run. Tables that start with `app_` are not part of the import.
+- Only the Sync buttons run in the background. Changes in forms are still calculated before the page answers.
+- Open pages load again through a WebSocket at `/live` when a job of their household is done.
 
 **Done when:** a full sync and a 10,000-row import stay within target, and the same emails give the same transactions in both apps.
 

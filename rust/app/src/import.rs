@@ -121,7 +121,8 @@ fn match_schema(sqlite: &Connection, tables: &[Table]) -> Result<()> {
     let mut statement = sqlite.prepare(
         "SELECT m.name, c.name, c.type, c.hidden <> 0
          FROM sqlite_schema m JOIN pragma_table_xinfo(m.name) c
-         WHERE m.type = 'table' AND m.name NOT LIKE 'sqlite\\_%' ESCAPE '\\'",
+         WHERE m.type = 'table' AND m.name NOT LIKE 'sqlite\\_%' ESCAPE '\\'
+         AND m.name NOT LIKE 'app\\_%' ESCAPE '\\'",
     )?;
     let mut actual = statement
         .query_map([], |row| {

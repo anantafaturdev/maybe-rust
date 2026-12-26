@@ -32,7 +32,7 @@ Tick a box when the item works in the Rust app and its check passes.
 - [ ] Keep: net worth chart with period choice, assets and liabilities, cash flow diagram (`/`)
 - [ ] Keep: sidebar with account groups, tabs and small charts, remembered open or closed (`/accountable_sparklines`, `/accounts/:id/sparkline`, `/current_session`)
 - [ ] Keep: mobile layout, light and dark theme, installable app (`/manifest`, `/service-worker`)
-- [ ] Keep: live updates when a sync finishes or a chat answer arrives
+- [ ] Keep: live updates when a sync finishes (done) or a chat answer arrives (Phase 5)
 - [ ] Keep: small helper addresses used by the pages, such as the category menu in a list (`/category/dropdown`), currency details (`/currencies/:id`) and saving one budget amount (`/budgets/:month/budget_categories`)
 
 ### Accounts
@@ -95,11 +95,11 @@ Tick a box when the item works in the Rust app and its check passes.
 
 | Job | When | |
 |---|---|---|
-| [ ] Sync balances and holdings, match transfers | After a change, or on request | Keep |
-| [ ] Clean up unfinished syncs | Every hour | Keep |
+| [x] Sync balances and holdings, match transfers | After a change, or on request | Keep |
+| [x] Clean up unfinished syncs | Every hour | Keep |
 | [ ] Import payment emails from Gmail | Every 15 minutes | Keep, custom |
-| [ ] Update Bitcoin value | Every hour | Keep, custom |
-| [ ] Update ETF value | Every hour | Keep, custom |
+| [x] Update Bitcoin value | Every hour | Keep, custom |
+| [x] Update ETF value | Every hour | Keep, custom |
 | [ ] Apply rules, AI categories, AI merchants | After a sync, or on request | Keep |
 | [ ] CSV import and undo, export | On request | Keep |
 | [ ] AI chat answers | On request | Keep |

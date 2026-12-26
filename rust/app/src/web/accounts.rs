@@ -19,9 +19,8 @@ use crate::model::activity::{self, Day};
 use crate::model::details::{Address, Details};
 use crate::model::entry::{self, Entry, Kind};
 use crate::model::period::Period;
-use crate::model::rule;
 use crate::model::series::{Part, Series, Trend};
-use crate::model::{exchange_rate, options, sync, transfer, valuation};
+use crate::model::{exchange_rate, options, sync, valuation};
 use crate::money::{Amount, Currency, Rate};
 
 const LIST: &str = "/accounts";
@@ -450,42 +449,22 @@ fn monthly_payment(borrowed: Amount, months: u32, percent: f64) -> Result<Amount
 }
 
 pub fn sync(request: &mut Request, current: &Current) -> Result<Response> {
-    let account = request.app.db.write(|db| {
-        let account = find(db, request, current)?;
-        if let Some(account) = &account {
-            sync::update_and_match(db, account.id, &current.family)?;
-        }
-        Ok(account)
-    })?;
+    let account = request.app.db.read(|db| find(db, request, current))?;
     match account {
         None => missing(request, current),
-        Some(account) => redirect(&request.page_behind_or(&format!("{LIST}/{}", account.id))),
+        Some(account) => {
+            request
+                .app
+                .sync_account_later(current.family.id, account.id)?;
+            redirect(&request.page_behind_or(&format!("{LIST}/{}", account.id)))
+        }
     }
 }
 
+/// The page loads again by itself when the worker is done.
 pub fn sync_all(request: &mut Request, current: &Current) -> Result<Response> {
-    let family = &current.family;
-    let accounts = request
-        .app
-        .db
-        .read(|db| Account::visible_in(db, family.id))?;
-    // Rules first, as in Rails.
-    request
-        .app
-        .db
-        .write(|db| rule::apply_active(db, family.id))?;
-    // Each on its own, so that others can write in between.
-    for account in accounts {
-        request
-            .app
-            .db
-            .write(|db| sync::update(db, account.id, family.today()))?;
-    }
-    request
-        .app
-        .db
-        .write(|db| transfer::match_all(db, family.id))?;
-    request.notice("Accounts synced");
+    request.app.sync_family_later(current.family.id)?;
+    request.notice("Syncing accounts");
     redirect(LIST)
 }
 

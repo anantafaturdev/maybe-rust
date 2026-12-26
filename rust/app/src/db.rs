@@ -11,6 +11,7 @@ use rusqlite::{Connection, OpenFlags, TransactionBehavior};
 use crate::error::{Error, Result};
 
 const SCHEMA: &str = include_str!("schema.sql");
+const APP_SCHEMA: &str = include_str!("app_schema.sql");
 const CACHE_KIB: i32 = 2048;
 
 pub struct Database {
@@ -33,6 +34,7 @@ impl Database {
             .pragma_update_and_check(None, "journal_mode", "wal", |row| row.get::<_, String>(0))?;
         let transaction = writer.transaction()?;
         transaction.execute_batch(SCHEMA)?;
+        transaction.execute_batch(APP_SCHEMA)?;
         transaction.commit()?;
         Self::with_readers(path, writer)
     }
@@ -41,6 +43,12 @@ impl Database {
         let writer = connect(path, OpenFlags::SQLITE_OPEN_READ_WRITE)
             .map_err(|error| error.at(path.display()))?;
         Self::with_readers(path, writer)
+    }
+
+    /// Adds the tables that this version of the app has and the file does not.
+    pub fn add_app_tables(&self) -> Result<()> {
+        self.writer.execute_batch(APP_SCHEMA)?;
+        Ok(())
     }
 
     /// Fails if nothing can be saved, or if this is not a database of this app. SQLite opens a file that it

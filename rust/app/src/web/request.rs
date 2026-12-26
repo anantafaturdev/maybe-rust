@@ -180,7 +180,7 @@ async fn read_multipart(request: HttpRequest) -> Result<Form, StatusCode> {
 
 /// Browsers say where a request comes from, and pages cannot change that. New ones do it with Sec-Fetch-Site,
 /// but only over HTTPS. All of them send Origin with a form.
-fn is_own_site(headers: &HeaderMap) -> bool {
+pub fn is_own_site(headers: &HeaderMap) -> bool {
     let text = |name: HeaderName| headers.get(name).map(|value| value.to_str().unwrap_or(""));
     if let Some(site) = text(HeaderName::from_static("sec-fetch-site")) {
         return matches!(site, "same-origin" | "none");
@@ -192,6 +192,27 @@ fn is_own_site(headers: &HeaderMap) -> bool {
             .split_once("://")
             .is_some_and(|(_, host)| text(HOST) == Some(host)),
     }
+}
+
+/// The household of whoever is signed in, for requests that are not pages.
+pub fn signed_in_family(app: &App, headers: &HeaderMap) -> Result<Option<Id>> {
+    let token = cookie_of(headers, SESSION_COOKIE);
+    let session = token.and_then(|token| app.secret.verify(Purpose::Session, token));
+    let Some(session) = session.and_then(|value| value.parse::<Id>().ok()) else {
+        return Ok(None);
+    };
+    app.db
+        .read(|db| Ok(User::find_by_session(db, session)?.map(|user| user.family_id)))
+}
+
+fn cookie_of<'a>(headers: &'a HeaderMap, name: &str) -> Option<&'a str> {
+    headers
+        .get_all(COOKIE)
+        .iter()
+        .filter_map(|header| header.to_str().ok())
+        .flat_map(|header| header.split(';'))
+        .filter_map(|cookie| cookie.trim().split_once('='))
+        .find_map(|(known, value)| (known == name && !value.is_empty()).then_some(value))
 }
 
 /// Runs on a worker thread, because it may use the database.
@@ -510,13 +531,7 @@ impl Request {
     }
 
     fn cookie(&self, name: &str) -> Option<&str> {
-        self.headers
-            .get_all(COOKIE)
-            .iter()
-            .filter_map(|header| header.to_str().ok())
-            .flat_map(|header| header.split(';'))
-            .filter_map(|cookie| cookie.trim().split_once('='))
-            .find_map(|(known, value)| (known == name && !value.is_empty()).then_some(value))
+        cookie_of(&self.headers, name)
     }
 
     /// Scripts cannot read our cookies, and other sites cannot make a browser send them with a form.

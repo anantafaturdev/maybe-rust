@@ -10,8 +10,8 @@ publish = false
 rusqlite = { version = "0.44.0", default-features = false, features = ["bundled"] }
 
 # Web server. Only HTTP/1.1, because a reverse proxy sits in front of it.
-axum = { version = "0.8.9", default-features = false, features = ["http1", "tokio", "multipart"] }
-tokio = { version = "1.55.0", default-features = false, features = ["net", "rt", "signal", "time"] }
+axum = { version = "0.8.9", default-features = false, features = ["http1", "tokio", "multipart", "ws"] }
+tokio = { version = "1.55.0", default-features = false, features = ["macros", "net", "rt", "signal", "sync", "time"] }
 # Pages, compiled into the program.
 askama = { version = "0.16.1", default-features = false, features = ["derive", "std"] }
 # Reads submitted forms and query strings. Already used by lettre.

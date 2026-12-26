@@ -12,3 +12,25 @@ Turbo.StreamActions.reload_on_close = function () {
     dialog.setAttribute("data-DS--dialog-reload-on-close-value", "true");
   }
 };
+
+// Signed-in pages listen for changes that happen in the background, such as a sync or an import.
+let live;
+let liveRetry;
+function listen() {
+  const path = document.querySelector('meta[name="live-updates"]')?.content;
+  if (!path) {
+    live?.close();
+    live = undefined;
+    return;
+  }
+  if (live && live.readyState <= WebSocket.OPEN) return;
+  const socket = new WebSocket(`${location.protocol === "https:" ? "wss" : "ws"}://${location.host}${path}`);
+  live = socket;
+  Turbo.session.connectStreamSource(socket);
+  socket.addEventListener("close", () => {
+    Turbo.session.disconnectStreamSource(socket);
+    clearTimeout(liveRetry);
+    if (live === socket) liveRetry = setTimeout(listen, 5000);
+  });
+}
+document.addEventListener("turbo:load", listen);

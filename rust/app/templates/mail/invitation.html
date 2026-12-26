@@ -1,0 +1,10 @@
+{% extends "mail/layout.html" %}
+{% block content %}
+<h1>Welcome to Maybe!</h1>
+
+<p>{{ inviter }} has invited you to join the {{ family }} family on Maybe!</p>
+
+<a class="button" href="{{ link }}">Accept Invitation</a>
+
+<p class="footer">This invitation will expire in 3 days.</p>
+{% endblock %}

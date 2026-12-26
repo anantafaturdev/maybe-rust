@@ -21,8 +21,8 @@ Tick a box when the item works in the Rust app and its check passes.
 ### Sign-in and access
 - [ ] Keep: sign in, sign out (`/sessions`)
 - [ ] Keep: register, with password rules and optional invite code (`/registration`). The first visit to an empty install opens this page
-- [ ] Keep: password reset by email (`/password_reset`), change password (`/password`)
-- [ ] Keep: confirm a changed email address (`/email_confirmation`)
+- [x] Keep: password reset by email (`/password_reset`), change password (`/password`)
+- [x] Keep: confirm a changed email address (`/email_confirmation`)
 - [ ] Keep: two-factor login, backup codes, turning it off (`/mfa`)
 - [x] Keep: accept an invitation (`/invitations/:id/accept`)
 - [x] Keep: first-time setup: name, preferences, goals (`/onboarding`)
@@ -109,8 +109,8 @@ Tick a box when the item works in the Rust app and its check passes.
 
 ## Emails
 
-- [ ] Keep: password reset, confirm a new email address
-- [ ] Keep: invitation. Self-hosted installs do not send it today. They show a link to copy instead
+- [x] Keep: password reset, confirm a new email address
+- [x] Keep: invitation. Self-hosted installs do not send it today. They show a link to copy instead
 
 ## Settings from the environment
 

@@ -49,17 +49,41 @@ pub fn create(request: &mut Request, current: &Current) -> Result<Response> {
     let is_allowed =
         current.user.is_admin() && user::is_email(&email) && matches!(role, "admin" | "member");
     let (family, inviter) = (current.family.id, current.user.id);
-    let is_created = is_allowed
-        && request
+    let token = if is_allowed {
+        request
             .app
             .db
-            .write(|db| Invitation::create(db, family, inviter, &email, role))?;
-    if is_created {
+            .write(|db| Invitation::create(db, family, inviter, &email, role))?
+    } else {
+        None
+    };
+    if let Some(token) = token {
+        send_email(request, current, &email, &token);
         request.notice("Invitation sent successfully");
     } else {
         request.alert("Could not send invitation");
     }
     redirect("/settings/profile")
+}
+
+/// The invitation also stands if this fails. The settings show its link to pass on.
+fn send_email(request: &Request, current: &Current, to: &str, token: &str) {
+    let app = &request.app;
+    let sent = app
+        .db
+        .read(|db| Invitation::pending(db, token))
+        .and_then(|invitation| {
+            let Some(invitation) = invitation else {
+                return Ok(());
+            };
+            let family = current.family.name.as_deref().unwrap_or("");
+            let link = invitation.link(&app.config.base_url);
+            app.mailer
+                .invitation(to, &invitation.inviter, family, &link)
+        });
+    if let Err(error) = sent {
+        eprintln!("email not sent: {error}");
+    }
 }
 
 pub fn delete(request: &mut Request, current: &Current) -> Result<Response> {

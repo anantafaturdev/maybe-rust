@@ -95,7 +95,7 @@ test("invite someone with a link, and remove them", async ({ page, browser }) =>
   await expect(guest.getByRole("heading", { name: "Welcome back, Guest" })).toBeVisible();
   await guest.goto("/settings/profile");
   await expect(guest.getByText(/New Household · 2/i)).toBeVisible();
-  await expect(guest.getByRole("link", { name: "Export data" })).toHaveCount(0); // admins only
+  await expect(guest.getByRole("button", { name: "Reset account" })).toHaveCount(0); // admins only
 
   await page.reload();
   await expect(page.getByText("Guest Person")).toBeVisible();

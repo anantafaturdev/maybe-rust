@@ -15,7 +15,7 @@ pub const SERVICE: &str = "local";
 /// The folder.
 pub struct Storage(pub PathBuf);
 
-/// A file that is read a part at a time, because an export can be large.
+/// A file that is read a part at a time, so that the memory does not grow with it.
 pub struct Stored {
     pub length: u64,
     pub content: File,

@@ -10,14 +10,12 @@ use serde_json::json;
 use super::App;
 use super::chat_job;
 use super::enrich_job;
-use super::exports;
 use super::gmail_job;
 use super::prices_job;
 use crate::clock;
 use crate::error::{Error, Result};
 use crate::model::account::Account;
 use crate::model::enrich::Subject;
-use crate::model::export;
 use crate::model::family::Family;
 use crate::model::import::{self, Import};
 use crate::model::job::{self, Job, Schedule};
@@ -78,7 +76,6 @@ impl Bell {
 pub fn start(app: Arc<App>) -> Result<()> {
     let resumed = app.db.write(job::resume)?;
     app.db.write(import::fail_abandoned)?;
-    app.db.write(export::fail_abandoned)?;
     if resumed > 0 {
         println!("unfinished jobs that are done again: {resumed}");
     }
@@ -145,10 +142,6 @@ fn run(app: &App, next: &Job) -> Result<()> {
         "sync_family" => sync_family(app, next),
         "import_publish" => publish_import(app, next),
         "import_revert" => revert_import(app, next),
-        "family_export" => {
-            let family = family_of(app, next)?;
-            exports::run(app, &family, next.id_of("export")?)
-        }
         "gmail_import" => gmail_job::run(app),
         "auto_categorize" => enrich_job::run(app, next, Subject::Categories),
         "auto_detect_merchants" => enrich_job::run(app, next, Subject::Merchants),

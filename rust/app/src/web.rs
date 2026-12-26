@@ -11,7 +11,6 @@ mod chat_job;
 mod chats;
 mod dashboard;
 mod enrich_job;
-mod exports;
 mod files;
 mod gmail_job;
 mod imports;
@@ -282,18 +281,9 @@ fn access_routes() -> Router<Arc<App>> {
         )
 }
 
-/// The settings, the people of the household, and exports.
+/// The settings and the people of the household.
 fn settings_routes() -> Router<Arc<App>> {
     Router::new()
-        .route(
-            "/family_exports",
-            on(GET, SignedIn(exports::index)).merge(on(POST, SignedIn(exports::create))),
-        )
-        .route("/family_exports/new", on(GET, SignedIn(exports::new)))
-        .route(
-            "/family_exports/{id}/download",
-            on(GET, Outside(exports::download)),
-        )
         .route(
             "/users/{id}",
             on(PATCH, Outside(settings::update_user))

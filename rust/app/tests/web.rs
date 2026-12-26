@@ -290,6 +290,18 @@ impl Browser {
     }
 
     fn send_as(&mut self, method: &str, path: &str, headers: &str, kind: &str, body: &str) -> Page {
+        self.send_bytes(method, path, headers, kind, body.as_bytes())
+    }
+
+    /// For a body that is not text, such as one with a picture.
+    fn send_bytes(
+        &mut self,
+        method: &str,
+        path: &str,
+        headers: &str,
+        kind: &str,
+        body: &[u8],
+    ) -> Page {
         let cookies: Vec<_> = self
             .cookies
             .iter()
@@ -299,11 +311,12 @@ impl Browser {
         write!(
             stream,
             "{method} {path} HTTP/1.1\r\nHost: maybe.test\r\nConnection: close\r\nCookie: {}\r\n{headers}\
-             Content-Type: {kind}\r\nContent-Length: {}\r\n\r\n{body}",
+             Content-Type: {kind}\r\nContent-Length: {}\r\n\r\n",
             cookies.join("; "),
             body.len()
         )
         .unwrap();
+        stream.write_all(body).unwrap();
         let mut answer = String::new();
         stream.read_to_string(&mut answer).unwrap();
         let (headers, body) = answer.split_once("\r\n\r\n").unwrap();

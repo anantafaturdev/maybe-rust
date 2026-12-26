@@ -10,7 +10,6 @@ pub const PROFILE_IMAGE: &str = "profile_image";
 
 pub struct Blob {
     pub key: String,
-    pub filename: String,
     pub content_type: String,
 }
 
@@ -26,15 +25,14 @@ pub struct New<'a> {
 pub fn find(db: &Connection, record_type: &str, record: Id, name: &str) -> Result<Option<Blob>> {
     Ok(db
         .query_row(
-            "SELECT b.key, b.filename, coalesce(b.content_type, 'application/octet-stream')
+            "SELECT b.key, coalesce(b.content_type, 'application/octet-stream')
              FROM active_storage_attachments a JOIN active_storage_blobs b ON b.id = a.blob_id
              WHERE a.record_type = ?1 AND a.record_id = ?2 AND a.name = ?3",
             params![record_type, record, name],
             |row| {
                 Ok(Blob {
                     key: row.get(0)?,
-                    filename: row.get(1)?,
-                    content_type: row.get(2)?,
+                    content_type: row.get(1)?,
                 })
             },
         )

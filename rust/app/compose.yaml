@@ -1,0 +1,57 @@
+# Docker Compose file for the Rust version of the app.
+#
+# One container: the web server and the background jobs are the same process,
+# and the database is a SQLite file in the volume. No Postgres, no Redis.
+#
+# Use with:  docker compose -f compose.yaml up -d
+# Settings:  see README.md "Settings" and "Gmail import". Put them in .env next
+#            to this file or in the environment.
+#
+# The app expects a reverse proxy that handles HTTPS. To try it without one,
+# set HTTPS=false and leave APP_DOMAIN unset, then open http://localhost:3000.
+
+services:
+  app:
+    build: .
+    image: maybe-rust:latest
+    container_name: maybe-rust
+    restart: unless-stopped
+    ports:
+      - 127.0.0.1:3000:3000
+    volumes:
+      - app-data:/data
+    environment:
+      APP_DOMAIN: ${APP_DOMAIN:-}
+      HTTPS: ${HTTPS:-true}
+      PORT: ${PORT:-3000}
+      DATABASE_PATH: /data/app.sqlite3
+      SMTP_ADDRESS: ${SMTP_ADDRESS:-}
+      SMTP_PORT: ${SMTP_PORT:-}
+      SMTP_USERNAME: ${SMTP_USERNAME:-}
+      SMTP_PASSWORD: ${SMTP_PASSWORD:-}
+      SMTP_TLS_ENABLED: ${SMTP_TLS_ENABLED:-false}
+      EMAIL_SENDER: ${EMAIL_SENDER:-sender@maybe.local}
+      REQUIRE_EMAIL_CONFIRMATION: ${REQUIRE_EMAIL_CONFIRMATION:-true}
+      GMAIL_ADDRESS: ${GMAIL_ADDRESS:-}
+      GMAIL_APP_PASSWORD: ${GMAIL_APP_PASSWORD:-}
+      GMAIL_IMPORT_AFTER: ${GMAIL_IMPORT_AFTER:-}
+      GMAIL_DRY_RUN: ${GMAIL_DRY_RUN:-true}
+      GMAIL_LOOKBACK_DAYS: ${GMAIL_LOOKBACK_DAYS:-2}
+      GMAIL_RULES: ${GMAIL_RULES:-/data/gmail.json}
+      PLAID_CLIENT_ID: ${PLAID_CLIENT_ID:-}
+      PLAID_SECRET: ${PLAID_SECRET:-}
+      PLAID_EU_CLIENT_ID: ${PLAID_EU_CLIENT_ID:-}
+      PLAID_EU_SECRET: ${PLAID_EU_SECRET:-}
+      PLAID_ENV: ${PLAID_ENV:-sandbox}
+      OPENAI_ACCESS_TOKEN: ${OPENAI_ACCESS_TOKEN:-}
+      OPENAI_BASE_URL: ${OPENAI_BASE_URL:-}
+      OPENAI_MODEL: ${OPENAI_MODEL:-}
+      OPENAI_FAST_MODEL: ${OPENAI_FAST_MODEL:-}
+    healthcheck:
+      test: ["CMD", "/app", "health"]
+      interval: 30s
+      timeout: 5s
+      start_period: 10s
+
+volumes:
+  app-data:

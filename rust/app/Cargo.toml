@@ -41,6 +41,7 @@ lettre = { version = "0.11.26", default-features = false, features = ["builder",
 # Asks other sites for prices. Uses the same TLS and certificates as lettre.
 ureq = { version = "3.6.0", default-features = false, features = ["rustls-no-provider", "rustls-webpki-roots"] }
 rustls = { version = "0.23.49", default-features = false, features = ["ring"] }
+zip = { version = "9.10.1", default-features = false, features = ["deflate"] }
 
 # Hashing a password is slow on purpose. Without optimization it takes seconds, also in tests.
 [profile.dev.package.blowfish]

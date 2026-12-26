@@ -12,7 +12,7 @@ use super::attachment;
 use super::details::Details;
 use super::entry::{self, Entry};
 use super::family::Family;
-use super::{now, options, trade};
+use super::{job, now, options, trade};
 use crate::error::{Error, Result};
 use crate::id::Id;
 use crate::money::{Amount, Rate};
@@ -1322,12 +1322,7 @@ pub fn fail_abandoned(db: &Connection) -> Result<()> {
         Ok((row.get::<_, Id>(0)?, row.get::<_, String>(1)?))
     })?;
     for (id, status) in rows.collect::<rusqlite::Result<Vec<_>>>()? {
-        let is_waiting: bool = db.query_row(
-            "SELECT EXISTS (SELECT 1 FROM app_jobs WHERE dedupe = ? AND status IN ('pending', 'running'))",
-            [job_key(id)],
-            |row| row.get(0),
-        )?;
-        if !is_waiting {
+        if !job::has_waiting(db, &job_key(id))? {
             let failed = if status == "importing" {
                 "failed"
             } else {
@@ -1351,7 +1346,6 @@ fn id_bytes(id: Id) -> Result<Vec<u8>> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::model::job;
 
     struct World {
         db: Connection,

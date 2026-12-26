@@ -44,7 +44,7 @@ Tick a box when the item works in the Rust app and its check passes.
 - [x] Keep: balance updates with a preview before saving (`/valuations`)
 - [x] Keep: trades: buy, sell, deposit, withdrawal, interest (`/trades`)
 - [x] Keep: holdings (`/holdings`)
-- [ ] Decide (1): bank connections (`/plaid_items`)
+- [x] Dropped (decision 1): bank connections (`/plaid_items`); code removed
 
 ### Transactions
 - [x] Keep: list with totals, filters, remembered filters, page size (`/transactions`)
@@ -88,7 +88,7 @@ Tick a box when the item works in the Rust app and its check passes.
 - [x] Keep: accounts, transactions (list, filter, create, change, delete), usage, chats and messages (`/api/v1`)
 - [x] Keep: API keys with read or read and write access, rate limits and their headers
 - [x] Decide (2): `/api/v1/auth` sign-up, login and refresh, OAuth with PKCE (`/oauth`)
-- [ ] Decide (1): Plaid webhooks (`/webhooks/plaid`, `/webhooks/plaid_eu`)
+- [x] Dropped (decision 1): Plaid webhooks (`/webhooks/plaid`, `/webhooks/plaid_eu`); code removed
 - [ ] Keep: health check (`/up`), uploaded files
 
 ## Background work
@@ -114,17 +114,16 @@ Tick a box when the item works in the Rust app and its check passes.
 
 ## Settings from the environment
 
-- [ ] Keep: database location, port, host name, HTTPS, SMTP, sender address, Plaid, AI service and models, Gmail import, S3 or R2 file storage, log level, encryption keys
-- Drop: Postgres, Redis, Sidekiq, Stripe, Synth, Intercom, Sentry, Logtail, Skylight, benchmarks
+- [ ] Keep: database location, port, host name, HTTPS, SMTP, sender address, AI service and models, Gmail import, S3 or R2 file storage, log level, encryption keys
+- Drop: Plaid, Postgres, Redis, Sidekiq, Stripe, Synth, Intercom, Sentry, Logtail, Skylight, benchmarks
 
 ## Dropped
 
-Stripe billing and `/subscription`, `/settings/billing`, support access to other users' accounts (`/impersonation_sessions`), Intercom, Sentry, Logtail, Skylight, the design system browser (`/design-system`), the Sidekiq dashboard (`/sidekiq`), the Redis error page, Rails' unused inbound email pages, the native app navigation helpers from Turbo, links to Maybe's own terms and privacy pages, one-time data migrations.
+Plaid bank connections, Stripe billing and `/subscription`, `/settings/billing`, support access to other users' accounts (`/impersonation_sessions`), Intercom, Sentry, Logtail, Skylight, the design system browser (`/design-system`), the Sidekiq dashboard (`/sidekiq`), the Redis error page, Rails' unused inbound email pages, the native app navigation helpers from Turbo, links to Maybe's own terms and privacy pages, one-time data migrations.
 
 ## Behaviour to improve in the port
 
 Found while making this list. None of it changes calculated amounts.
 
-- Every page loads Plaid's script from the internet, even when Plaid is not used. Load it only on the bank connection page.
 - Merchant logos come from `logo.synthfinance.com`, which belongs to the closed Synth service. Show the coloured initial instead.
 - The import's assignment step turns text from the form into a Ruby class name. The port uses a fixed list.

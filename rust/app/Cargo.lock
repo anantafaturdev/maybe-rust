@@ -19,7 +19,6 @@ dependencies = [
  "pulldown-cmark",
  "pulldown-cmark-escape",
  "qrcodegen",
- "ring",
  "rusqlite",
  "rustls",
  "serde",

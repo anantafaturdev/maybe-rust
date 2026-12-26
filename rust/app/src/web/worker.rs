@@ -11,7 +11,6 @@ use super::chat_job;
 use super::enrich_job;
 use super::exports;
 use super::gmail_job;
-use super::plaid;
 use super::prices_job;
 use crate::clock;
 use crate::error::{Error, Result};
@@ -21,7 +20,6 @@ use crate::model::export;
 use crate::model::family::Family;
 use crate::model::import::{self, Import};
 use crate::model::job::{self, Job, Schedule};
-use crate::model::plaid::Item;
 use crate::model::{rule, sync, syncs};
 
 /// The times of `config/schedule.yml` of the Rails app.
@@ -141,9 +139,6 @@ fn run(app: &App, next: &Job) -> Result<()> {
             exports::run(app, &family, next.id_of("export")?)
         }
         "gmail_import" => gmail_job::run(app),
-        "plaid_sync" => plaid::run_sync(app, next),
-        "plaid_remove" => plaid::run_remove(app, next),
-        "plaid_forget" => plaid::run_forget(app, next),
         "auto_categorize" => enrich_job::run(app, next, Subject::Categories),
         "auto_detect_merchants" => enrich_job::run(app, next, Subject::Merchants),
         job::CHAT => chat_job::run(app, next),
@@ -185,12 +180,6 @@ fn sync_account(app: &App, next: &Job) -> Result<()> {
 /// Rules first, then every account on its own so that others can write in between, then the transfers.
 fn sync_family(app: &App, next: &Job) -> Result<()> {
     let family = family_of(app, next)?;
-    // The banks are asked in jobs of their own, which calculate their accounts again when they are done.
-    for item in app.db.read(|db| Item::all_in(db, family.id))? {
-        if !item.is_leaving && app.plaid(item.is_eu).is_some() {
-            app.plaid_sync_later(family.id, item.id)?;
-        }
-    }
     let record = app.db.write(|db| syncs::start(db, "Family", family.id))?;
     let done = app
         .db

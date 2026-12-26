@@ -30,9 +30,6 @@ struct Kinds {
 struct Method {
     kind: &'static Kind,
     back: String,
-    /// Whether a bank can be connected, in the US and Canada or in the EU.
-    us: bool,
-    eu: bool,
 }
 
 #[derive(Template)]
@@ -276,17 +273,7 @@ pub fn new(request: &mut Request, current: &Current) -> Result<Response> {
     let has_methods = !matches!(kind.name, "Vehicle" | "OtherAsset" | "OtherLiability");
     if has_methods && request.text("step") == "method_select" {
         let back = back_query(request);
-        let has_banks = matches!(
-            kind.name,
-            "Depository" | "Investment" | "CreditCard" | "Loan"
-        );
-        let is_eu = !["US", "CA"].contains(&current.family.country.as_str());
-        let method = Method {
-            kind,
-            back,
-            us: has_banks && request.app.plaid(false).is_some(),
-            eu: has_banks && is_eu && request.app.plaid(true).is_some(),
-        };
+        let method = Method { kind, back };
         return show(request, current, &method);
     }
     let mut form = empty_form(kind, current);

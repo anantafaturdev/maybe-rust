@@ -23,7 +23,6 @@ mod live;
 mod markdown;
 mod oauth;
 mod onboarding;
-mod plaid;
 mod prices_job;
 mod properties;
 mod request;
@@ -113,8 +112,6 @@ pub fn serve(file: &Path, config: Config) -> Result<()> {
     let mut secret_file = file.as_os_str().to_owned();
     secret_file.push(".secret");
     let secret = Secret::load(Path::new(&secret_file))?;
-    let token_key = secret.derive(crate::model::plaid::TOKEN_KEY);
-    db.write(|db| crate::model::plaid::seal_tokens(db, &token_key))?;
     let runtime = Builder::new_current_thread()
         .enable_all()
         .max_blocking_threads(WORKERS)
@@ -386,16 +383,6 @@ fn routes() -> Router<Arc<App>> {
             "/accountable_sparklines/{kind}",
             on(GET, SignedIn(dashboard::kind_sparkline)),
         )
-        .route("/plaid_items", on(POST, SignedIn(plaid::create)))
-        .route("/plaid_items/new", on(GET, SignedIn(plaid::new)))
-        .route("/plaid_items/{id}", on(DELETE, SignedIn(plaid::delete)))
-        .route("/plaid_items/{id}/edit", on(GET, SignedIn(plaid::edit)))
-        .route(
-            "/plaid_items/{id}/sync",
-            on(POST, SignedIn(plaid::sync_item)),
-        )
-        .route("/webhooks/plaid", on(POST, Public(plaid::webhook_us)))
-        .route("/webhooks/plaid_eu", on(POST, Public(plaid::webhook_eu)))
         .route("/accounts", on(GET, SignedIn(accounts::index)))
         .route("/accounts/new", on(GET, SignedIn(account_form::kinds)))
         .route("/accounts/sync_all", on(POST, SignedIn(accounts::sync_all)))

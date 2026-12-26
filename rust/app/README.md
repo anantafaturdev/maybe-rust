@@ -70,18 +70,6 @@ With an AI service, people can ask questions about their data in a chat, and rul
 
 The chat sends the question, the last 20 messages and whatever the model looks up in the data of the household: accounts, balances, income, expenses and transactions.
 
-### Bank connections
-
-With keys of [Plaid](https://plaid.com), accounts of a bank can be linked under "Add account". Their transactions, investments and loan details are imported when Plaid says there is something new, and when you press Sync. The keys are your own, and Plaid charges for real banks.
-
-| Variable | Default | |
-|---|---|---|
-| `PLAID_CLIENT_ID`, `PLAID_SECRET` | | Banks in the US and Canada |
-| `PLAID_EU_CLIENT_ID`, `PLAID_EU_SECRET` | | Banks in the EU, for households in another country than the US or Canada |
-| `PLAID_ENV` | `sandbox` | `sandbox`, `development` or `production` |
-
-Plaid calls `https://APP_DOMAIN/webhooks/plaid` (`/webhooks/plaid_eu` for the EU), and some banks send the browser back to `https://APP_DOMAIN/accounts`, so that address has to be allowed in the Plaid dashboard. Access tokens are stored encrypted with the `.secret` file (see Data): without it, banks have to be linked again.
-
 ### API
 
 Programs use `/api/v1`, with the same addresses and answers as the Rails app: accounts, transactions, usage, chats and messages. They send a key from Settings, API Key, in the `X-Api-Key` header, or a token of OAuth as `Authorization: Bearer`.

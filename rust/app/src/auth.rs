@@ -1,7 +1,6 @@
 //! Passwords, two-factor codes, and signed cookies and links.
 
 pub mod password;
-pub mod seal;
 pub mod token;
 pub mod totp;
 

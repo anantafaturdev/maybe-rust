@@ -79,14 +79,6 @@ impl Secret {
         (expires == 0 || clock::unix(clock::now()) < expires).then(|| value.to_owned())
     }
 
-    /// A key of its own for something else than signing.
-    pub fn derive(&self, label: &str) -> [u8; 32] {
-        let mut mac = self.hmac();
-        mac.update(b"derive\0");
-        mac.update(label.as_bytes());
-        mac.finalize().into_bytes().into()
-    }
-
     /// A short summary of something secret. Put in a token, it makes the token stop working when that changes.
     pub fn fingerprint(&self, secret: &str) -> String {
         let mut mac = self.hmac();

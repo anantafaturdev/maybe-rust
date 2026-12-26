@@ -21,8 +21,6 @@ pub struct Config {
     pub sender: String,
     /// Where uploaded files are kept. Next to the database if nothing else is said.
     pub storage: Option<PathBuf>,
-    /// Uploaded files go here instead of the folder, if set.
-    pub bucket: Option<Bucket>,
     pub smtp: Option<Smtp>,
     /// Emails about payments are read if this is set.
     pub gmail: Option<Gmail>,
@@ -59,19 +57,6 @@ pub struct Gmail {
     pub host: String,
     pub port: u16,
     pub tls: bool,
-}
-
-/// A bucket of S3, R2 or a server that speaks like them.
-#[derive(Clone)]
-pub struct Bucket {
-    /// `amazon` or `cloudflare`, the names in `config/storage.yml` of the Rails app.
-    pub service: String,
-    /// Such as `https://s3.us-east-1.amazonaws.com`.
-    pub endpoint: String,
-    pub region: String,
-    pub name: String,
-    pub access_key: String,
-    pub secret_key: String,
 }
 
 #[derive(Clone)]
@@ -127,7 +112,6 @@ impl Config {
         });
         Ok(Self {
             ai,
-            bucket: bucket()?,
             gmail,
             port,
             base_url: format!("{scheme}://{domain}"),
@@ -152,49 +136,6 @@ pub fn database_path() -> Option<PathBuf> {
 
 fn text(name: &str) -> Option<String> {
     env::var(name).ok().filter(|value| !value.is_empty())
-}
-
-/// Where ACTIVE_STORAGE_SERVICE says that files go, with the names of the Rails app.
-fn bucket() -> Result<Option<Bucket>> {
-    let required =
-        |name: &str| text(name).ok_or_else(|| Error::Message(format!("{name} must be set")));
-    let service = text("ACTIVE_STORAGE_SERVICE").unwrap_or_else(|| "local".into());
-    let bucket = match service.as_str() {
-        "local" => return Ok(None),
-        "amazon" => {
-            let region = text("S3_REGION").unwrap_or_else(|| "us-east-1".into());
-            Bucket {
-                endpoint: text("S3_ENDPOINT")
-                    .unwrap_or_else(|| format!("https://s3.{region}.amazonaws.com")),
-                region,
-                name: required("S3_BUCKET")?,
-                access_key: required("S3_ACCESS_KEY_ID")?,
-                secret_key: required("S3_SECRET_ACCESS_KEY")?,
-                service,
-            }
-        }
-        "cloudflare" => Bucket {
-            endpoint: match text("S3_ENDPOINT") {
-                Some(endpoint) => endpoint,
-                None => format!(
-                    "https://{}.r2.cloudflarestorage.com",
-                    required("CLOUDFLARE_ACCOUNT_ID")?
-                ),
-            },
-            region: "auto".into(),
-            name: required("CLOUDFLARE_BUCKET")?,
-            access_key: required("CLOUDFLARE_ACCESS_KEY_ID")?,
-            secret_key: required("CLOUDFLARE_SECRET_ACCESS_KEY")?,
-            service,
-        },
-        _ => return Err("ACTIVE_STORAGE_SERVICE must be local, amazon or cloudflare".into()),
-    };
-    // Without encryption, the files could be read and changed on the way.
-    let is_local = bucket.endpoint.starts_with("http://127.0.0.1:");
-    if !bucket.endpoint.starts_with("https://") && !is_local {
-        return Err("S3_ENDPOINT must start with https://".into());
-    }
-    Ok(Some(bucket))
 }
 
 fn number(name: &str, default: u16) -> Result<u16> {

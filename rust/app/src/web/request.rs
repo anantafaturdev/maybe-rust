@@ -333,8 +333,8 @@ pub enum Handler {
     Password(fn(&mut Request) -> Result<Response>),
     /// Others are sent to the sign-in page, and new users to the first-time setup.
     SignedIn(fn(&mut Request, &Current) -> Result<Response>),
-    /// The same, for what may ask another server: for a price, or for a file in a bucket. Only a few are done at a
-    /// time, and the others wait without a thread, so that a slow server does not stop the other pages.
+    /// The same, for what may ask another server for a price. Only a few are done at a time, and the others wait
+    /// without a thread, so that a slow server does not stop the other pages.
     Outside(fn(&mut Request, &Current) -> Result<Response>),
 }
 

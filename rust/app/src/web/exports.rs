@@ -179,7 +179,7 @@ fn make(app: &App, family: &Family, export: &Export) -> Result<()> {
         app.storage.put(&key, &path)?;
         let filename = export.filename();
         let new = attachment::New {
-            service: app.storage.service(),
+            service: storage::SERVICE,
             key: &key,
             filename: &filename,
             content_type: "application/zip",

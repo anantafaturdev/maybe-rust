@@ -213,7 +213,7 @@ fn save_picture(request: &Request, user: &User) -> Result<bool> {
             let key = storage::new_key()?;
             app.storage.put(&key, &upload.path)?;
             let new = attachment::New {
-                service: app.storage.service(),
+                service: storage::SERVICE,
                 key: &key,
                 filename: &upload.filename,
                 content_type,

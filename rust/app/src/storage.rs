@@ -1,26 +1,24 @@
-//! Uploaded files, in a folder or in a bucket of S3 or R2. Names are laid out like those of Active Storage, so that
-//! the files of the Rails app can be copied over, or left in their bucket, as they are.
+//! Uploaded files, in a folder. Names are laid out like those of Active Storage, so that the files of the Rails app
+//! can be copied over as they are.
 
 use std::fs::{self, DirBuilder, File, OpenOptions};
-use std::io::{self, Read};
+use std::io;
 use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt};
 use std::path::{Path, PathBuf};
 
 use crate::auth::random;
-use crate::config::Bucket;
 use crate::error::{Error, Result};
 
-mod s3;
+/// What the database calls the place of a file, as Active Storage does.
+pub const SERVICE: &str = "local";
 
-pub enum Storage {
-    Folder(PathBuf),
-    Bucket(Bucket),
-}
+/// The folder.
+pub struct Storage(pub PathBuf);
 
 /// A file that is read a part at a time, because an export can be large.
 pub struct Stored {
-    pub length: Option<u64>,
-    pub content: Box<dyn Read + Send>,
+    pub length: u64,
+    pub content: File,
 }
 
 /// A new name for a file.
@@ -34,7 +32,7 @@ pub fn new_key() -> Result<String> {
         .collect())
 }
 
-/// Only letters and digits, so that a name can never lead out of the folder or the bucket.
+/// Only letters and digits, so that a name can never lead out of the folder.
 fn check(key: &str) -> Result<()> {
     if key.len() >= 4 && key.bytes().all(|b| b.is_ascii_alphanumeric()) {
         Ok(())
@@ -53,24 +51,9 @@ fn path(root: &Path, key: &str) -> Result<PathBuf> {
 }
 
 impl Storage {
-    /// What the database calls the place of a file, as Active Storage does.
-    pub fn service(&self) -> &str {
-        match self {
-            Self::Folder(_) => "local",
-            Self::Bucket(bucket) => &bucket.service,
-        }
-    }
-
-    /// Copies the file in. In a folder, only the app can read it.
+    /// Copies the file in. Only the app can read it.
     pub fn put(&self, key: &str, source: &Path) -> Result<()> {
-        let root = match self {
-            Self::Folder(root) => root,
-            Self::Bucket(bucket) => {
-                check(key)?;
-                return s3::put(bucket, key, source);
-            }
-        };
-        let path = path(root, key)?;
+        let path = path(&self.0, key)?;
         if let Some(folder) = path.parent() {
             DirBuilder::new()
                 .recursive(true)
@@ -90,30 +73,18 @@ impl Storage {
     }
 
     pub fn open(&self, key: &str) -> Result<Stored> {
-        match self {
-            Self::Folder(root) => {
-                let path = path(root, key)?;
-                let file =
-                    File::open(&path).map_err(|error| Error::from(error).at(path.display()))?;
-                Ok(Stored {
-                    length: Some(file.metadata()?.len()),
-                    content: Box::new(file),
-                })
-            }
-            Self::Bucket(bucket) => {
-                check(key)?;
-                s3::get(bucket, key)
-            }
-        }
+        let path = path(&self.0, key)?;
+        let file = File::open(&path).map_err(|error| Error::from(error).at(path.display()))?;
+        Ok(Stored {
+            length: file.metadata()?.len(),
+            content: file,
+        })
     }
 
     /// Removes files. One that cannot be removed is only logged, because nothing points at it any more.
     pub fn delete_all(&self, keys: &[String]) {
         for key in keys {
-            let removed = match self {
-                Self::Folder(root) => path(root, key).and_then(|path| Ok(fs::remove_file(path)?)),
-                Self::Bucket(bucket) => check(key).and_then(|()| s3::delete(bucket, key)),
-            };
+            let removed = path(&self.0, key).and_then(|path| Ok(fs::remove_file(path)?));
             if let Err(error) = removed {
                 eprintln!("a stored file was not removed: {error}");
             }
@@ -123,12 +94,14 @@ impl Storage {
 
 #[cfg(test)]
 mod tests {
+    use std::io::Read;
+
     use super::*;
 
     #[test]
     fn files_stay_in_the_folder() {
         let root = std::env::temp_dir().join(format!("app-storage-{}", std::process::id()));
-        let storage = Storage::Folder(root.clone());
+        let storage = Storage(root.clone());
         let source = root.with_extension("source");
         std::fs::write(&source, "content").unwrap();
         let key = new_key().unwrap();
@@ -137,7 +110,7 @@ mod tests {
         let mut stored = storage.open(&key).unwrap();
         let mut content = String::new();
         stored.content.read_to_string(&mut content).unwrap();
-        assert_eq!((stored.length, content.as_str()), (Some(7), "content"));
+        assert_eq!((stored.length, content.as_str()), (7, "content"));
         storage.delete_all(std::slice::from_ref(&key));
         assert!(storage.open(&key).is_err());
         for bad in ["", "ab", "../../etc/passwd", "ab/cd/efgh"] {

@@ -1,6 +1,9 @@
 //! Runs the real server and talks to it over HTTP, for what the browser tests in `rust/e2e` cannot try: forged
 //! cookies, a restart, links and codes that are used twice, and requests that no page offers.
 
+#[path = "web/accounts.rs"]
+mod accounts;
+
 use std::collections::BTreeMap;
 use std::fs;
 use std::io::{BufRead, BufReader, Read, Write};
@@ -84,6 +87,7 @@ impl Drop for Server {
 }
 
 fn run(file: &Path, smtp_port: u16) -> (Child, u16) {
+    let prices = format!("http://127.0.0.1:{}", fake_price_server());
     let mut process = Command::new(env!("CARGO_BIN_EXE_app"))
         .arg("serve")
         .arg(file)
@@ -96,6 +100,8 @@ fn run(file: &Path, smtp_port: u16) -> (Child, u16) {
         .envs([
             ("SMTP_ADDRESS", "127.0.0.1"),
             ("SMTP_PORT", &smtp_port.to_string()),
+            ("BITCOIN_PRICE_URL", &prices),
+            ("ETF_PRICE_URL", &prices),
         ])
         .stdout(Stdio::piped())
         .stderr(Stdio::null())
@@ -110,6 +116,45 @@ fn run(file: &Path, smtp_port: u16) -> (Child, u16) {
         process,
         address.rsplit_once(':').unwrap().1.parse().unwrap(),
     )
+}
+
+/// A bitcoin costs 1.6 billion rupiah, a share 300.50 dollars, and a dollar 16,000 rupiah. There is no price for a
+/// fund called DOWN.
+fn fake_price_server() -> u16 {
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = listener.local_addr().unwrap().port();
+    std::thread::spawn(move || {
+        for connection in listener.incoming() {
+            let mut connection = connection.unwrap();
+            let lines = BufReader::new(connection.try_clone().unwrap()).lines();
+            let lines = lines.map_while(Result::ok);
+            let request: Vec<_> = lines.take_while(|line| !line.is_empty()).collect();
+            let path = request.first().map_or("", String::as_str);
+            let chart = |price| {
+                format!(r#"{{"chart":{{"result":[{{"meta":{{"regularMarketPrice":{price}}}}}]}}}}"#)
+            };
+            let (status, body) = if path.contains("DOWN") {
+                ("503 Service Unavailable", "{}".to_owned())
+            } else if path.contains("bitcoin") {
+                ("200 OK", r#"{"bitcoin":{"idr":1600000000}}"#.to_owned())
+            } else {
+                (
+                    "200 OK",
+                    chart(if path.contains("USDIDR%3DX") {
+                        "16000"
+                    } else {
+                        "300.5"
+                    }),
+                )
+            };
+            let length = body.len();
+            let _ = write!(
+                connection,
+                "HTTP/1.1 {status}\r\nContent-Length: {length}\r\nConnection: close\r\n\r\n{body}"
+            );
+        }
+    });
+    port
 }
 
 /// Accepts every message and passes on its text.

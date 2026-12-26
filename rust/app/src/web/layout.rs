@@ -1,9 +1,10 @@
 //! The frame around most pages: navigation, the list of accounts, and the place for the chat.
 
+use askama::Template;
 use rusqlite::Connection;
 
 use super::request::{Current, Request, redirect};
-use super::ui::Page;
+use super::ui::{self, Page};
 use crate::error::Result;
 use crate::model::balance_sheet::{BalanceSheet, Group};
 use crate::model::session;
@@ -93,6 +94,40 @@ impl<'a> Layout<'a> {
             (name, to, icon, is_here)
         })
     }
+}
+
+/// A page with nothing but a dialog, for whoever opens its address directly or sends it with a mistake.
+#[derive(Template)]
+#[template(path = "layouts/dialog.html")]
+struct DialogPage<'a> {
+    page: Page<'a>,
+    layout: Layout<'a>,
+    dialog: String,
+}
+
+/// Shows a dialog. The open page only gets the dialog itself, and puts it into one of its frames.
+pub fn show_dialog(
+    request: &Request,
+    current: &Current,
+    status: StatusCode,
+    breadcrumbs: &'static [&'static str],
+    dialog: &impl Template,
+) -> Result<Response> {
+    if request.frame().is_some() {
+        return ui::show_with(status, dialog);
+    }
+    let dialog = dialog.render()?;
+    let load = |db: &Connection| Layout::load(db, request, current, breadcrumbs);
+    let layout = request.app.db.read(load)?;
+    let page = request.page(Some(current));
+    ui::show_with(
+        status,
+        &DialogPage {
+            page,
+            layout,
+            dialog,
+        },
+    )
 }
 
 fn known_tab(name: Option<&str>) -> Option<&'static str> {

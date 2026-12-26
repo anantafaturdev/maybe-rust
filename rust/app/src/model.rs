@@ -2,22 +2,28 @@
 //! called inside `Pool::write`, so that it happens completely or not at all.
 
 pub mod account;
+pub mod activity;
 pub mod balance;
 pub mod balance_sheet;
 pub mod cashflow;
+pub mod details;
+pub mod entry;
 pub mod exchange_rate;
 pub mod family;
 pub mod holding;
 pub mod invitation;
 pub mod options;
 pub mod period;
+pub mod portfolio;
 pub mod series;
 pub mod session;
 pub mod setting;
 pub mod sync;
+pub mod trade;
 pub mod transfer;
 pub mod typical_month;
 pub mod user;
+pub mod valuation;
 
 use jiff::civil::Date;
 use rusqlite::Row;

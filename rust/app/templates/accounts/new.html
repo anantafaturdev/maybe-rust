@@ -1,0 +1,7 @@
+{% import "ui.html" as ui %}
+{% import "dialogs.html" as dialogs %}
+{% call dialogs::chooser("What would you like to add?", "") %}
+{% for kind in kinds.iter() %}
+<a class="flex items-center gap-4 w-full text-center focus:outline-hidden hover:bg-surface-hover focus:bg-surface-hover fg-primary border border-transparent px-2 rounded-lg p-2" href="/{{ kind.path }}/new?step=method_select{{ back }}">{% call ui::filled_icon(kind.icon, kind.color) %}{% endcall %} {{ kind.one }}</a>
+{% endfor %}
+{% endcall %}

@@ -2,14 +2,14 @@
 //! transactions by hand.
 
 use askama::Template;
-use axum::http::header::CONTENT_TYPE;
-use axum::response::{IntoResponse, Response};
+use axum::http::StatusCode;
+use axum::response::Response;
 use rusqlite::Connection;
 
 use super::access::missing;
-use super::layout::Layout;
+use super::layout::show_dialog;
 use super::request::{Current, Request, redirect};
-use super::ui::{self, Page};
+use super::ui;
 use crate::error::Result;
 use crate::id::Id;
 use crate::model::account::Account;
@@ -25,29 +25,12 @@ pub const METHODS: [(&str, &str); 2] = [
 ];
 
 #[derive(Template)]
-#[template(path = "transfers/show.html")]
-struct ShowPage<'a> {
-    page: Page<'a>,
-    layout: Layout<'a>,
-    dialog: Drawer<'a>,
-}
-
-/// Only the drawer, for the page that is already open.
-#[derive(Template)]
 #[template(path = "transfers/drawer.html")]
 struct Drawer<'a> {
     transfer: Transfer,
     locale: &'a str,
     /// Empty if this transfer has no category.
     categories: Vec<(String, String)>,
-}
-
-#[derive(Template)]
-#[template(path = "transfers/match.html")]
-struct MatchPage<'a> {
-    page: Page<'a>,
-    layout: Layout<'a>,
-    dialog: MatchDialog,
 }
 
 #[derive(Template)]
@@ -70,7 +53,7 @@ impl Drawer<'_> {
     }
 
     fn date(&self, side: &Side) -> String {
-        side.date.strftime("%B %d, %Y").to_string()
+        ui::long_date(side.date)
     }
 
     fn category(&self) -> String {
@@ -82,7 +65,6 @@ impl Drawer<'_> {
 pub fn show(request: &mut Request, current: &Current) -> Result<Response> {
     let family = &current.family;
     let id = request.text("id").parse::<Id>().ok();
-    let is_frame = request.frame() == Some("drawer");
     let found = request.app.db.read(|db| {
         let Some(transfer) = find(db, current, id)? else {
             return Ok(None);
@@ -92,25 +74,18 @@ pub fn show(request: &mut Request, current: &Current) -> Result<Response> {
             categories.push((String::new(), "Uncategorized".to_owned()));
             categories.extend(transfer::expense_categories(db, family.id)?);
         }
-        let layout = match is_frame {
-            true => None,
-            false => Some(Layout::load(db, request, current, &["Home", "Transfer"])?),
-        };
-        let dialog = Drawer {
+        Ok(Some(Drawer {
             transfer,
             locale: &family.locale,
             categories,
-        };
-        Ok(Some((dialog, layout)))
+        }))
     })?;
     match found {
         None => missing(request, current),
-        Some((dialog, None)) => ui::show(&dialog),
-        Some((dialog, Some(layout))) => ui::show(&ShowPage {
-            page: request.page(Some(current)),
-            layout,
-            dialog,
-        }),
+        Some(dialog) => {
+            let path = &["Home", "Transfer"];
+            show_dialog(request, current, StatusCode::OK, path, &dialog)
+        }
     }
 }
 
@@ -157,8 +132,7 @@ pub fn update(request: &mut Request, current: &Current) -> Result<Response> {
     }
     // The drawer saves by itself while somebody types, and has to stay open.
     if status.is_none() && request.wants_stream() {
-        let headers = [(CONTENT_TYPE, "text/vnd.turbo-stream.html; charset=utf-8")];
-        return Ok((headers, "").into_response());
+        return Ok(ui::stream(""));
     }
     request.notice("Transfer updated");
     redirect(&request.back_or(TRANSACTIONS))
@@ -200,7 +174,6 @@ fn describe(side: &Side, locale: &str) -> String {
 
 pub fn match_page(request: &mut Request, current: &Current) -> Result<Response> {
     let family = &current.family;
-    let is_frame = request.frame() == Some("modal");
     let found = request.app.db.read(|db| {
         let Some(one) = side(db, current, request.text("id"))? else {
             return Ok(None);
@@ -218,31 +191,19 @@ pub fn match_page(request: &mut Request, current: &Current) -> Result<Response> 
         }
         let accounts = Account::visible_in(db, family.id)?.into_iter();
         let accounts = accounts.filter(|account| account.id != one.account.id);
-        let dialog = MatchDialog {
+        Ok(Some(MatchDialog {
             text: describe(&one, &family.locale),
             candidates,
             accounts: accounts.map(|a| (a.id.to_string(), a.name)).collect(),
             one,
-        };
-        let layout = match is_frame {
-            true => None,
-            false => Some(Layout::load(
-                db,
-                request,
-                current,
-                &["Home", "Match transfer"],
-            )?),
-        };
-        Ok(Some((dialog, layout)))
+        }))
     })?;
     match found {
         None => missing(request, current),
-        Some((dialog, None)) => ui::show(&dialog),
-        Some((dialog, Some(layout))) => ui::show(&MatchPage {
-            page: request.page(Some(current)),
-            layout,
-            dialog,
-        }),
+        Some(dialog) => {
+            let path = &["Home", "Match transfer"];
+            show_dialog(request, current, StatusCode::OK, path, &dialog)
+        }
     }
 }
 

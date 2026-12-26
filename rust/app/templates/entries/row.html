@@ -1,0 +1,62 @@
+{% import "ui.html" as ui %}
+{% import "transfers/parts.html" as transfers %}
+{# One entry in the list of an account. #}
+{% macro badge(name, color, icon) %}
+<div><span class="flex items-center gap-1 text-sm font-medium rounded-full px-1.5 py-1 border truncate" style="background-color: color-mix(in oklab, {{ color }} 10%, transparent); border-color: color-mix(in oklab, {{ color }} 10%, transparent); color: {{ color }};">{% if !icon.is_empty() %}{{ crate::web::ui::icon(icon, "w-4 h-4 text-current") }}{% endif %}{{ name }}</span></div>
+{% endmacro %}
+<turbo-frame id="entry_{{ entry.id }}">
+{% match entry.kind %}
+{% when Kind::Valuation with { is_opening } %}
+<div class="p-4 grid grid-cols-12 items-center text-primary text-sm font-medium">
+  <div class="col-span-8 flex items-center gap-3">
+    {% if *is_opening %}{% call mark("plus", "#D444F1") %}{% endcall %}{% else %}{% call mark("minus", "var(--color-gray)") %}{% endcall %}{% endif %}
+    <div class="truncate text-primary"><a class="hover:underline" data-turbo-frame="drawer" data-turbo-prefetch="false" href="/valuations/{{ entry.id }}">{{ entry.name }}</a></div>
+  </div>
+  <div class="col-span-4 justify-self-end"><p class="font-bold text-sm text-primary">{{ self.money(entry.amount) }}</p></div>
+</div>
+{% when Kind::Trade with { .. } %}
+<div class="grid grid-cols-12 items-center text-sm font-medium p-4 {% if entry.excluded %}text-gray-400 bg-gray-25{% else %}text-primary{% endif %}">
+  <div class="col-span-8 flex items-center gap-2 min-w-0">
+    {% call ui::letter(entry.name) %}{% endcall %}
+    <div class="truncate"><a class="hover:underline" data-turbo-frame="drawer" data-turbo-prefetch="false" href="/trades/{{ entry.id }}">{{ entry.name }}</a></div>
+  </div>
+  <div class="col-span-2 flex items-center">{% call badge("Trade", "#e99537", "") %}{% endcall %}</div>
+  <div class="col-span-2 justify-self-end font-medium text-sm">{% call amount() %}{% endcall %}</div>
+</div>
+{% when Kind::Transaction with { kind, category, transfer } %}
+<div data-entry-id="{{ entry.id }}" data-entry-date="{{ entry.date }}" class="grid grid-cols-12 items-center text-primary text-sm font-medium p-4 {% if entry.excluded %}opacity-50 text-gray-400{% endif %}">
+  <div class="pr-4 lg:pr-10 flex items-center gap-2 col-span-8 min-w-0">
+    {% call ui::letter(entry.name) %}{% endcall %}
+    <div class="truncate space-y-0.5">
+      <div class="flex items-center gap-1 min-w-0">
+        <div class="truncate flex-shrink"><a class="hover:underline" data-turbo-frame="drawer" data-turbo-prefetch="false" href="{% if let Some(transfer) = transfer %}/transfers/{{ transfer.id }}{% else %}/transactions/{{ entry.id }}{% endif %}">{{ entry.name }}</a></div>
+        <div class="flex items-center gap-1 flex-shrink-0">
+          {% if kind == "one_time" %}<span class="text-orange-500" title="One-time {% if entry.amount < Amount::ZERO %}income{% else %}expense{% endif %} (excluded from averages)">{{ crate::web::ui::icon("asterisk", "w-4 h-4 text-current") }}</span>{% endif %}
+          {% if let Some(transfer) = transfer %}{% call transfers::status(transfer.id, transfer.is_confirmed, account.kind.is_liability) %}{% endcall %}{% endif %}
+        </div>
+      </div>
+      <div class="lg:hidden text-secondary text-xs font-normal flex items-center gap-1 min-w-0">{% call category_badge(kind, category) %}{% endcall %}<span>•</span><span class="truncate">{{ account.name }}</span></div>
+      <div class="text-secondary text-xs font-normal hidden lg:block">{% if kind == "loan_payment" %}Loan Payment • {% else if kind == "cc_payment" %}Payment • {% else if kind == "funds_movement" %}Transfer • {% endif %}{{ account.name }}</div>
+    </div>
+  </div>
+  <div class="hidden lg:flex items-center gap-1 col-span-2">{% call category_badge(kind, category) %}{% endcall %}</div>
+  <div class="col-span-2 ml-auto text-right">{% call amount() %}{% endcall %}</div>
+</div>
+{% endmatch %}
+</turbo-frame>
+
+{% macro mark(icon, color) %}
+<div style="background-color: color-mix(in oklab, {{ color }} 10%, transparent); border-color: color-mix(in oklab, {{ color }} 10%, transparent); color: {{ color }};" class="flex justify-center items-center shrink-0 w-6 h-6 rounded-full border">{{ crate::web::ui::icon(icon, "w-4 h-4 text-current") }}</div>
+{% endmacro %}
+
+{# From the view of the account: money that comes in is positive. #}
+{% macro amount() %}
+<p{% if entry.amount < Amount::ZERO %} class="text-green-600"{% endif %}>{{ self.money(-entry.amount) }}</p>
+{% endmacro %}
+
+{% macro category_badge(kind, category) %}
+{% if let Some(category) = category %}{% call badge(category.name, category.color, category.icon) %}{% endcall %}
+{% else if kind == "funds_movement" %}{% call badge("Transfer", "#444CE7", "arrow-right-left") %}{% endcall %}
+{% else if kind == "cc_payment" %}{% call badge("Payment", "#db5a54", "arrow-right") %}{% endcall %}
+{% else %}{% call badge("Uncategorized", "#737373", "circle-dashed") %}{% endcall %}{% endif %}
+{% endmacro %}

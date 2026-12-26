@@ -1,0 +1,91 @@
+{% extends "layouts/app.html" %}
+{% import "ui.html" as ui %}
+{% import "dashboard/parts.html" as parts %}
+{% block content %}
+<div class="space-y-4 pb-32">
+  <header class="flex items-center gap-4">
+    <div class="flex items-center gap-3 overflow-hidden">
+      {% call ui::account_logo(account, "w-9 h-9") %}{% endcall %}
+      <div class="truncate">
+        <div class="flex items-center gap-3">
+          <h2 class="font-medium text-xl truncate">{{ account.name }}</h2>
+          {% if account.status == Status::Draft %}<a class="font-medium whitespace-nowrap inline-flex items-center gap-1 rounded-md px-2 py-1 text-sm text-primary border border-secondary bg-transparent hover:bg-surface-hover" data-turbo-frame="modal" href="{{ account.edit_path() }}">Complete setup</a>{% endif %}
+        </div>
+        {% if !address.is_empty() %}<p class="text-sm text-secondary">{{ address }}</p>{% endif %}
+      </div>
+    </div>
+    <div class="flex items-center gap-1 ml-auto">
+      <form class="button_to" method="post" action="/accounts/{{ account.id }}/sync"><button aria-label="Sync" title="Sync" class="inline-flex items-center justify-center w-8 h-8 rounded-md hover:bg-gray-100 theme-dark:hover:bg-gray-700" data-turbo-submits-with="…">{{ crate::web::ui::icon("refresh-cw", "w-4 h-4 fg-gray") }}</button></form>
+      {% call ui::menu("account-menu") %}
+      {% call ui::menu_link("pencil-line", "Edit", account.edit_path()) %}{% endcall %}
+      {% if !account.is_linked %}
+      <div class="px-1"><form class="button_to" method="post" action="/accounts/{{ account.id }}"><input type="hidden" name="_method" value="delete"><button class="flex items-center gap-2 p-2 rounded-md w-full hover:bg-red-tint-5 theme-dark:hover:bg-red-tint-10" data-turbo-confirm="{{ crate::web::ui::confirm_delete("account") }}">{{ crate::web::ui::icon("trash-2", "w-5 h-5 text-destructive") }}<span class="text-sm text-destructive">Delete account</span></button></form></div>
+      {% endif %}
+      {% endcall %}
+    </div>
+  </header>
+
+  {% let trend = series.trend() %}
+  <div id="chart_account_{{ account.id }}" class="bg-container shadow-border-xs rounded-xl space-y-2">
+    <div class="flex justify-between flex-col-reverse lg:flex-row gap-2 px-4 pt-4 mb-2">
+      <div class="space-y-2 w-full">
+        <div class="flex items-center gap-1">
+          <p class="text-sm font-medium text-secondary">{{ self.chart_title() }}</p>
+          {% if account.kind.has_trades() %}
+          {% call ui::tooltip("right") %}<p>The total portfolio balance is the sum of brokerage cash (available for trading) and the current market value of your holdings.</p>
+          <dl class="pt-3">
+            <div class="flex gap-4"><dt class="text-gray-300">Cash</dt><dd class="ml-auto">{{ account.cash.format_with(currency, 0) }}</dd></div>
+            <div class="flex gap-4"><dt class="text-gray-300">Holdings</dt><dd class="ml-auto">{{ (account.balance - account.cash).format_with(currency, 0) }}</dd></div>
+            <div class="flex gap-4 mt-2 pt-2 border-t border-secondary"><dt class="text-gray-300">Portfolio balance</dt><dd class="ml-auto font-bold">{{ account.balance.format_with(currency, 0) }}</dd></div>
+          </dl>{% endcall %}
+          {% endif %}
+        </div>
+        <div class="flex flex-row gap-2 items-baseline">
+          <p class="text-primary text-3xl font-medium truncate">{{ self.shown_balance() }}</p>
+          {% if !converted.is_empty() %}<p class="text-sm font-medium text-secondary">{{ converted }}</p>{% endif %}
+        </div>
+      </div>
+      <form action="/accounts/{{ account.id }}" method="get" data-controller="auto-submit-form">
+        <input type="hidden" name="tab" value="{{ tab }}">
+        <div class="flex items-center gap-2">
+          {% if account.kind.has_trades() %}
+          <select name="chart_view" aria-label="Chart" class="bg-container border border-secondary rounded-lg text-sm pr-7 cursor-pointer text-primary focus:outline-hidden focus:ring-0" data-auto-submit-form-target="auto">
+            {% for (key, label, value) in PARTS.iter() %}<option value="{{ key }}"{% if *value == part %} selected{% endif %}>{{ label }}</option>
+            {% endfor %}</select>
+          {% endif %}
+          {% call parts::period_select("period", period.key) %}{% endcall %}
+        </div>
+      </form>
+    </div>
+    <div class="px-4">{% call ui::trend(trend, period.comparison) %}{% endcall %}</div>
+    <div class="h-64 pb-4"><div id="lineChart" class="w-full h-full" data-controller="time-series-chart" data-time-series-chart-data-value='{{ series.json()|safe }}'></div></div>
+  </div>
+
+  <div class="min-h-[800px]" data-testid="account-details">
+    {% let tabs = self.tabs() %}
+    {% if tabs.len() > 1 %}
+    <div data-controller="DS--tabs" data-DS--tabs-url-param-key-value="tab" data-DS--tabs-nav-btn-active-class="bg-white theme-dark:bg-gray-700 text-primary shadow-sm" data-DS--tabs-nav-btn-inactive-class="text-secondary hover:bg-surface-inset-hover">
+      <nav class="flex bg-surface-inset p-1 rounded-lg mb-4 max-w-fit">
+        {% for (key, name) in tabs.iter() %}<button id="{{ key }}" type="button" class="w-full inline-flex justify-center items-center text-sm font-medium px-2 py-1 rounded-md transition-colors duration-200 px-6 {% if *key == tab %}bg-white theme-dark:bg-gray-700 text-primary shadow-sm{% else %}text-secondary hover:bg-surface-inset-hover{% endif %}" data-id="{{ key }}" data-action="DS--tabs#show" data-DS--tabs-target="navBtn">{{ name }}</button>
+        {% endfor %}
+      </nav>
+      <div data-id="activity" data-DS--tabs-target="panel"{% if tab != "activity" %} class="hidden"{% endif %}>{{ feed|safe }}</div>
+      {% if account.kind.has_trades() %}
+      <div data-id="holdings" data-DS--tabs-target="panel"{% if tab != "holdings" %} class="hidden"{% endif %}>
+        <turbo-frame id="holdings_account_{{ account.id }}" loading="lazy" src="/holdings?account_id={{ account.id }}"><div class="bg-container p-5 shadow-border-xs rounded-xl flex justify-center"><p class="text-secondary animate-pulse text-sm">Loading entries...</p></div></turbo-frame>
+      </div>
+      {% else %}
+      <div data-id="overview" data-DS--tabs-target="panel"{% if tab != "overview" %} class="hidden"{% endif %}>
+        <div class="grid grid-cols-2 lg:grid-cols-3 gap-2">
+          {% for card in cards.iter() %}
+          <div class="rounded-xl bg-container shadow-xs border border-alpha-black-25 p-4"><h4 class="text-secondary text-sm">{{ card.title }}</h4><p class="text-xl font-medium text-primary"{% if !card.color.is_empty() %} style="color: {{ card.color }}"{% endif %}>{{ card.text }}</p></div>
+          {% endfor %}
+        </div>
+        <div class="flex justify-center py-8"><a class="font-medium whitespace-nowrap inline-flex items-center gap-1 rounded-lg px-3 py-2 text-sm text-primary bg-transparent hover:bg-gray-100 theme-dark:hover:bg-gray-700" data-turbo-frame="modal" href="{{ account.edit_path() }}">Edit account details</a></div>
+      </div>
+      {% endif %}
+    </div>
+    {% else %}{{ feed|safe }}{% endif %}
+  </div>
+</div>
+{% endblock %}

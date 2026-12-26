@@ -34,6 +34,25 @@ impl Rate {
         Self(i128::from(units) * 10i128.pow(RATE - STORED))
     }
 
+    /// A number that the database stores in units of 10^-decimals.
+    pub fn of_units(units: i64, decimals: u32) -> Self {
+        Self(i128::from(units) * 10i128.pow(RATE.saturating_sub(decimals)))
+    }
+
+    /// The other way round, rounded half up. None if it does not fit.
+    pub fn units(self, decimals: u32) -> Option<i64> {
+        let step = 10i128.pow(RATE.saturating_sub(decimals));
+        i64::try_from((self.0 + step / 2) / step).ok()
+    }
+
+    /// Both rates after each other. The last decimals are cut off.
+    pub fn and(self, other: Self) -> Option<Self> {
+        // Half of the decimals first, so that prices in the millions still fit.
+        let half = 10i128.pow(RATE / 2);
+        let product = (self.0 / half).checked_mul(other.0 / half)?;
+        Some(Self(product))
+    }
+
     /// Reads a plain decimal number, as Postgres and Rails write it.
     pub fn parse(text: &str) -> Option<Self> {
         let (whole, decimals) = text.split_once('.').unwrap_or((text, ""));
@@ -56,6 +75,23 @@ impl Rate {
 impl FromSql for Rate {
     fn column_result(value: ValueRef<'_>) -> FromSqlResult<Self> {
         Self::parse(value.as_str()?).ok_or(FromSqlError::InvalidType)
+    }
+}
+
+/// The exact number without zeros at the end, as a form field shows it.
+impl fmt::Display for Rate {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let decimals = format!("{:018}", self.0.unsigned_abs() % Self::ONE.0.unsigned_abs());
+        let sign = if self.0 < 0 { "-" } else { "" };
+        write!(
+            f,
+            "{sign}{}",
+            self.0.unsigned_abs() / Self::ONE.0.unsigned_abs()
+        )?;
+        match decimals.trim_end_matches('0') {
+            "" => Ok(()),
+            decimals => write!(f, ".{decimals}"),
+        }
     }
 }
 
@@ -85,8 +121,19 @@ impl Amount {
         Ok(result.ok_or("an amount is too large for its exchange rate")?)
     }
 
+    /// Reads a number from a form field of the type `number`. Browsers send it with a decimal point, and without
+    /// anything else, whatever the language is.
+    pub fn plain(text: &str) -> Option<Self> {
+        let (is_negative, text) = without_minus(text.trim());
+        let amount = Self::ONE.times(Rate::parse(text)?).ok()?.round();
+        if amount.0 > MAX_TYPED * Self::ONE.0 {
+            return None;
+        }
+        Some(if is_negative { -amount } else { amount })
+    }
+
     /// Reads what somebody typed or pasted into a form: `Rp 1.250.000,50`, `Rp32.200`, `32.200,-` or `1250000.50`.
-    /// This is the only place that does it, so that nothing reads an amount a second time in another way.
+    /// This is the only place that does it for text, so that nothing reads an amount a second time in another way.
     ///
     /// Points and commas are both accepted, because phones and banks do not follow the currency. Three digits after
     /// the only one are thousands, unless the currency itself has three decimals.
@@ -165,6 +212,25 @@ impl Amount {
         let (_, digits) = self.rounded(STORED);
         let stored = i128::try_from(digits).unwrap_or(i128::MAX);
         Self(stored.saturating_mul(Rate::ONE.0 * self.0.signum()))
+    }
+
+    /// Without decimals.
+    pub fn round_to_whole(self) -> Self {
+        let (_, whole) = self.rounded(0);
+        let whole = i128::try_from(whole).unwrap_or(i128::MAX);
+        Self(whole.saturating_mul(Self::ONE.0 * self.0.signum()))
+    }
+
+    /// As the value of a form field, with the usual decimals of the currency.
+    pub fn for_field(self, currency: &Currency) -> String {
+        let (is_negative, digits) = self.rounded(currency.precision);
+        let unit = 10u128.pow(currency.precision);
+        let sign = if is_negative { "-" } else { "" };
+        if currency.precision == 0 {
+            return format!("{sign}{digits}");
+        }
+        let width = currency.precision as usize;
+        format!("{sign}{}.{:0>width$}", digits / unit, digits % unit)
     }
 
     /// Whether it is 95% to 105% of a positive amount.
@@ -308,6 +374,18 @@ impl Currency {
         text
     }
 
+    /// The smallest amount that a form field accepts.
+    pub fn step(&self) -> String {
+        match self.precision {
+            0 => "1".into(),
+            decimals => format!("0.{:0>width$}", 1, width = decimals as usize),
+        }
+    }
+
+    pub fn precision(&self) -> u32 {
+        self.precision
+    }
+
     pub fn new(code: &str, locale: &str) -> Self {
         let lines = include_str!("data/currency_formats.tsv").lines();
         let known = lines
@@ -373,6 +451,43 @@ mod tests {
         );
         let dutch = Currency::new("EUR", "nl");
         assert_eq!(stored(12_345_600).format(&dutch), "€ 1.234,56");
+    }
+
+    #[test]
+    fn numbers_in_form_fields() {
+        let plain = |text| Amount::plain(text).map(|amount| amount.to_string());
+        assert_eq!(plain("1.234").as_deref(), Some("1.234"), "never thousands");
+        assert_eq!(plain(" -1000.99 ").as_deref(), Some("-1000.99"));
+        assert_eq!(plain("99999999999999").as_deref(), Some("99999999999999.0"));
+        for wrong in ["", "-", "1,5", "abc", "1e5", "--1", "100000000000000"] {
+            assert_eq!(plain(wrong), None, "{wrong}");
+        }
+        let field = |units, code| stored(units).for_field(&Currency::new(code, "en"));
+        assert_eq!(field(10_009_900, "USD"), "1000.99");
+        assert_eq!(field(-500, "USD"), "-0.05");
+        assert_eq!(field(12_345_000, "JPY"), "1235");
+        assert_eq!(Currency::new("USD", "en").step(), "0.01");
+        assert_eq!(Currency::new("JPY", "en").step(), "1");
+        assert_eq!(stored(-25_000).round_to_whole(), stored(-30_000));
+    }
+
+    #[test]
+    fn rates_as_units() {
+        let rate = |text| Rate::parse(text).unwrap();
+        assert_eq!(rate("0.0125").units(8), Some(1_250_000));
+        assert_eq!(rate("0.000000005").units(8), Some(1));
+        assert_eq!(rate("99999999999999").units(8), None);
+        assert_eq!(Rate::of_units(1_250_000, 8).to_string(), "0.0125");
+        assert_eq!(Rate::of_units(3, 0).to_string(), "3");
+        assert_eq!(
+            rate("300.5").and(rate("16000")).unwrap().to_string(),
+            "4808000"
+        );
+        assert!(
+            rate("99999999999999999999")
+                .and(rate("99999999999999999999"))
+                .is_none()
+        );
     }
 
     #[test]

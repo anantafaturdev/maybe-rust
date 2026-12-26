@@ -165,6 +165,8 @@ function smtp(socket) {
 
 const tls = { cert: readFileSync("/tls/fakes.pem"), key: readFileSync("/tls/fakes.key") };
 https.createServer(tls, prices).listen(443);
+// The Rust app does not accept this certificate, because it is that of an authority and of a site at the same time.
+http.createServer(prices).listen(8081);
 http.createServer((req, res) => handle(req, res).catch((e) => json(res, { error: e.message }, 500))).listen(8080);
 net.createServer(smtp).listen(2525);
 console.log("fakes ready");

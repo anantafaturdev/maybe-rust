@@ -1,0 +1,24 @@
+{% import "ui.html" as ui %}
+{% import "dialogs.html" as dialogs %}
+{% call dialogs::modal(self.title()) %}
+<form class="space-y-4" action="{{ self.action() }}" method="post" data-turbo-frame="_top">
+  {% if entry.is_some() %}<input type="hidden" name="_method" value="patch">{% endif %}
+  <input type="hidden" name="entry[account_id]" value="{{ account.id }}">
+  <input type="hidden" name="entry[date]" value="{{ date }}">
+  <input type="hidden" name="entry[amount]" value="{{ preview.total.for_field(currency) }}">
+  <div class="space-y-4 text-sm text-secondary">
+    {% if account.kind.has_trades() %}
+    <p>This will {% if entry.is_some() %}update{% else %}set{% endif %} the account value on <span class="font-medium text-primary">{{ crate::web::ui::long_date(date) }}</span> to:</p>
+    <div class="bg-container rounded-lg p-4 space-y-2 border border-primary">
+      <div class="flex justify-between"><span>Total account value</span><span class="font-medium text-primary">{{ preview.total.format(currency) }}</span></div>
+      <div class="flex justify-between text-xs"><span>Holdings value</span><span>{{ (preview.total - preview.cash).format(currency) }}</span></div>
+      <div class="flex justify-between text-xs"><span>Brokerage cash</span><span class="{% if preview.cash < Amount::ZERO %}text-red-500{% else %}text-green-500{% endif %}">{{ preview.cash.format(currency) }}</span></div>
+    </div>
+    {% else %}
+    <p>{% if entry.is_some() %}Update{% else %}Set{% endif %} {{ self.what() }} on <span class="font-medium text-primary">{{ crate::web::ui::long_date(date) }}</span> to <span class="font-medium text-primary">{{ preview.total.format(currency) }}</span>.</p>
+    {% endif %}
+    <p>All future transactions and balances will be recalculated based on this {% if entry.is_some() %}change{% else %}update{% endif %}.</p>
+  </div>
+  {% if entry.is_some() %}{% call ui::submit("Update") %}{% endcall %}{% else %}{% call ui::submit("Confirm") %}{% endcall %}{% endif %}
+</form>
+{% endcall %}

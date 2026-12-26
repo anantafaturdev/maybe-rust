@@ -9,7 +9,7 @@
     </div>
     <form action="/settings/hosting" method="post" data-controller="auto-submit-form" data-auto-submit-form-trigger-event-value="change">
       <input type="hidden" name="_method" value="patch">
-      {% call ui::toggle(name, checked, disabled) %}{% endcall %}
+      {% call ui::toggle(format!("setting_{name}"), format!("setting[{name}]"), checked, disabled) %}{% endcall %}
     </form>
   </div>
 {% endmacro %}

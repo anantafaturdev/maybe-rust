@@ -1,0 +1,31 @@
+{% import "ui.html" as ui %}
+{# What is only asked for one kind of account. #}
+{% macro details(rows, currency) %}
+{% for row in rows.iter() %}
+<div class="flex items-center gap-2">
+  {% for (field, value) in row.iter() %}
+  <div class="grow min-w-0">
+    {% let id = format!("account_accountable_attributes_{}", field.column) %}
+    {% let name = format!("account[accountable_attributes][{}]", field.column) %}
+    {% let more = format!("placeholder='{}'", field.placeholder) %}
+    {% match field.input %}
+    {% when crate::model::details::Input::Text %}
+    {% call ui::field(id, name, "text", field.label, value, field.is_required, more) %}{% endcall %}
+    {% when crate::model::details::Input::Exact(_) %}
+    {% call ui::field(id, name, "text", field.label, value, field.is_required, format!("{more} inputmode='decimal'")) %}{% endcall %}
+    {% when crate::model::details::Input::Whole %}
+    {% call ui::field(id, name, "number", field.label, value, field.is_required, format!("{more} min='0'")) %}{% endcall %}
+    {% when crate::model::details::Input::Number(_, step) %}
+    {% call ui::field(id, name, "number", field.label, value, field.is_required, format!("{more} min='0' step='{step}'")) %}{% endcall %}
+    {% when crate::model::details::Input::Money(_) %}
+    {% call ui::money_field(id, name, "", field.label, value, currency, field.is_required, true) %}{% endcall %}
+    {% when crate::model::details::Input::Date %}
+    {% call ui::field(id, name, "date", field.label, value, field.is_required) %}{% endcall %}
+    {% when crate::model::details::Input::Choice(choices) %}
+    {% call ui::select(id, name, field.label, choices, value) %}{% endcall %}
+    {% endmatch %}
+  </div>
+  {% endfor %}
+</div>
+{% endfor %}
+{% endmacro %}

@@ -1,0 +1,23 @@
+{% import "ui.html" as ui %}
+{% import "dialogs.html" as dialogs %}
+{% call dialogs::drawer() %}
+<header class="mb-4 space-y-1">
+  <span class="text-secondary text-sm">{{ entry.name }}</span>
+  <h3 class="font-medium text-2xl">{{ entry.amount.format(currency) }}</h3>
+  <span class="text-sm text-secondary">{{ crate::web::ui::long_date(entry.date) }}</span>
+</header>
+{% call ui::error(problem) %}{% endcall %}
+{% call dialogs::section("Overview", true) %}
+<form class="space-y-4" action="/valuations/{{ entry.id }}/confirm_update" method="post" data-turbo-frame="modal">
+  {% call ui::field("entry_date", "entry[date]", "date", "Date", entry.date, true, format!("max='{}'", self.today)) %}{% endcall %}
+  {% call ui::money_field("entry_amount", "entry[amount]", "", "Account value on date", entry.amount.for_field(currency), currency, true, true) %}{% endcall %}
+  <div class="flex justify-end"><button class="font-medium whitespace-nowrap inline-flex items-center gap-1 rounded-lg px-3 py-2 text-sm text-inverse bg-inverse hover:bg-inverse-hover">Update value</button></div>
+</form>
+{% endcall %}
+{% call dialogs::section("Details") %}
+<form action="/valuations/{{ entry.id }}" method="post" data-controller="auto-submit-form"><input type="hidden" name="_method" value="patch">{% call ui::notes_field("entry_notes", "entry[notes]", "Notes", "Add any additional details about this entry", entry.notes) %}{% endcall %}</form>
+{% endcall %}
+{% call dialogs::section("Settings") %}
+{% call ui::delete_section("Delete Entry", "This action cannot be undone", format!("/valuations/{}", self.entry.id), crate::web::ui::confirm_delete("value update")) %}{% endcall %}
+{% endcall %}
+{% endcall %}

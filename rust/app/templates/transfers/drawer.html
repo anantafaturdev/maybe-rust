@@ -10,7 +10,7 @@
               <h3 class="font-medium flex items-center gap-4"><span><span class="text-2xl">{{ self.money(transfer.inflow, "") }}</span> <span class="text-lg text-secondary">{{ transfer.inflow.currency }}</span></span>{{ crate::web::ui::icon("arrow-left-right", "w-4 h-4 fg-gray") }}</h3>
               {% call ui::icon_button("x", "Close", "DS--dialog#close") %}{% endcall %}
             </div>
-            <div class="flex items-center gap-2"><span class="text-sm text-secondary">{{ transfer.name() }}</span>{% call parts::status(transfer) %}{% endcall %}</div>
+            <div class="flex items-center gap-2"><span class="text-sm text-secondary">{{ transfer.name() }}</span>{% call parts::status(transfer.id, transfer.is_confirmed, transfer.inflow.account.kind.is_liability) %}{% endcall %}</div>
           </header>
           <div class="px-4 grow space-y-4">
             <section>

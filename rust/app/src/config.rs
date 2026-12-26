@@ -18,6 +18,9 @@ pub struct Config {
     pub require_email_confirmation: bool,
     pub sender: String,
     pub smtp: Option<Smtp>,
+    /// Where prices come from. Only tests need another address.
+    pub bitcoin_url: String,
+    pub fund_url: String,
 }
 
 #[derive(Clone)]
@@ -53,6 +56,10 @@ impl Config {
             require_email_confirmation: flag("REQUIRE_EMAIL_CONFIRMATION", true)?,
             sender: text("EMAIL_SENDER").unwrap_or_else(|| "sender@maybe.local".into()),
             smtp,
+            bitcoin_url: text("BITCOIN_PRICE_URL")
+                .unwrap_or_else(|| "https://api.coingecko.com".into()),
+            fund_url: text("ETF_PRICE_URL")
+                .unwrap_or_else(|| "https://query1.finance.yahoo.com".into()),
         })
     }
 }

@@ -1,0 +1,85 @@
+{% import "ui.html" as ui %}
+{# Dialogs in the middle of the page and at its right side. Each is the content of the frame with the same name. #}
+{% macro modal(title, reload = false) %}
+<turbo-frame id="modal">
+  <dialog class="w-full h-full bg-transparent theme-dark:backdrop:bg-alpha-black-900 backdrop:bg-overlay lg:p-1" data-controller="DS--dialog hotkey" data-DS--dialog-auto-open-value="true" data-DS--dialog-reload-on-close-value="{{ reload }}" data-action="mousedown->DS--dialog#clickOutside" data-hotkey="esc:DS--dialog#close">
+    <div class="flex h-full w-full items-center justify-center">
+      <div class="flex flex-col bg-container rounded-xl shadow-border-xs mx-3 lg:mx-0 w-full overflow-hidden max-h-full lg:max-w-[550px]" data-DS--dialog-target="content">
+        <div class="grow overflow-y-auto py-4 space-y-4 flex flex-col">
+          <header class="px-4 flex items-center justify-between gap-2">
+            <h2 class="font-medium text-primary">{{ title }}</h2>
+            {% call ui::icon_button("x", "Close", "DS--dialog#close") %}{% endcall %}
+          </header>
+          <div class="px-4 grow">{{ caller() }}</div>
+        </div>
+      </div>
+    </div>
+  </dialog>
+</turbo-frame>
+{% endmacro %}
+
+{# The content starts with a header. #}
+{% macro drawer() %}
+<turbo-frame id="drawer">
+  <dialog class="w-full h-full bg-transparent theme-dark:backdrop:bg-alpha-black-900 backdrop:bg-overlay lg:p-3" data-controller="DS--dialog hotkey" data-DS--dialog-auto-open-value="true" data-DS--dialog-reload-on-close-value="false" data-action="mousedown->DS--dialog#clickOutside" data-hotkey="esc:DS--dialog#close">
+    <div class="flex h-full w-full items-end justify-end">
+      <div class="flex flex-col bg-container rounded-xl shadow-border-xs mx-3 lg:mx-0 w-full overflow-hidden lg:w-[550px] h-full" data-DS--dialog-target="content">
+        <div class="grow overflow-y-auto py-4 px-4 space-y-4 flex flex-col">
+          <div class="flex justify-end -mb-9">{% call ui::icon_button("x", "Close", "DS--dialog#close") %}{% endcall %}</div>
+          {{ caller() }}
+        </div>
+      </div>
+    </div>
+  </dialog>
+</turbo-frame>
+{% endmacro %}
+
+{# A part of a drawer that can be folded. #}
+{% macro section(title, is_open = false) %}
+<details class="group"{% if is_open %} open{% endif %}>
+  <summary class="px-3 py-2 rounded-xl cursor-pointer flex items-center justify-between bg-surface"><span class="font-medium text-xs uppercase text-secondary">{{ title }}</span>{{ crate::web::ui::icon("chevron-down", "w-5 h-5 fg-gray group-open:transform group-open:rotate-180") }}</summary>
+  <div class="mt-2 pb-4">{{ caller() }}</div>
+</details>
+{% endmacro %}
+
+{# A list to choose from, which the arrow keys go through. `previous` can be empty. #}
+{% macro chooser(title, previous) %}
+<turbo-frame id="modal">
+  <dialog class="w-full h-full bg-transparent theme-dark:backdrop:bg-alpha-black-900 backdrop:bg-overlay lg:p-1" data-controller="DS--dialog hotkey" data-DS--dialog-auto-open-value="true" data-DS--dialog-reload-on-close-value="false" data-action="mousedown->DS--dialog#clickOutside" data-hotkey="esc:DS--dialog#close">
+    <div class="flex h-full w-full items-center justify-center">
+      <div class="flex flex-col bg-container rounded-xl shadow-border-xs mx-3 lg:mx-0 w-full overflow-hidden max-h-full lg:max-w-[550px]" data-DS--dialog-target="content">
+        <div class="grow overflow-y-auto py-4 space-y-4 flex flex-col">
+          <div class="flex flex-col relative" data-controller="list-keyboard-navigation">
+            <div class="border-b border-tertiary md:border-alpha-black-25 px-4 pb-4 text-gray-800 flex items-center justify-between gap-2">
+              <div class="flex items-center gap-2">
+                {% if !previous.is_empty() %}<a class="inline-flex items-center justify-center w-10 h-10 rounded-xl hover:bg-gray-100 theme-dark:hover:bg-gray-700" aria-label="Back" href="{{ previous }}">{{ crate::web::ui::icon("arrow-left", "w-6 h-6 fg-gray") }}</a>{% endif %}
+                <span class="text-primary">{{ title }}</span>
+              </div>
+              {% call ui::icon_button("x", "Close", "DS--dialog#close") %}{% endcall %}
+            </div>
+            <div class="p-2 text-subdued">
+              <button hidden data-controller="hotkey" data-hotkey="k,K,ArrowUp,ArrowLeft" data-action="list-keyboard-navigation#focusPrevious">Previous</button>
+              <button hidden data-controller="hotkey" data-hotkey="j,J,ArrowDown,ArrowRight" data-action="list-keyboard-navigation#focusNext">Next</button>
+              <div class="text-sm">{{ caller() }}</div>
+            </div>
+            <div class="border-t border-alpha-black-25 px-4 pt-4 text-secondary text-sm justify-between hidden md:flex">
+              <div class="flex space-x-5">
+                <div class="flex items-center space-x-2"><span>Select</span>{% call key("corner-down-left") %}{% endcall %}</div>
+                <div class="flex items-center space-x-2"><span>Navigate</span>{% call key("arrow-up") %}{% endcall %}{% call key("arrow-down") %}{% endcall %}</div>
+              </div>
+              <div class="flex items-center space-x-2">
+                <button type="button" data-action="DS--dialog#close">Close</button>
+                <kbd class="bg-alpha-black-50 shadow-[inset_0_-1px_0_0_rgba(0,0,0,0.1)] p-1 rounded-md flex w-8 h-5 shrink-0 grow-0 items-center justify-center text-xs">ESC</kbd>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </dialog>
+</turbo-frame>
+{% endmacro %}
+
+{% macro key(icon) %}
+<kbd class="bg-alpha-black-50 shadow-[inset_0_-1px_0_0_rgba(0,0,0,0.1)] p-1 rounded-md flex w-5 h-5 shrink-0 grow-0 items-center justify-center">{{ crate::web::ui::icon(icon, "w-3 h-3 fg-gray") }}</kbd>
+{% endmacro %}

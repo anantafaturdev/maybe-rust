@@ -36,14 +36,14 @@ Tick a box when the item works in the Rust app and its check passes.
 - [ ] Keep: small helper addresses used by the pages, such as the category menu in a list (`/category/dropdown`), currency details (`/currencies/:id`) and saving one budget amount (`/budgets/:month/budget_categories`)
 
 ### Accounts
-- [ ] Keep: list, sync one or all, turn off, delete (`/accounts`)
-- [ ] Keep: account page with chart, activity, search, holdings or details
-- [ ] Keep: cash, investment, property (value and address steps), vehicle, other asset, credit card, loan, other liability
-- [ ] Keep: Bitcoin account from a BTC amount (`/cryptos`, custom)
-- [ ] Keep: ETF account from ticker and shares (`/etfs`, custom)
-- [ ] Keep: balance updates with a preview before saving (`/valuations`)
-- [ ] Keep: trades: buy, sell, deposit, withdrawal, interest (`/trades`)
-- [ ] Keep: holdings (`/holdings`)
+- [x] Keep: list, sync one or all, turn off, delete (`/accounts`)
+- [x] Keep: account page with chart, activity, search, holdings or details
+- [x] Keep: cash, investment, property (value and address steps), vehicle, other asset, credit card, loan, other liability
+- [x] Keep: Bitcoin account from a BTC amount (`/cryptos`, custom)
+- [x] Keep: ETF account from ticker and shares (`/etfs`, custom)
+- [x] Keep: balance updates with a preview before saving (`/valuations`)
+- [x] Keep: trades: buy, sell, deposit, withdrawal, interest (`/trades`)
+- [x] Keep: holdings (`/holdings`)
 - [ ] Decide (1): bank connections (`/plaid_items`)
 
 ### Transactions

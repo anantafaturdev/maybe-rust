@@ -1,0 +1,37 @@
+{% import "ui.html" as ui %}
+{% macro share(percent) %}
+<div class="col-span-2 flex justify-end items-center gap-2">
+  <svg width="16" height="16" aria-hidden="true"><circle class="fill-transparent stroke-current text-gray-300" r="7" cx="8" cy="8" stroke-width="2"></circle><circle class="fill-transparent" style="stroke: var(--color-blue-500)" r="7" cx="8" cy="8" stroke-width="2" stroke-dasharray="43.98" stroke-dashoffset="{{ self.rest_of_circle(percent) }}" transform="rotate(-90, 8, 8)"></circle></svg>
+  <p>{{ format!("{percent:.1}%") }}</p>
+</div>
+{% endmacro %}
+<turbo-frame id="holdings_account_{{ account.id }}">
+  <div class="bg-container space-y-4 p-5 rounded-xl shadow-border-xs">
+    <div class="flex items-center justify-between">
+      <h2 class="font-medium text-lg">Holdings</h2>
+      {% if !account.is_linked %}<a id="new_trade_account_{{ account.id }}" data-turbo-frame="modal" class="flex gap-1 font-medium items-center bg-gray-50 theme-dark:bg-gray-700 text-primary p-2 rounded-lg" href="/trades/new?account_id={{ account.id }}">{{ crate::web::ui::icon("plus", "w-5 h-5 text-current") }}<span class="text-sm">New transaction</span></a>{% endif %}
+    </div>
+    <div class="bg-container-inset rounded-xl p-1 overflow-x-auto">
+      <div class="grid grid-cols-12 items-center uppercase text-xs font-medium text-secondary px-4 py-2 min-w-[560px]"><p class="col-span-4">Name</p><p class="col-span-2 justify-self-end">Weight</p><p class="col-span-2 justify-self-end">Average cost</p><p class="col-span-2 justify-self-end">Holdings</p><p class="col-span-2 justify-self-end">Total return</p></div>
+      <div class="bg-container rounded-lg shadow-border-xs min-w-[560px]">
+        <div class="grid grid-cols-12 items-center text-primary text-sm font-medium p-4">
+          <div class="col-span-4 flex items-center gap-4">{% call ui::letter(currency.symbol, "w-9 h-9", "text-sm") %}{% endcall %}<div class="space-y-0.5"><p class="text-primary">Brokerage cash</p><p class="text-secondary text-xs uppercase">{{ account.currency }}</p></div></div>
+          {% call share(self.cash_weight()) %}{% endcall %}
+          <div class="col-span-2 text-right"><p class="text-secondary">--</p></div>
+          <div class="col-span-2 text-right"><p>{{ account.cash.format(currency) }}</p></div>
+          <div class="col-span-2 text-right"><p class="text-secondary">--</p></div>
+        </div>
+        {% for (position, trend) in self.rows()? %}
+        <hr class="border-divider mx-4">
+        <div id="holding_{{ position.id }}" class="grid grid-cols-12 items-center text-primary text-sm font-medium p-4">
+          <div class="col-span-4 flex items-center gap-4">{% call ui::letter(position.ticker, "w-9 h-9", "text-sm") %}{% endcall %}<div class="space-y-0.5"><a class="hover:underline" data-turbo-frame="drawer" data-turbo-prefetch="false" href="/holdings/{{ position.id }}">{{ position.name }}</a><p class="text-secondary text-xs uppercase">{{ position.ticker }}</p></div></div>
+          {% call share(position.weight(account)) %}{% endcall %}
+          <div class="col-span-2 text-right"><p>{{ position.average_cost.format(currency) }}</p><p class="font-normal text-secondary">per share</p></div>
+          <div class="col-span-2 text-right"><p>{{ position.value.format(currency) }}</p><p class="font-normal text-secondary">{{ crate::model::trade::with_decimal(position.count()) }} shares</p></div>
+          <div class="col-span-2 text-right" style="color: {{ trend.color() }}"><p>{{ trend.value() }}</p><p>({{ trend.percent_text() }})</p></div>
+        </div>
+        {% endfor %}
+      </div>
+    </div>
+  </div>
+</turbo-frame>

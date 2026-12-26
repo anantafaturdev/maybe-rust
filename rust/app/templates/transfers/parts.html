@@ -1,19 +1,19 @@
 {% import "ui.html" as ui %}
 {# Whether somebody looked at the transfer, with the buttons to do so. #}
-{% macro status(transfer) %}
-<div id="transfer_match_{{ transfer.id }}" class="flex items-center gap-1">
-  {% if transfer.is_confirmed %}
-  <span title="{% if transfer.inflow.account.kind.is_liability %}Payment{% else %}Transfer{% endif %} is confirmed">{{ crate::web::ui::icon("link-2", "w-4 h-4 text-secondary") }}</span>
+{% macro status(id, is_confirmed, is_payment) %}
+<div id="transfer_match_{{ id }}" class="flex items-center gap-1">
+  {% if is_confirmed %}
+  <span title="{% if is_payment %}Payment{% else %}Transfer{% endif %} is confirmed">{{ crate::web::ui::icon("link-2", "w-4 h-4 text-secondary") }}</span>
   {% else %}
   <span class="inline-flex items-center rounded-full bg-surface-inset px-2 py-0.5 text-xs font-medium text-secondary">Auto-matched</span>
-  {% call decide(transfer, "confirmed", "Confirm match") %}{{ crate::web::ui::icon("check", "w-4 h-4 text-secondary hover:text-primary") }}{% endcall %}
-  {% call decide(transfer, "rejected", "Reject match") %}{{ crate::web::ui::icon("x", "w-4 h-4 text-subdued hover:text-primary") }}{% endcall %}
+  {% call decide(id, "confirmed", "Confirm match") %}{{ crate::web::ui::icon("check", "w-4 h-4 text-secondary hover:text-primary") }}{% endcall %}
+  {% call decide(id, "rejected", "Reject match") %}{{ crate::web::ui::icon("x", "w-4 h-4 text-subdued hover:text-primary") }}{% endcall %}
   {% endif %}
 </div>
 {% endmacro %}
 
-{% macro decide(transfer, status, title) %}
-<form class="button_to" method="post" action="/transfers/{{ transfer.id }}" data-turbo-frame="_top"><input type="hidden" name="_method" value="patch"><input type="hidden" name="transfer[status]" value="{{ status }}"><button class="text-secondary hover:text-primary flex items-center justify-center cursor-pointer" title="{{ title }}" aria-label="{{ title }}">{{ caller() }}</button></form>
+{% macro decide(id, status, title) %}
+<form class="button_to" method="post" action="/transfers/{{ id }}" data-turbo-frame="_top"><input type="hidden" name="_method" value="patch"><input type="hidden" name="transfer[status]" value="{{ status }}"><button class="text-secondary hover:text-primary flex items-center justify-center cursor-pointer" title="{{ title }}" aria-label="{{ title }}">{{ caller() }}</button></form>
 {% endmacro %}
 
 {# One of the two accounts in the drawer. #}

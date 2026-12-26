@@ -84,7 +84,7 @@ The database tables and the importer are not changed by decisions 6 to 12, so no
 - [x] Keep: chats in the sidebar and on mobile, rename, delete, retry, consent before first use (`/chats`)
 - [x] Keep: answers appear while they are written. The AI can look up accounts, balance sheet, income statement and transactions
 - [x] Keep: any OpenAI-compatible service, up to 5 lookup rounds, last 20 messages as history (custom)
-- [x] New, not in Rails: a fallback model, and a Telegram bot that adds expenses
+- [x] New, not in Rails: a fallback model, and a Telegram bot: the assistant, which can also add, change and delete transactions there
 
 ### Settings
 - [x] Keep: profile, picture, household name, members, invitations, reset data, delete account (`/settings/profile`)

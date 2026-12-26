@@ -37,7 +37,7 @@ pub fn instructions(family: &Family) -> String {
         .replace("{today}", &family.today().to_string())
 }
 
-fn tool(name: &str, description: &str, properties: Value, required: &[&str]) -> Value {
+pub(super) fn tool(name: &str, description: &str, properties: Value, required: &[&str]) -> Value {
     let parameters = json!({
         "type": "object", "properties": properties, "required": required, "additionalProperties": false
     });
@@ -116,6 +116,14 @@ pub fn tools(db: &Connection, family: &Family) -> Result<Vec<Value>> {
     ])
 }
 
+pub(super) fn read_arguments(name: &str, arguments: &str) -> Result<Value> {
+    match arguments.trim() {
+        "" => Ok(Value::Object(Map::new())),
+        text => serde_json::from_str(text)
+            .map_err(|_| format!("the arguments of {name} cannot be read").into()),
+    }
+}
+
 /// Runs a function. The arguments are JSON text, as the model wrote it.
 pub fn call(
     db: &Connection,
@@ -124,16 +132,12 @@ pub fn call(
     name: &str,
     arguments: &str,
 ) -> Result<Value> {
-    let arguments: Value = match arguments.trim() {
-        "" => Value::Object(Map::new()),
-        text => serde_json::from_str(text)
-            .map_err(|_| format!("the arguments of {name} cannot be read"))?,
-    };
+    let arguments = read_arguments(name, arguments)?;
     match name {
         "get_accounts" => accounts(db, family, today),
         "get_balance_sheet" => balance_sheet(db, family, today),
         "get_income_statement" => income_statement(db, family, today, &arguments),
-        "get_transactions" => transactions(db, family, &arguments),
+        "get_transactions" => transactions(db, family, &arguments, false),
         _ => Err(format!("there is no function called {name}").into()),
     }
 }
@@ -355,7 +359,69 @@ fn income_statement(
     }))
 }
 
-fn transactions(db: &Connection, family: &Family, arguments: &Value) -> Result<Value> {
+/// What was asked for, if all of it can be done. The list of the web pages ignores a filter that it does not understand,
+/// but then an answer would be about other transactions than the model believes.
+fn check_filters(
+    db: &Connection,
+    family: &Family,
+    fields: &mut [(&str, Vec<String>)],
+) -> Result<()> {
+    let accounts = Account::visible_in(db, family.id)?;
+    let categories = label::categories(db, family.id)?;
+    let mut has = (false, false);
+    for (field, values) in fields {
+        for value in values.iter() {
+            let is_known = match *field {
+                "q[start_date]" | "q[end_date]" => value.parse::<Date>().is_ok(),
+                "q[amount]" => {
+                    has.0 = true;
+                    Amount::plain(value).is_some()
+                }
+                "q[amount_operator]" => {
+                    has.1 = true;
+                    matches!(value.as_str(), "equal" | "less" | "greater")
+                }
+                "q[accounts][]" => accounts.iter().any(|account| account.name == *value),
+                "q[categories][]" => {
+                    value == transaction::UNCATEGORIZED
+                        || categories.iter().any(|category| category.name == *value)
+                }
+                _ => true,
+            };
+            if !is_known {
+                return Err(format!("{value} is not a possible value for {field}").into());
+            }
+        }
+        if *field == "q[categories][]" {
+            // A category stands for its subcategories as well.
+            let inner: Vec<String> = categories
+                .iter()
+                .filter(|category| {
+                    let parent = categories.iter().find(|c| Some(c.id) == category.parent);
+                    parent.is_some_and(|parent| values.contains(&parent.name))
+                })
+                .map(|category| category.name.clone())
+                .collect();
+            values.extend(inner);
+        }
+    }
+    if has.0 != has.1 {
+        return Err("amount and amount_operator only work together".into());
+    }
+    Ok(())
+}
+
+/// `get_transactions` for somebody who can change them: with ids and names, exact totals, and nothing left out silently.
+pub fn detailed_transactions(db: &Connection, family: &Family, arguments: &Value) -> Result<Value> {
+    transactions(db, family, arguments, true)
+}
+
+fn transactions(
+    db: &Connection,
+    family: &Family,
+    arguments: &Value,
+    is_detailed: bool,
+) -> Result<Value> {
     let texts = |name: &str| -> Vec<String> {
         match arguments.get(name) {
             Some(Value::String(text)) => vec![text.clone()],
@@ -367,7 +433,7 @@ fn transactions(db: &Connection, family: &Family, arguments: &Value) -> Result<V
             _ => Vec::new(),
         }
     };
-    let fields: Vec<(&str, Vec<String>)> = [
+    let mut fields: Vec<(&str, Vec<String>)> = [
         ("q[search]", "search"),
         ("q[start_date]", "start_date"),
         ("q[end_date]", "end_date"),
@@ -380,6 +446,9 @@ fn transactions(db: &Connection, family: &Family, arguments: &Value) -> Result<V
     .into_iter()
     .map(|(field, name)| (field, texts(name)))
     .collect();
+    if is_detailed {
+        check_filters(db, family, &mut fields)?;
+    }
     let filter = Filter::new(|wanted| {
         let found = fields.iter().find(|(field, _)| *field == wanted);
         let values = found
@@ -387,7 +456,11 @@ fn transactions(db: &Connection, family: &Family, arguments: &Value) -> Result<V
             .unwrap_or_default();
         values.iter().map(String::as_str)
     });
-    let totals = transaction::totals(db, family, &filter)?;
+    let totals = if is_detailed {
+        transaction::exact_totals(db, family, &filter)?
+    } else {
+        transaction::totals(db, family, &filter)?
+    };
     let page = arguments.get("page").and_then(Value::as_u64).unwrap_or(1);
     let page = usize::try_from(page).unwrap_or(1).clamp(1, 1_000_000);
     let is_oldest_first = arguments.get("order").and_then(Value::as_str) == Some("asc");
@@ -395,19 +468,19 @@ fn transactions(db: &Connection, family: &Family, arguments: &Value) -> Result<V
     let ids = transaction::page_by_date(db, family.id, &filter, is_oldest_first, skip, PAGE)?;
 
     let mut statement = db.prepare(
-        "SELECT e.date, e.amount, coalesce(e.currency, ''), coalesce(a.name, ''), c.name, m.name, t.kind
+        "SELECT e.date, e.amount, coalesce(e.currency, ''), coalesce(a.name, ''), c.name, m.name, t.kind, e.name
          FROM entries e JOIN accounts a ON a.id = e.account_id JOIN transactions t ON t.id = e.entryable_id
          LEFT JOIN categories c ON c.id = t.category_id LEFT JOIN merchants m ON m.id = t.merchant_id
          WHERE e.id = ?",
     )?;
     let mut list = Vec::new();
     for id in ids {
-        list.push(statement.query_row([id], |row| {
+        let value = statement.query_row([id], |row| {
             let date: String = row.get(0)?;
             let amount: Amount = row.get(1)?;
             let code: String = row.get(2)?;
             let currency = Currency::new(&code, &family.locale);
-            Ok(json!({
+            let mut value = json!({
                 "date": date,
                 "amount": amount.abs().to_string(),
                 "currency": code,
@@ -417,11 +490,19 @@ fn transactions(db: &Connection, family: &Family, arguments: &Value) -> Result<V
                 "category": row.get::<_, Option<String>>(4)?,
                 "merchant": row.get::<_, Option<String>>(5)?,
                 "is_transfer": transaction::is_transfer(&row.get::<_, String>(6)?),
-            }))
-        })?);
+            });
+            if is_detailed && let Some(object) = value.as_object_mut() {
+                object.insert("id".into(), id.to_string().into());
+                object.insert("name".into(), row.get::<_, String>(7)?.into());
+            }
+            Ok(value)
+        })?;
+        list.push(value);
     }
     let currency = Currency::new(&family.currency, &family.locale);
-    Ok(json!({
+    let first = skip.saturating_add(1);
+    let last = skip.saturating_add(list.len());
+    let mut answer = json!({
         "transactions": list,
         "total_results": totals.count,
         "page": page,
@@ -429,5 +510,25 @@ fn transactions(db: &Connection, family: &Family, arguments: &Value) -> Result<V
         "total_pages": totals.count.div_ceil(PAGE).max(1),
         "total_income": totals.income.format(&currency),
         "total_expenses": totals.expense.format(&currency),
-    }))
+    });
+    if is_detailed && let Some(object) = answer.as_object_mut() {
+        let count = totals.count;
+        let is_whole = page == 1 && last == count;
+        object.insert("is_complete".into(), is_whole.into());
+        if !is_whole {
+            let note = format!(
+                "TRUNCATED: this lists only number {first} to {last} of {count}. The totals are about all {count}. \
+                 Read the other pages, or tell the person that the list is not complete."
+            );
+            object.insert("note".into(), note.into());
+        }
+        if !totals.missing.is_empty() {
+            let note = format!(
+                "The totals are not exact, because there is no exchange rate for {}. Tell the person.",
+                totals.missing.currencies().join(", ")
+            );
+            object.insert("warning".into(), note.into());
+        }
+    }
+    Ok(answer)
 }

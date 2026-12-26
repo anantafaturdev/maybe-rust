@@ -184,14 +184,21 @@ pub fn drop_unfinished(db: &Connection, chat: Id) -> Result<Vec<Id>> {
 /// The messages before a question, as they are sent to the model. Only questions that were answered, because some
 /// models do not accept two questions in a row.
 pub fn history(db: &Connection, question: &Message) -> Result<Vec<Value>> {
+    history_before(db, question.chat_id, &question.created_at)
+}
+
+/// The same for a question that is not in the chat yet.
+pub fn latest(db: &Connection, chat: Id) -> Result<Vec<Value>> {
+    // After every time.
+    history_before(db, chat, "9999")
+}
+
+fn history_before(db: &Connection, chat: Id, time: &str) -> Result<Vec<Value>> {
     let sql = format!(
         "{MESSAGE} WHERE chat_id = ?1 AND {SHOWN} AND created_at < ?2 ORDER BY created_at DESC, rowid DESC LIMIT ?3"
     );
     let mut statement = db.prepare(&sql)?;
-    let rows = statement.query_map(
-        params![question.chat_id, question.created_at, HISTORY],
-        message,
-    )?;
+    let rows = statement.query_map(params![chat, time, HISTORY], message)?;
     let mut earlier = rows.collect::<rusqlite::Result<Vec<Message>>>()?;
     earlier.reverse();
     let mut history = Vec::new();
@@ -205,6 +212,28 @@ pub fn history(db: &Connection, question: &Message) -> Result<Vec<Value>> {
         }
     }
     Ok(history)
+}
+
+/// An answer, after the question before it.
+pub fn with_question(db: &Connection, answer: Id) -> Result<Vec<Message>> {
+    let Some(answer) = find_message(db, answer)? else {
+        return Ok(Vec::new());
+    };
+    let mut messages = messages(db, answer.chat_id)?;
+    let at = messages.iter().position(|message| message.id == answer.id);
+    let at = at.unwrap_or(0);
+    messages.truncate(at + 1);
+    Ok(messages.split_off(at.saturating_sub(1)))
+}
+
+/// Adds a paragraph to an answer that is complete. None if the chat was deleted.
+pub fn append(db: &Connection, answer: Id, text: &str) -> Result<Option<Message>> {
+    db.execute(
+        "UPDATE messages SET content = ltrim(coalesce(content, '') || char(10) || char(10) || ?2, char(10)),
+                             updated_at = ?3 WHERE id = ?1",
+        params![answer, text, now()],
+    )?;
+    find_message(db, answer)
 }
 
 pub fn set_error(db: &Connection, chat: Id, error: Option<&str>) -> Result<()> {

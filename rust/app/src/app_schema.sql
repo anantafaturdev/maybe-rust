@@ -46,3 +46,35 @@ CREATE TABLE IF NOT EXISTS app_telegram_bots (
   next_update INTEGER NOT NULL,
   updated_at INTEGER NOT NULL
 ) STRICT;
+
+-- The conversation in the app that goes on in a chat of Telegram.
+CREATE TABLE IF NOT EXISTS app_telegram_chats (
+  bot_id INTEGER NOT NULL,
+  chat_id INTEGER NOT NULL,
+  app_chat_id BLOB NOT NULL,
+  PRIMARY KEY (bot_id, chat_id)
+) STRICT;
+
+-- What the bot did or wants to do with a transaction. Each is a message of its own, with buttons.
+CREATE TABLE IF NOT EXISTS app_telegram_actions (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  bot_id INTEGER NOT NULL,
+  chat_id INTEGER NOT NULL,
+  -- The message that asked for it.
+  message_id INTEGER NOT NULL,
+  -- "create" was done and can be undone. The others wait for somebody to confirm them.
+  kind TEXT NOT NULL CHECK (kind IN ('create', 'update', 'delete')),
+  entry_id BLOB NOT NULL,
+  -- The transaction when it was shown, the changes, and the transaction with them, to see that nothing is different.
+  seen TEXT,
+  wanted TEXT,
+  outcome TEXT,
+  -- What the message says, or said last.
+  text TEXT NOT NULL,
+  -- The answer in the app's chat that tells about it.
+  answer_id BLOB NOT NULL,
+  is_open INTEGER NOT NULL DEFAULT 1,
+  is_sent INTEGER NOT NULL DEFAULT 0,
+  -- When it was made, and then when it was sent.
+  at INTEGER NOT NULL
+) STRICT;

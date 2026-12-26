@@ -17,7 +17,7 @@ fn start(name: &str, more: &str, address: String) -> Server {
     Server::start_with(name, &sql, settings(address))
 }
 
-fn stream(delta: Value, reason: &str) -> Answer {
+pub fn stream(delta: Value, reason: &str) -> Answer {
     let first = json!({ "id": "c", "choices": [{ "index": 0, "delta": delta }] });
     let last =
         json!({ "id": "c", "choices": [{ "index": 0, "delta": {}, "finish_reason": reason }] });

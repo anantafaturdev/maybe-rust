@@ -39,18 +39,13 @@ const SELECT: &str = "
            u.ai_enabled, u.last_viewed_chat_id
     FROM users u";
 
-/// The household of whoever runs the app: the first super admin, or whoever signed up first. None if nobody did.
-pub fn household_of_owner(db: &Connection) -> Result<Option<Id>> {
-    Ok(db
-        .query_row(
-            "SELECT family_id FROM users ORDER BY role = 'super_admin' DESC, created_at, id LIMIT 1",
-            [],
-            |row| row.get(0),
-        )
-        .optional()?)
-}
-
 impl User {
+    /// Whoever runs the app: the first super admin, or whoever signed up first. None if nobody did.
+    pub fn owner(db: &Connection) -> Result<Option<Self>> {
+        let order = "ORDER BY u.role = 'super_admin' DESC, u.created_at, u.id LIMIT 1";
+        Self::first(db, order, [])
+    }
+
     pub fn find(db: &Connection, id: Id) -> Result<Option<Self>> {
         Self::first(db, "WHERE u.id = ?", [id])
     }

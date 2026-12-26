@@ -1,12 +1,12 @@
-//! An expense or income that somebody described in a sentence. The AI only says what it read. Everything is checked here
-//! against the message and the household, and what is not clear becomes a question.
+//! An expense or income that somebody described in a sentence, and changes to one. The AI only says what it read. Everything
+//! is checked here against the message and the household, and what is not clear becomes a question.
 
 use jiff::civil::Date;
 use rusqlite::Connection;
 use serde_json::{Value, json};
 
 use super::account::{Account, Status, manual_accounts};
-use super::entry;
+use super::entry::{self, Entry, Kind};
 use super::family::Family;
 use super::label::{self, Category};
 use super::transaction::{self, Changes, UNCATEGORIZED};
@@ -14,11 +14,12 @@ use crate::error::Result;
 use crate::id::Id;
 use crate::money::{Amount, Currency};
 
-pub const INSTRUCTIONS: &str = include_str!("../data/ai_telegram.txt");
 /// The account when the message names none.
 const USUAL_ACCOUNT: &str = "cash";
 const MAX_NAME: usize = 100;
-const MAX_QUESTION: usize = 300;
+const WHICH_DAY: &str = "Which day was it? It cannot be in the future or more than 30 years ago. Write it as YYYY-MM-DD.";
+const HOW_MUCH: &str = "How much was it? The person's last message must have one clear amount above zero, such as 25k, \
+    25.000 or 10000, and amount must be a copy of it. If an earlier message had it, ask for the whole message again.";
 
 /// What can be chosen in a household.
 pub struct Choices {
@@ -26,38 +27,97 @@ pub struct Choices {
     categories: Vec<Category>,
 }
 
-/// What the AI read. The names are ones that exist.
+/// What the AI read. None is what it did not say.
 #[derive(Debug)]
-pub struct Reading {
+struct Reading {
     amount: Option<String>,
     currency: Option<String>,
     date: Option<String>,
     account: Option<String>,
     category: Option<String>,
-    is_income: bool,
-    name: String,
-    question: Option<String>,
+    is_income: Option<bool>,
+    name: Option<String>,
 }
 
 /// Checked, and ready to be saved.
 #[derive(Debug)]
 pub struct Expense {
     account: Id,
-    account_name: String,
-    category: Option<(Id, String)>,
+    category: Option<Id>,
     /// Always positive.
-    amount: Amount,
-    currency: Currency,
+    pub amount: Amount,
+    pub currency: Currency,
     is_income: bool,
     date: Date,
     name: String,
 }
 
-fn unique<'a>(names: impl Iterator<Item = &'a str>) -> Vec<Value> {
-    let mut list: Vec<&str> = names.collect();
-    list.sort_unstable();
-    list.dedup();
-    list.into_iter().map(Value::from).collect()
+/// Changes that wait until somebody agrees.
+#[derive(Debug, Default, PartialEq)]
+pub struct Wanted {
+    account: Option<Id>,
+    /// The inner `None` removes it.
+    category: Option<Option<Id>>,
+    /// Negative for income.
+    amount: Option<Amount>,
+    date: Option<Date>,
+    name: Option<String>,
+}
+
+fn read(arguments: &Value) -> Result<Reading, String> {
+    // Models write "null" as text as well.
+    let text = |name: &str| match arguments.get(name) {
+        None | Some(Value::Null) => Ok(None),
+        Some(Value::String(text)) => {
+            let text = text.trim();
+            Ok((!text.is_empty() && text != "null").then(|| text.to_owned()))
+        }
+        Some(Value::Number(number)) if name == "amount" => Ok(Some(number.to_string())),
+        Some(_) => Err(format!("{name} must be text")),
+    };
+    let name = text("name")?.map(|name| {
+        let words: Vec<&str> = name.split_whitespace().collect();
+        words.join(" ").chars().take(MAX_NAME).collect()
+    });
+    Ok(Reading {
+        amount: text("amount")?,
+        currency: text("currency")?,
+        date: text("date")?,
+        account: text("account")?,
+        category: text("category")?,
+        is_income: match text("kind")?.as_deref() {
+            None => None,
+            Some("expense") => Some(false),
+            Some("income") => Some(true),
+            Some(_) => return Err("kind must be expense or income".into()),
+        },
+        name,
+    })
+}
+
+fn read_date(date: &str, today: Date) -> Result<Date, String> {
+    let date = date.parse().ok();
+    date.filter(|date| transaction::is_possible(*date, today))
+        .ok_or_else(|| WHICH_DAY.into())
+}
+
+/// The amount that the AI found, if the message has it, in this currency.
+fn checked_amount(
+    reading: &Reading,
+    message: &str,
+    currency: &Currency,
+) -> Result<Option<Amount>, String> {
+    if names_other_currency(message, reading.currency.as_deref(), currency) {
+        return Err(format!(
+            "This account is in {0}. How much was it in {0}?",
+            currency.code
+        ));
+    }
+    let Some(amount) = &reading.amount else {
+        return Ok(None);
+    };
+    let amount = read_amount(amount, message, currency);
+    amount.map(Some).ok_or_else(|| HOW_MUCH.into())
 }
 
 impl Choices {
@@ -68,143 +128,96 @@ impl Choices {
         })
     }
 
-    /// What the AI is asked, as JSON.
-    pub fn input(&self, message: &str, sent: Date) -> String {
-        let accounts = self.accounts.iter().map(|account| {
-            json!({ "name": account.name, "type": account.label, "currency": account.currency })
-        });
-        let categories = self.categories.iter().map(|category| {
-            let classification = if category.is_income {
-                "income"
-            } else {
-                "expense"
-            };
-            json!({
-                "name": category.name,
-                "classification": classification,
-                "is_subcategory": category.parent.is_some(),
-            })
-        });
-        json!({
-            "message": message,
-            "sent_on": sent.to_string(),
-            "sent_on_weekday": sent.strftime("%A").to_string(),
-            "accounts": accounts.collect::<Vec<_>>(),
-            "categories": categories.collect::<Vec<_>>(),
-        })
-        .to_string()
+    pub fn account_names(&self) -> Vec<&str> {
+        self.accounts.iter().map(|a| a.name.as_str()).collect()
     }
 
-    pub fn schema(&self) -> Value {
-        let text = json!({ "type": ["string", "null"] });
-        let one_of = |mut names: Vec<Value>| {
-            names.push(Value::Null);
-            json!({ "type": ["string", "null"], "enum": names })
-        };
-        json!({
-            "type": "object",
-            "properties": {
-                "amount": text,
-                "currency": text,
-                "date": text,
-                "account": one_of(unique(self.accounts.iter().map(|a| a.name.as_str()))),
-                "category": one_of(unique(self.categories.iter().map(|c| c.name.as_str()))),
-                "kind": { "type": "string", "enum": ["expense", "income"] },
-                "name": text,
-                "question": text,
-            },
-            "required": ["amount", "currency", "date", "account", "category", "kind", "name", "question"],
-            "additionalProperties": false,
-        })
+    pub fn category_names(&self) -> Vec<&str> {
+        let names = self.categories.iter().map(|c| c.name.as_str());
+        names.chain([UNCATEGORIZED]).collect()
     }
 
-    /// None if the answer has another form, or names something that does not exist.
-    pub fn read(&self, answer: &Value) -> Option<Reading> {
-        // The outer None is a mistake, the inner one is null. Models write "null" as text as well.
-        let text = |name: &str| match answer.get(name)? {
-            Value::Null => Some(None),
-            Value::String(text) => {
-                let text = text.trim();
-                Some((!text.is_empty() && text != "null").then(|| text.to_owned()))
-            }
-            _ => None,
-        };
-        let amount = match answer.get("amount")? {
-            Value::Number(number) => Some(number.to_string()),
-            _ => text("amount")?,
-        };
-        let account = text("account")?;
-        let category = text("category")?;
-        let is_known = account
-            .as_ref()
-            .is_none_or(|name| self.accounts.iter().any(|known| known.name == *name))
-            && category
-                .as_ref()
-                .is_none_or(|name| self.categories.iter().any(|known| known.name == *name));
-        if !is_known {
-            return None;
-        }
-        Some(Reading {
-            amount,
-            currency: text("currency")?,
-            date: text("date")?,
-            account,
-            category,
-            is_income: match answer.get("kind")?.as_str()? {
-                "expense" => false,
-                "income" => true,
-                _ => return None,
-            },
-            name: text("name")?.unwrap_or_default(),
-            question: text("question")?,
-        })
-    }
-
-    /// The expense, or what to ask the person. `sent` is the day of the message.
-    pub fn check(
+    /// The expense, or what is not clear. `sent` is the day of the message.
+    pub fn expense(
         &self,
-        reading: Reading,
+        arguments: &Value,
         message: &str,
         locale: &str,
         sent: Date,
         today: Date,
     ) -> Result<Expense, String> {
-        if let Some(question) = reading.question {
-            return Err(question.chars().take(MAX_QUESTION).collect());
-        }
+        let reading = read(arguments)?;
         let account = self.account(reading.account.as_deref())?;
         let currency = Currency::new(&account.currency, locale);
-        if names_other_currency(message, reading.currency.as_deref(), &currency) {
-            return Err(format!(
-                "The account {} is in {}. How much was it in {}?",
-                account.name, currency.code, currency.code
-            ));
-        }
-        let amount = reading
-            .amount
-            .and_then(|amount| read_amount(&amount, message, &currency))
-            .ok_or("How much was it? Write one amount above zero, such as 25k, 25.000 or 10000.")?;
-        let date = match reading.date {
-            None => Some(sent),
-            Some(date) => date.parse().ok(),
-        };
-        let date = date
-            .filter(|date| transaction::is_possible(*date, today))
-            .ok_or("Which day was it? It cannot be in the future or more than 30 years ago.")?;
-        let words: Vec<&str> = reading.name.split_whitespace().collect();
-        let name: String = words.join(" ").chars().take(MAX_NAME).collect();
-        if name.is_empty() {
-            return Err("What was it for?".into());
-        }
+        let amount = checked_amount(&reading, message, &currency)?.ok_or(HOW_MUCH)?;
+        let is_income = reading.is_income.ok_or("kind is missing")?;
         Ok(Expense {
             account: account.id,
-            account_name: account.name.clone(),
-            category: self.category(reading.category.as_deref(), reading.is_income)?,
+            category: self.category(reading.category.as_deref(), is_income)?,
             amount,
             currency,
-            is_income: reading.is_income,
-            date,
-            name,
+            is_income,
+            date: match &reading.date {
+                None => sent,
+                Some(date) => read_date(date, today)?,
+            },
+            name: reading.name.ok_or("What was it for? name is missing.")?,
+        })
+    }
+
+    /// What is to be different about a transaction, or why that cannot be.
+    pub fn changes(
+        &self,
+        arguments: &Value,
+        message: &str,
+        locale: &str,
+        entry: &Entry,
+        today: Date,
+    ) -> Result<Wanted, String> {
+        let reading = read(arguments)?;
+        let currency = Currency::new(&entry.currency, locale);
+        let amount = checked_amount(&reading, message, &currency)?;
+        let was_income = entry.amount < Amount::ZERO;
+        let is_income = reading.is_income.unwrap_or(was_income);
+        let amount = amount.unwrap_or(entry.amount.abs());
+        let amount = if is_income { -amount } else { amount };
+
+        let account = match &reading.account {
+            None => None,
+            Some(name) => {
+                let account = self.account(Some(name))?;
+                if account.id != entry.account && account.currency != entry.currency {
+                    return Err(format!(
+                        "The transaction is in {}, but {} is in {}. It cannot be moved there.",
+                        entry.currency, account.name, account.currency
+                    ));
+                }
+                Some(account.id)
+            }
+        };
+        let now = match &entry.kind {
+            Kind::Transaction { category, .. } => category.as_ref().map(|category| category.id),
+            _ => None,
+        };
+        let category = match &reading.category {
+            Some(name) => Some(self.category(Some(name), is_income)?),
+            // The category of an expense says nothing about income.
+            None if is_income != was_income => {
+                let fits = |id| {
+                    let mut all = self.categories.iter();
+                    all.any(|category| category.id == id && category.is_income == is_income)
+                };
+                now.is_some_and(|id| !fits(id)).then_some(None)
+            }
+            None => None,
+        };
+        let date = reading.date.map(|date| read_date(&date, today));
+        Ok(Wanted {
+            account: account.filter(|account| *account != entry.account),
+            category: category.filter(|category| *category != now),
+            amount: Some(amount).filter(|amount| *amount != entry.amount),
+            date: date.transpose()?.filter(|date| *date != entry.date),
+            name: reading.name.filter(|name| *name != entry.name),
         })
     }
 
@@ -219,19 +232,14 @@ impl Choices {
         if let (Some(only), None) = (found.next(), found.next()) {
             return Ok(only);
         }
-        let names: Vec<&str> = self.accounts.iter().map(|a| a.name.as_str()).collect();
-        Err(match names.as_slice() {
+        Err(match self.account_names().as_slice() {
             [] => "There is no account yet. Add one in the app first.".into(),
-            _ => format!("Which account? There is: {}.", names.join(", ")),
+            names => format!("Which account? There is: {}.", names.join(", ")),
         })
     }
 
-    fn category(
-        &self,
-        name: Option<&str>,
-        is_income: bool,
-    ) -> Result<Option<(Id, String)>, String> {
-        let Some(name) = name else {
+    fn category(&self, name: Option<&str>, is_income: bool) -> Result<Option<Id>, String> {
+        let Some(name) = name.filter(|name| *name != UNCATEGORIZED) else {
             return Ok(None);
         };
         let mut found = self
@@ -239,7 +247,7 @@ impl Choices {
             .iter()
             .filter(|category| category.name == name && category.is_income == is_income);
         match (found.next(), found.next()) {
-            (Some(only), None) => Ok(Some((only.id, only.name.clone()))),
+            (Some(only), None) => Ok(Some(only.id)),
             _ => Err(format!(
                 "Which category? {name} is not a clear choice for {}.",
                 if is_income { "income" } else { "an expense" }
@@ -268,24 +276,68 @@ impl Expense {
             currency: &self.currency.code,
         };
         let changes = Changes {
-            category: self.category.as_ref().map(|(id, _)| Some(*id)),
+            category: self.category.map(Some),
             ..Changes::default()
         };
         transaction::add(db, family, &new, &changes)
     }
+}
 
-    pub fn summary(&self) -> String {
-        let category = self.category.as_ref();
-        format!(
-            "{} saved\nAccount: {}\nCategory: {}\nAmount: {}\nDate: {}\nName: {}",
-            if self.is_income { "Income" } else { "Expense" },
-            self.account_name,
-            category.map_or(UNCATEGORIZED, |(_, name)| name),
-            self.amount.format(&self.currency),
-            self.date.strftime("%a, %d %b %Y"),
-            self.name
-        )
+impl Wanted {
+    pub fn is_nothing(&self) -> bool {
+        *self == Self::default()
     }
+
+    pub fn changes(&self) -> Changes<'_> {
+        Changes {
+            account: self.account,
+            category: self.category,
+            amount: self.amount,
+            date: self.date,
+            name: self.name.as_deref(),
+            ..Changes::default()
+        }
+    }
+
+    pub fn to_json(&self) -> Value {
+        let mut value = json!({
+            "account": self.account.map(|id| id.to_string()),
+            "amount": self.amount.map(|amount| amount.to_string()),
+            "date": self.date.map(|date| date.to_string()),
+            "name": self.name,
+        });
+        if let (Some(category), Some(object)) = (self.category, value.as_object_mut()) {
+            let id = category.map(|id| id.to_string());
+            object.insert("category".into(), id.into());
+        }
+        value
+    }
+
+    /// None if it is not what `to_json` wrote.
+    pub fn from_json(value: &Value) -> Option<Self> {
+        fn part<T>(value: Option<&Value>, read: impl Fn(&str) -> Option<T>) -> Option<Option<T>> {
+            match value {
+                None | Some(Value::Null) => Some(None),
+                Some(value) => read(value.as_str()?).map(Some),
+            }
+        }
+        Some(Self {
+            account: part(value.get("account"), |id| id.parse().ok())?,
+            category: match value.get("category") {
+                None => None,
+                id => Some(part(id, |id| id.parse().ok())?),
+            },
+            amount: part(value.get("amount"), Amount::plain)?,
+            date: part(value.get("date"), |date| date.parse().ok())?,
+            name: part(value.get("name"), |name| Some(name.to_owned()))?,
+        })
+    }
+}
+
+/// How often a message has this amount.
+pub fn times_in(message: &str, amount: Amount, currency: &Currency) -> usize {
+    let found = amounts(message, currency).into_iter();
+    found.filter(|other| *other == amount).count()
 }
 
 fn names_other_currency(message: &str, named: Option<&str>, currency: &Currency) -> bool {
@@ -497,6 +549,28 @@ mod tests {
         ] {
             assert!(!check(found, message), "{found} for {message}");
         }
+    }
+
+    #[test]
+    fn wanted_changes_can_be_kept() {
+        let id = "00000000-0000-0000-0000-000000000017".parse().ok();
+        for wanted in [
+            Wanted::default(),
+            Wanted {
+                account: id,
+                category: Some(None),
+                amount: Amount::plain("-25000.5"),
+                date: "2026-01-31".parse().ok(),
+                name: Some("Lunch".into()),
+            },
+            Wanted {
+                category: Some(id),
+                ..Wanted::default()
+            },
+        ] {
+            assert_eq!(Wanted::from_json(&wanted.to_json()), Some(wanted));
+        }
+        assert_eq!(Wanted::from_json(&json!({ "amount": "much" })), None);
     }
 
     #[test]

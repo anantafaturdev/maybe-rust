@@ -203,7 +203,7 @@ impl Filter {
 const TABLES: &str =
     "accounts a JOIN entries e ON e.account_id = a.id JOIN transactions t ON t.id = e.entryable_id";
 
-/// Income and expenses are in the currency of the household, as whole numbers like in Rails.
+/// Income and expenses are in the currency of the household.
 pub struct Totals {
     pub count: usize,
     pub income: Amount,
@@ -211,7 +211,15 @@ pub struct Totals {
     pub missing: Missing,
 }
 
+/// As whole numbers, like in Rails.
 pub fn totals(db: &Connection, family: &Family, filter: &Filter) -> Result<Totals> {
+    let mut totals = exact_totals(db, family, filter)?;
+    totals.income = totals.income.round_to_whole();
+    totals.expense = totals.expense.round_to_whole();
+    Ok(totals)
+}
+
+pub fn exact_totals(db: &Connection, family: &Family, filter: &Filter) -> Result<Totals> {
     let (condition, values) = filter.condition(family.id)?;
     let mut statement = db.prepare(&format!(
         "SELECT e.amount < 0, t.kind IN {MOVEMENTS}, coalesce(e.currency, ''), r.rate, count(*), sum(abs(e.amount))
@@ -244,8 +252,6 @@ pub fn totals(db: &Connection, family: &Family, filter: &Filter) -> Result<Total
         };
         *sum = *sum + amount.times(rate.unwrap_or(Rate::ONE))?;
     }
-    totals.income = totals.income.round_to_whole();
-    totals.expense = totals.expense.round_to_whole();
     Ok(totals)
 }
 
@@ -323,6 +329,23 @@ pub fn add(
     Ok(id)
 }
 
+/// Changes a transaction, and calculates its account again if money moved, or both accounts.
+pub fn change(
+    db: &Connection,
+    family: &Family,
+    entry: &Entry,
+    changes: &Changes<'_>,
+) -> Result<()> {
+    changes.save(db, family.id, entry)?;
+    if changes.moves_money() {
+        if let Some(account) = changes.account {
+            sync::update_and_match(db, account, family)?;
+        }
+        sync::update_and_match(db, entry.account, family)?;
+    }
+    Ok(())
+}
+
 /// Deletes a transaction, and calculates its account again.
 pub fn delete(db: &Connection, family: &Family, entry: &Entry) -> Result<()> {
     entry.delete(db)?;
@@ -332,6 +355,8 @@ pub fn delete(db: &Connection, family: &Family, entry: &Entry) -> Result<()> {
 /// What somebody changed. `None` stays as it is.
 #[derive(Clone, Default)]
 pub struct Changes<'a> {
+    /// Moves it to another account.
+    pub account: Option<Id>,
     pub name: Option<&'a str>,
     pub date: Option<Date>,
     pub amount: Option<Amount>,
@@ -348,7 +373,10 @@ pub struct Changes<'a> {
 impl Changes<'_> {
     /// Whether balances have to be calculated again.
     pub fn moves_money(&self) -> bool {
-        self.date.is_some() || self.amount.is_some() || self.currency.is_some()
+        self.account.is_some()
+            || self.date.is_some()
+            || self.amount.is_some()
+            || self.currency.is_some()
     }
 
     /// Changes a transaction, and remembers what a person decided. Categories and merchants of another
@@ -371,6 +399,12 @@ impl Changes<'_> {
             entry: entry.id,
             transaction: entry.detail,
         };
+        if let Some(account) = self.account
+            && !is_fixed
+            && is_own(db, "accounts", family, Some(account))?
+        {
+            save.entry("account_id", account)?;
+        }
         if let Some(name) = self.name {
             save.entry("name", name)?;
         }

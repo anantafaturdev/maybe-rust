@@ -222,6 +222,7 @@ impl Ai {
         model: &str,
         messages: &[Value],
         tools: &[Value],
+        at_most: Duration,
         has_other: bool,
         on_text: &mut dyn FnMut(&str) -> Result<()>,
     ) -> Result<Reply, Failure> {
@@ -231,11 +232,10 @@ impl Ai {
         {
             object.insert("tools".into(), tools.into());
         }
-        // A long answer of a slow model can take minutes.
-        let mut client = http::client(Duration::from_secs(10 * 60));
+        let mut client = http::client(at_most);
         if has_other {
             // A stream begins soon. Nobody should wait ten minutes for the other model.
-            client = client.timeout_recv_response(Some(Duration::from_secs(60)));
+            client = client.timeout_recv_response(Some(at_most.min(Duration::from_secs(60))));
         }
         let answer = self.post("/chat/completions", &body, client)?;
         let mut lines = BufReader::new(answer.take(MAX_ANSWER));

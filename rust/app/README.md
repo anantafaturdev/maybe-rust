@@ -65,8 +65,8 @@ With an AI service, people can ask questions about their data in a chat, and rul
 |---|---|---|
 | `OPENAI_ACCESS_TOKEN` | | Without it, there is no AI |
 | `OPENAI_BASE_URL` | `https://api.openai.com` | With or without `/v1` |
-| `OPENAI_MODEL` | `gpt-4.1` | The chat. It needs `/v1/chat/completions` with streaming and functions |
-| `OPENAI_FAST_MODEL` | `gpt-4.1-mini` | Categories, merchants and the Telegram bot. It needs `/v1/responses` with a JSON schema |
+| `OPENAI_MODEL` | `gpt-4.1` | The chat and the Telegram bot. It needs `/v1/chat/completions` with streaming and functions |
+| `OPENAI_FAST_MODEL` | `gpt-4.1-mini` | Categories and merchants. It needs `/v1/responses` with a JSON schema |
 | `OPENAI_FALLBACK_MODEL` | | Asked once when one of the others fails. It needs whatever the others need |
 
 The fallback model is asked after status 429, 408 or 5xx, a timeout, a refusal, or an answer that is of no use. It is not asked after other errors, such as a wrong key. In the chat it only steps in while nothing was shown or looked up yet, and then finishes that answer. Otherwise the answer fails as before, and Retry asks again.
@@ -75,7 +75,9 @@ The chat sends the question, the last 20 messages and whatever the model looks u
 
 ### Telegram bot
 
-Send the bot a message such as `lunch 25k` or `spent 10000 cash on food yesterday`, and it adds the transaction. The answer shows the account, category, amount, date and name, with a button to undo it. `/balance` shows the accounts, and `/help` explains the rest.
+The bot is the assistant of the chat, in Telegram, and it can also add, change and delete transactions. Write to it like to a person: `lunch 25k`, `how much did I spend on food this month?`, `change today's lunch to 30k`, `delete the coffee from yesterday`.
+
+These commands work without the AI: `/today` shows the transactions of today, `/balance` the accounts, `/new` starts a new conversation, and `/help` explains the rest.
 
 | Variable | Default | |
 |---|---|---|
@@ -85,13 +87,17 @@ Send the bot a message such as `lunch 25k` or `spent 10000 cash on food yesterda
 
 Without both of the first two, the bot is off. If they are wrong, the log says so and the app runs without the bot.
 
-- **Household:** the bot belongs to the household of the first super admin, or of whoever signed up first if there is none. Everybody in `TELEGRAM_ALLOWED_IDS` adds to that household and sees its balances.
+- **Household:** the bot belongs to the first super admin, or to whoever signed up first if there is none. Everybody in `TELEGRAM_ALLOWED_IDS` sees and changes the data of that household.
 - **Who is answered:** only those people, and only in a private chat. Everybody else gets no answer.
-- **Account:** the one that the message names, otherwise the active account called `Cash`. The amount is in the currency of the account.
-- **Amounts:** `10000`, `10k`, `10.5k`, `1.5m`, `25.000`, `25,000` or `Rp25.000`. An amount is only saved if the message really has it, whatever the AI says. Zero, negative numbers, ranges and what can be read in two ways, such as `1.500k`, are not saved.
-- **What is not clear** is asked, and nothing is saved. The bot does not remember the conversation, so send the whole message again.
-- **Nothing is added twice,** also after a restart. The app remembers the numbers of the messages, not their text.
-- **AI:** the bot needs an AI service. It gets the message and the names, types and currencies of the accounts, and the names of the categories, but no balances or transactions. This does not ask for the consent that the chat needs.
+- **Conversation:** it is a chat of that person in the app, so it is also on the web, and follow-up questions work. The model gets at most the last 20 messages and 12,000 letters. The chat on the web can go on with it, but it cannot change transactions.
+- **Adding:** a new transaction is saved at once. The answer shows what is in the database, with a button to undo it. Without an account it is the active one called `Cash`, and without a day it is today. The amount is in the currency of the account.
+- **Changing and deleting:** the bot shows the transaction before and after, with the buttons Confirm and Cancel. Nothing happens without Confirm. It works once, for 15 minutes, and not if the transaction was changed in the meantime.
+- **Not possible:** changing or deleting transfers and valuations, for which there are the web pages, and moving a transaction to an account in another currency.
+- **Amounts:** `10000`, `10k`, `10.5k`, `1.5m`, `25.000`, `25,000` or `Rp25.000`. A new amount is only taken if the same message has it, whatever the AI says, and saved only as often as the message has it. So after a question of the bot, send the amount again. Zero, negative numbers, ranges and what can be read in two ways, such as `1.500k`, are not taken.
+- **What the AI says:** sentences in which it claims to have saved, changed or deleted something are left out. If nothing was done, the bot says so. The app finds these sentences by their words, in English and Indonesian.
+- **Lists and totals:** the app adds up, not the AI. The AI gets 50 transactions at a time, and is told when there are more.
+- **Nothing is done twice,** also after a restart. The app remembers the numbers of the messages.
+- **AI:** the bot uses `OPENAI_MODEL` and the fallback model like the chat. It sends the same things: the conversation and whatever the model looks up in the data of the household, so also balances and transactions. This does not ask for the consent that the chat on the web needs: setting up the bot counts as that.
 
 The app asks Telegram for new messages, so it needs no open port. Messages from while the app was off are handled later, up to a day.
 

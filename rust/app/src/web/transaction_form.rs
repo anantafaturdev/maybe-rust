@@ -17,7 +17,6 @@ use crate::model::account::{Account, Status, manual_accounts};
 use crate::model::entry::{self, Entry, Kind};
 use crate::model::label::{self, Category, Choice};
 use crate::model::options::CURRENCIES;
-use crate::model::sync;
 use crate::model::transaction::{self, Changes, is_possible};
 use crate::money::{Amount, Currency};
 
@@ -437,11 +436,8 @@ pub fn update(request: &mut Request, current: &Current) -> Result<Response> {
             Ok(changes) => changes,
             Err(problem) => return Ok(Done::Problem(problem)),
         };
-        changes.save(db, family.id, &old)?;
+        transaction::change(db, family, &old, &changes)?;
         let moved = changes.moves_money();
-        if moved {
-            sync::update_and_match(db, old.account, family)?;
-        }
         let entry = Entry::find(db, family.id, old.id)?.ok_or("the transaction is gone")?;
         let before = category(&old).map(|category| category.id);
         let offer = match category(&entry) {

@@ -333,7 +333,11 @@ Notes on the AI:
 Added on 27 December 2026, not in Rails. See [`rust/app/README.md`](../rust/app/README.md) for the settings:
 
 - [x] AI fallback model (`OPENAI_FALLBACK_MODEL`): every use of the AI asks it once when the usual model fails. The chat only does so while nothing was shown or looked up
-- [x] Telegram bot for expenses, inside the same process, with a thread of its own and long polling. The AI only reads the message. The app checks the amount against the message, and saves with the same function as the form for new transactions. The transaction, the number of the message and the answer are saved together in `app_telegram_messages`, so a message is never handled twice (tests/web/telegram.rs, against a fake Telegram and a fake AI service. Not tried against the real ones)
+- [x] Telegram bot, inside the same process, with a thread of its own and long polling (tests/web/telegram.rs, against a fake Telegram and a fake AI service. Not tried against the real ones):
+  - It is the assistant of the chat, with the same loop (`chat_job::converse`), lookups and fallback model. The conversation is a chat of the owner of the app. Only the bot gets the three functions that add, change and delete transactions (`model/telegram_tools.rs`). The chat on the web only reads.
+  - The app checks the amount against the message, and saves with the same functions as the forms. A new transaction, the number of the message and what the bot says about it are saved together, so a message is never handled twice.
+  - Changes and deletions wait in `app_telegram_actions` for a button. Before and after come from the database: the change is made in a savepoint, read, and taken back. Confirm works once, for 15 minutes, and only if the transaction is still the same.
+  - What the model claims to have done is left out (`model/claims.rs`). Only the app says what was saved, changed or deleted.
 
 **Done when:** recorded responses pass and you have checked real accounts.
 

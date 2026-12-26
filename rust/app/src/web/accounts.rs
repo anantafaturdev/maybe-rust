@@ -181,7 +181,6 @@ impl Show<'_> {
 
 fn tabs(kind: &AccountKind) -> &'static [(&'static str, &'static str)] {
     match kind.name {
-        "Investment" => &[("activity", "Activity"), ("holdings", "Holdings")],
         "Property" | "Vehicle" | "Loan" | "CreditCard" => {
             &[("activity", "Activity"), ("overview", "Overview")]
         }

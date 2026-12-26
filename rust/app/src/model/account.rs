@@ -234,7 +234,7 @@ impl Kind {
         matches!(self.name, "Depository" | "CreditCard")
     }
 
-    /// The account can hold securities that are bought and sold in the app.
+    /// The account can hold securities. Purchases and sales only come from imports.
     pub fn has_trades(&self) -> bool {
         self.name == "Investment"
     }

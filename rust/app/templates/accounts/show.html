@@ -70,11 +70,6 @@
         {% endfor %}
       </nav>
       <div data-id="activity" data-DS--tabs-target="panel"{% if tab != "activity" %} class="hidden"{% endif %}>{{ feed|safe }}</div>
-      {% if account.kind.has_trades() %}
-      <div data-id="holdings" data-DS--tabs-target="panel"{% if tab != "holdings" %} class="hidden"{% endif %}>
-        <turbo-frame id="holdings_account_{{ account.id }}" src="/holdings?account_id={{ account.id }}"><div class="bg-container p-5 shadow-border-xs rounded-xl flex justify-center"><p class="text-secondary animate-pulse text-sm">Loading entries...</p></div></turbo-frame>
-      </div>
-      {% else %}
       <div data-id="overview" data-DS--tabs-target="panel"{% if tab != "overview" %} class="hidden"{% endif %}>
         <div class="grid grid-cols-2 lg:grid-cols-3 gap-2">
           {% for card in cards.iter() %}
@@ -83,7 +78,6 @@
         </div>
         <div class="flex justify-center py-8"><a class="font-medium whitespace-nowrap inline-flex items-center gap-1 rounded-lg px-3 py-2 text-sm text-primary bg-transparent hover:bg-gray-100 theme-dark:hover:bg-gray-700" data-turbo-frame="modal" href="{{ account.edit_path() }}">Edit account details</a></div>
       </div>
-      {% endif %}
     </div>
     {% else %}{{ feed|safe }}{% endif %}
   </div>

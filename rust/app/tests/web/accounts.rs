@@ -1,4 +1,4 @@
-//! Accounts, balance updates, trades and holdings.
+//! Accounts and balance updates.
 
 use super::*;
 
@@ -474,131 +474,32 @@ fn balance_updates() {
     assert_eq!(browser.get(entry).status, 404);
 }
 
+/// Purchases and sales can still come from a file. They are shown and counted, but not changed in the app.
 #[test]
-fn trades_and_holdings() {
-    let server = Server::start("trades", PEOPLE);
+fn imported_trades_are_only_shown() {
+    let trade = "
+        INSERT INTO accounts (id, family_id, name, accountable_type, balance, cash_balance, currency, created_at, updated_at)
+        VALUES (unhex(printf('%032x', 25)), unhex(printf('%032x', 1)), 'Broker', 'Investment', 0, 0, 'USD', '', '');
+        INSERT INTO securities (id, ticker, offline, created_at, updated_at)
+        VALUES (unhex(printf('%032x', 1)), 'ACME', 1, '', '');
+        INSERT INTO trades (id, security_id, qty, price, currency, created_at, updated_at)
+        VALUES (unhex(printf('%032x', 1)), unhex(printf('%032x', 1)), 20000, 30000, 'USD', '', '');
+        INSERT INTO entries (account_id, entryable_type, entryable_id, amount, currency, date, name, created_at, updated_at)
+        VALUES (unhex(printf('%032x', 25)), 'Trade', unhex(printf('%032x', 1)), 60000, 'USD', '2026-01-02', 'Buy ACME', '', '');";
+    let server = Server::start("trades", &format!("{PEOPLE}{trade}"));
     let mut browser = server.signed_in("admin@one.test");
-    let bank = browser.add("/depositories", "Bank", "5000");
-    let broker = browser.add("/investments", "Broker", "10000");
-    let path = format!("/trades?account_id={}", id(&broker));
-    let today = day(0);
-    let trade = |browser: &mut Browser, fields: &[(&str, &str)]| {
-        let mut form = vec![("model[date]", today.as_str()), ("model[currency]", "USD")];
-        form.extend(fields);
-        browser.post(&path, &form)
-    };
-    let shares = |kind, count, price| {
-        [
-            ("model[type]", kind),
-            ("model[manual_ticker]", " acme "),
-            ("model[qty]", count),
-            ("model[price]", price),
-        ]
-    };
-
-    let entries = "SELECT count(*) FROM entries WHERE entryable_type <> 'Valuation'";
-    let other = |id| {
-        [
-            ("model[type]", "deposit"),
-            ("model[amount]", "5"),
-            ("model[transfer_account_id]", id),
-        ]
-    };
-    for (form, problem) in [
-        (
-            shares("buy", "0", "1").to_vec(),
-            "Quantity must be greater than 0",
-        ),
-        (
-            shares("buy", "-1", "1").to_vec(),
-            "Quantity must be greater than 0",
-        ),
-        (shares("sell", "1", "x").to_vec(), "Price is not a number"),
-        (
-            vec![("model[type]", "buy"), ("model[qty]", "1")],
-            "Ticker symbol can&#39;t be blank",
-        ),
-        (
-            vec![("model[type]", "interest"), ("model[amount]", "0")],
-            "Amount must be greater than 0",
-        ),
-        (vec![("model[type]", "gift")], "Type is not valid"),
-        (
-            vec![
-                ("model[type]", "interest"),
-                ("model[amount]", "1"),
-                ("model[currency]", "?"),
-            ],
-            "Currency is not valid",
-        ),
-        (other(id(&broker)).to_vec(), "Transfer account is not valid"),
-        (other("nonsense").to_vec(), "Transfer account is not valid"),
-    ] {
-        let page = trade(&mut browser, &form);
-        assert_eq!(page.status, 422, "{problem}");
-        assert!(page.body.contains(problem), "{problem}");
+    let broker = path("/accounts", 25, "");
+    let page = browser.get(&format!("{broker}?tab=holdings"));
+    assert_eq!(page.status, 200);
+    assert!(page.body.contains("Buy ACME") && page.body.contains("/transactions/new?account_id="));
+    assert!(!page.body.contains("/trades") && !page.body.contains("\"/holdings"));
+    // Two shares for three dollars each.
+    let holding = "SELECT amount FROM holdings ORDER BY date DESC LIMIT 1";
+    assert_eq!(server.value(holding), 60_000);
+    for gone in ["/trades/new", "/holdings"] {
+        let page = browser.get(&format!("{gone}?account_id={}", id(&broker)));
+        assert_eq!(page.status, 404, "{gone}");
     }
-    assert_eq!(server.value(entries), 0);
-
-    assert_eq!(
-        trade(&mut browser, &shares("buy", "10", "100")).location,
-        broker
-    );
-    trade(&mut browser, &shares("sell", "4", "110"));
-    trade(&mut browser, &other(id(&bank)));
-    assert_eq!(server.value(entries), 4);
-    assert_eq!(server.value("SELECT count(*) FROM transfers"), 1);
-    assert_eq!(
-        server.value("SELECT balance FROM accounts WHERE name = 'Bank'"),
-        49_950_000
-    );
-    let cash = "SELECT cash_balance FROM accounts WHERE name = 'Broker'";
-    // 10,000 - 10 × 100 + 4 × 110 + 5
-    assert_eq!(server.value(cash), 94_450_000);
-
-    let list = format!("/holdings?account_id={}", id(&broker));
-    let page = browser
-        .send("GET", &list, "Turbo-Frame: holdings_account_x\r\n", "")
-        .body;
-    assert!(page.contains("6.0 shares") && page.contains("ACME") && page.contains("$9,445.00"));
-    let holding = link(&page, "/holdings/");
-    let page = browser.get(&holding).body;
-    assert!(
-        page.contains("10.0 shares of ACME at $100.00")
-            && page.contains("-4.0 shares of ACME at $110.00")
-    );
-
-    // The drawer of a trade saves each part by itself.
-    let page = browser.get(&broker).body;
-    let sale = link(&page, "/trades/");
-    assert!(browser.get(&sale).body.contains("Sell"));
-    let accept = "Accept: text/vnd.turbo-stream.html\r\n";
-    let form = format!(
-        "_method=patch&entry[date]={today}&entry[nature]=inflow&entry[entryable_attributes][qty]=5&entry[entryable_attributes][price]=110"
-    );
-    let page = browser.send("POST", &sale, accept, &form);
-    assert!(page.body.contains("turbo-stream") && page.body.contains("-$550.00"));
-    assert_eq!(server.value(cash), 95_550_000);
-    let page = browser.send("POST", &sale, accept, &form.replace("=5&", "=0&"));
-    assert!(page.status == 422 && page.body.contains("Quantity must be greater than 0"));
-    browser.send("POST", &sale, accept, "_method=patch&entry[notes]=Why");
-    browser.send(
-        "POST",
-        &sale,
-        accept,
-        "_method=patch&entry[excluded]=0&entry[excluded]=1",
-    );
-    let kept = "SELECT count(*) FROM entries e JOIN trades t ON t.id = e.entryable_id
-        WHERE t.qty = -50000 AND e.notes = 'Why' AND e.excluded = 1";
-    assert_eq!(server.value(kept), 1);
-
-    browser.post(&sale, &[DELETE]);
-    assert_eq!(server.value(cash), 90_050_000);
-    let page = browser.get(&list).body;
-    browser.post(&link(&page, "/holdings/"), &[DELETE]);
-    assert_eq!(server.value("SELECT count(*) FROM trades"), 0);
-    assert_eq!(server.value("SELECT count(*) FROM holdings"), 0);
-    assert_eq!(server.value(cash), 100_050_000);
 }
 
 #[test]
@@ -686,7 +587,6 @@ fn accounts_of_another_household_do_not_exist() {
     let server = Server::start("strangers", PEOPLE);
     let mut owner = server.signed_in("admin@one.test");
     let bank = owner.add("/depositories", "Bank", "5000");
-    let broker = owner.add("/investments", "Broker", "10000");
     let house = owner
         .post(
             "/properties",
@@ -699,13 +599,6 @@ fn accounts_of_another_household_do_not_exist() {
     let house = house.strip_suffix("/balances").unwrap();
     let today = day(0);
     let form = [
-        ("model[date]", today.as_str()),
-        ("model[currency]", "USD"),
-        ("model[type]", "buy"),
-        ("model[manual_ticker]", "ACME"),
-        ("model[qty]", "1"),
-        ("model[price]", "1"),
-        ("model[amount]", "1"),
         ("entry[date]", today.as_str()),
         ("entry[amount]", "1"),
         ("entry[account_id]", id(&bank)),
@@ -713,11 +606,6 @@ fn accounts_of_another_household_do_not_exist() {
         ("account[balance]", "1"),
         ("account[subtype]", "townhouse"),
     ];
-    let trades = format!("/trades?account_id={}", id(&broker));
-    assert_eq!(owner.post(&trades, &form).status, 303);
-    let trade = link(&owner.get(&broker).body, "/trades/");
-    let holdings = format!("/holdings?account_id={}", id(&broker));
-    let holding = link(&owner.get(&holdings).body, "/holdings/");
     let valuation = link(&owner.get(&bank).body, "/valuations/");
     let edit = format!("/depositories/{}", id(&bank));
 
@@ -729,10 +617,6 @@ fn accounts_of_another_household_do_not_exist() {
         format!("{house}/balances"),
         format!("{house}/address"),
         format!("/valuations/new?account_id={}", id(&bank)),
-        format!("/trades/new?account_id={}", id(&broker)),
-        trade.clone(),
-        holdings,
-        holding.clone(),
         valuation.clone(),
     ];
     for path in &pages {
@@ -755,24 +639,10 @@ fn accounts_of_another_household_do_not_exist() {
         ("post", format!("{valuation}/confirm_update")),
         ("patch", valuation.clone()),
         ("delete", valuation),
-        ("post", trades),
-        ("patch", trade.clone()),
-        ("delete", trade),
-        ("delete", holding),
     ] {
         let mut form = form.to_vec();
         form.push(("_method", method));
         assert_eq!(stranger.post(&path, &form).status, 404, "{method} {path}");
     }
     assert_eq!(server.value(count), before);
-
-    // Money cannot be moved from or to it either.
-    let own = stranger.add("/investments", "Own", "5");
-    let mut form = form.to_vec();
-    form.extend([
-        ("model[type]", "deposit"),
-        ("model[transfer_account_id]", id(&bank)),
-    ]);
-    let page = stranger.post(&format!("/trades?account_id={}", id(&own)), &form);
-    assert!(page.status == 422 && page.body.contains("Transfer account is not valid"));
 }

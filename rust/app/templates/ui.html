@@ -47,13 +47,6 @@
   {% endfor %}</select></div></div>
 {% endmacro %}
 
-{# Several can be chosen. The hidden field tells the server when none is. #}
-{% macro choices(id, name, label, options, selected, more = "") %}
-<div class="form-field h-40"><div class="form-field__body h-full"><label class="form-field__label" for="{{ id }}">{{ label }}</label><input type="hidden" name="{{ name }}" value=""><select class="form-field__input h-full" multiple name="{{ name }}" id="{{ id }}" {{ more|safe }}>
-  {% for option in options.iter() %}<option value="{{ option.id }}"{% if option.is_in(selected) %} selected{% endif %}>{{ option.name }}</option>
-  {% endfor %}</select></div></div>
-{% endmacro %}
-
 {% macro submit(text) %}
 <button class="font-medium whitespace-nowrap inline-flex items-center gap-1 rounded-lg w-full justify-center px-3 py-2 text-sm text-inverse bg-inverse hover:bg-inverse-hover disabled:bg-gray-500 theme-dark:disabled:bg-gray-400" data-turbo-submits-with="Submitting...">{{ text }}</button>
 {% endmacro %}

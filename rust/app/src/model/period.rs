@@ -60,9 +60,14 @@ impl Period {
 
 /// The date in a time zone, which can be a different one than on the server.
 pub fn today(timezone: Option<&str>) -> Date {
-    let zone = timezone.and_then(|name| TimeZone::get(name).ok());
     let now = Timestamp::try_from(clock::now()).unwrap_or(Timestamp::UNIX_EPOCH);
-    zone.unwrap_or(TimeZone::UTC).to_datetime(now).date()
+    day_of(now, timezone)
+}
+
+/// The day that it was in this time zone.
+pub fn day_of(time: Timestamp, timezone: Option<&str>) -> Date {
+    let zone = timezone.and_then(|name| TimeZone::get(name).ok());
+    zone.unwrap_or(TimeZone::UTC).to_datetime(time).date()
 }
 
 #[cfg(test)]

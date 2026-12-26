@@ -13,12 +13,12 @@ use super::transactions::{LIST, Row, STILL_USED, choices, ids, is_still_used};
 use super::ui;
 use crate::error::Result;
 use crate::id::Id;
-use crate::model::account::{Account, Status};
+use crate::model::account::{Account, Status, manual_accounts};
 use crate::model::entry::{self, Entry, Kind};
 use crate::model::label::{self, Category, Choice};
 use crate::model::options::CURRENCIES;
-use crate::model::transaction::{self, Changes};
-use crate::model::{sync, valuation};
+use crate::model::sync;
+use crate::model::transaction::{self, Changes, is_possible};
 use crate::money::{Amount, Currency};
 
 const BREADCRUMBS: &[&str] = &["Home", "Transactions"];
@@ -84,11 +84,6 @@ struct CategoryMenu<'a> {
 struct RuleOffer<'a> {
     user: Id,
     category: &'a entry::Category,
-}
-
-/// Neither in the future nor so old that it must be a mistake.
-pub fn is_possible(date: Date, today: Date) -> bool {
-    date <= today && !valuation::is_too_old(date, today)
 }
 
 impl NewDialog<'_> {
@@ -158,13 +153,6 @@ fn nature(entry: &Entry) -> &'static str {
     } else {
         "outflow"
     }
-}
-
-/// Accounts that somebody can add transactions to.
-pub fn manual_accounts(db: &Connection, family: Id) -> Result<Vec<Account>> {
-    let mut accounts = Account::visible_in(db, family)?;
-    accounts.retain(|account| !account.is_linked);
-    Ok(accounts)
 }
 
 pub fn new(request: &mut Request, current: &Current) -> Result<Response> {
@@ -264,12 +252,10 @@ pub fn create(request: &mut Request, current: &Current) -> Result<Response> {
         category: request.text("entry[category_id]").parse().ok().map(Some),
         ..Changes::default()
     };
-    request.app.db.write(|db| {
-        let (id, _) = new.transaction(db, "standard")?;
-        let entry = Entry::find(db, family.id, id)?.ok_or("the new transaction is gone")?;
-        changes.save(db, family.id, &entry)?;
-        sync::update_and_match(db, account.id, family)
-    })?;
+    request
+        .app
+        .db
+        .write(|db| transaction::add(db, family, &new, &changes))?;
     request.notice("Transaction created");
     leave(request, &request.page_behind_or(LIST))
 }
@@ -537,8 +523,7 @@ pub fn delete(request: &mut Request, current: &Current) -> Result<Response> {
     let deleted = request.app.db.write(|db| {
         let entry = find(db, request, current)?;
         if let Some(entry) = &entry {
-            entry.delete(db)?;
-            sync::update_and_match(db, entry.account, &current.family)?;
+            transaction::delete(db, &current.family, entry)?;
         }
         Ok(entry.is_some())
     });

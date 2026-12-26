@@ -389,7 +389,7 @@ pub fn update_many(request: &mut Request, current: &Current) -> Result<Response>
     let id = |name: &str| filled(name).and_then(|id| id.parse::<Id>().ok());
     let date = match filled("bulk_update[date]").map(str::parse::<Date>) {
         None => None,
-        Some(Ok(date)) if super::transaction_form::is_possible(date, family.today()) => Some(date),
+        Some(Ok(date)) if transaction::is_possible(date, family.today()) => Some(date),
         Some(_) => {
             request.alert("Enter a date within the last 30 years. Nothing was changed.");
             return redirect(&request.page_behind_or(LIST));

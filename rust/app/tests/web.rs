@@ -17,6 +17,8 @@ mod leftovers;
 mod limits;
 #[path = "web/storage.rs"]
 mod storage;
+#[path = "web/telegram.rs"]
+mod telegram;
 #[path = "web/transactions.rs"]
 mod transactions;
 

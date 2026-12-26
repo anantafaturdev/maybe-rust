@@ -345,6 +345,13 @@ pub fn lock(db: &Connection, table: &'static str, id: Id, columns: &[&str]) -> R
     Ok(())
 }
 
+/// Accounts that somebody can add transactions to.
+pub fn manual_accounts(db: &Connection, family: Id) -> Result<Vec<Account>> {
+    let mut accounts = Account::visible_in(db, family)?;
+    accounts.retain(|account| !account.is_linked);
+    Ok(accounts)
+}
+
 impl Account {
     /// The accounts of a household that count, by name. Leaves out those that were disabled or are being deleted.
     pub fn visible_in(db: &Connection, family: Id) -> Result<Vec<Self>> {

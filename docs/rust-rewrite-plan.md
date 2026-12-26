@@ -330,6 +330,11 @@ Notes on the AI:
   - Merchants found by the AI have no logo, because the site for logos is gone.
   - A message needs the consent also when the form is sent by hand. Rails checks it only for further messages.
 
+Added on 27 December 2026, not in Rails. See [`rust/app/README.md`](../rust/app/README.md) for the settings:
+
+- [x] AI fallback model (`OPENAI_FALLBACK_MODEL`): every use of the AI asks it once when the usual model fails. The chat only does so while nothing was shown or looked up
+- [x] Telegram bot for expenses, inside the same process, with a thread of its own and long polling. The AI only reads the message. The app checks the amount against the message, and saves with the same function as the form for new transactions. The transaction, the number of the message and the answer are saved together in `app_telegram_messages`, so a message is never handled twice (tests/web/telegram.rs, against a fake Telegram and a fake AI service. Not tried against the real ones)
+
 **Done when:** recorded responses pass and you have checked real accounts.
 
 ### Phase 6: Cutover

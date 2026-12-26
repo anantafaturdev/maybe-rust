@@ -305,7 +305,7 @@ Notes on categories, tags, merchants, rules and budgets:
 - [x] Gmail import, with personal rules in a private config file (tests/web/gmail.rs against a fake mailbox of invented emails; with the private rules, the parser gave what the Ruby parser gave on one sample email of each kind)
 - [x] Hourly Bitcoin and ETF prices
 - [x] CSV and Mint import, export (import_export.spec.mjs 6/6; the export of both demo households matches that of Rails; `./dev.sh memory-work`: full sync, 10,000-row import and export at most 16.4 MiB in the process and 30.8 MiB for the container, with file cache)
-- [ ] Email, and S3 or R2 file storage
+- [x] Email, and S3 or R2 file storage (tests/web.rs against a fake mail server and a fake bucket; the signature matches the example of Amazon's documentation. Not tried against real S3 or R2)
 
 Notes on background work:
 

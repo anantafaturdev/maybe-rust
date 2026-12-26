@@ -164,9 +164,9 @@ fn respond(ai: &Ai, family: &Family, answer: &mut Answer<'_>) -> Result<()> {
             let key = (call.name.as_str(), call.arguments.as_str());
             let result = match known.get(&key) {
                 Some(result) => result.clone(),
-                None => app
-                    .db
-                    .read(|db| assistant::call(db, family, &call.name, &call.arguments))?,
+                None => app.db.read(|db| {
+                    assistant::call(db, family, family.today(), &call.name, &call.arguments)
+                })?,
             };
             known.insert(key, result.clone());
             messages.push(

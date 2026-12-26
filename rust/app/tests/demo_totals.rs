@@ -1,5 +1,5 @@
 //! Compares every total and every point of every chart with what the Rails app calculated: `calculations.json`, which
-//! `./reference capture demo` saves. Skipped without that file. For another copy of the data, set REFERENCE_DATABASE
+//! `./reference capture demo a` saves. Skipped without that file. For another copy of the data, set REFERENCE_DATABASE
 //! and REFERENCE_RESULTS. Prints only how many numbers there are, because that copy can be private.
 
 mod demo;
@@ -60,24 +60,20 @@ impl Counts {
 }
 
 fn results() -> Option<PathBuf> {
-    let folder = std::env::var_os("REFERENCE_RESULTS").map_or_else(
-        || {
-            let home = std::env::var_os("REFERENCE_DIR").map(PathBuf::from);
-            let home = home.or_else(|| Some(std::env::home_dir()?.join("maybe-reference")));
-            home.map(|home| home.join("demo/results"))
-        },
-        |folder| Some(folder.into()),
-    )?;
-    let file = folder.join("calculations.json");
+    let file = demo::results().join("calculations.json");
     if !file.is_file() {
-        let _ = writeln!(
-            io::stderr(),
-            "SKIPPED: no {}. Make it with: cd rust/reference && ./reference capture demo",
+        demo::skip(&format!(
+            "there is no {}. Make it with: cd rust/reference && ./reference capture demo a",
             file.display()
-        );
+        ));
         return None;
     }
     Some(file)
+}
+
+/// The day on which Rails calculated a household.
+fn today_of(theirs: &Value) -> Date {
+    theirs["today"].as_str().unwrap().parse().unwrap()
 }
 
 fn sum(totals: &[Total]) -> Amount {
@@ -94,6 +90,19 @@ fn all_totals_are_those_of_rails() {
     }
     let theirs: Value =
         serde_json::from_reader(BufReader::new(File::open(results).unwrap())).unwrap();
+    // Households without users have no results. All others have to be on the same day, because the sync of Rails, whose
+    // results are compared, does not follow their time zones.
+    let households = theirs.as_object().unwrap().iter();
+    let households: Vec<_> = households
+        .filter(|(_, theirs)| theirs.get("skipped").is_none())
+        .collect();
+    let today = today_of(households.first().expect("no household was calculated").1);
+    assert!(
+        households
+            .iter()
+            .all(|(_, theirs)| today_of(theirs) == today)
+    );
+
     let file = demo::new_file("totals.sqlite3");
     assert!(import(&source, &file).unwrap().passed());
 
@@ -101,22 +110,18 @@ fn all_totals_are_those_of_rails() {
     let db = Database::open(&file).unwrap();
     let delete = format!(
         "DELETE FROM balances; DELETE FROM holdings WHERE {}",
-        demo::CALCULATED
+        demo::calculated(today)
     );
     db.writer.execute_batch(&delete).unwrap();
     let db = Pool::new(db);
-    let today: Date = "2026-12-26".parse().unwrap();
     sync::update_missing(&db, today).unwrap().unwrap();
     drop(db);
     let db = Database::open(&file).unwrap().writer;
 
     let mut counts = Counts::default();
-    for (name, theirs) in theirs.as_object().unwrap() {
-        if theirs.get("skipped").is_none() {
-            assert_eq!(theirs["today"], "2026-12-26");
-            let id = name.rsplit(' ').next().unwrap().parse().unwrap();
-            compare_family(&db, &Family::find(&db, id).unwrap(), theirs, &mut counts);
-        }
+    for (name, theirs) in households {
+        let id = name.rsplit(' ').next().unwrap().parse().unwrap();
+        compare_family(&db, &Family::find(&db, id).unwrap(), theirs, &mut counts);
     }
     let _ = std::fs::remove_file(&file);
 
@@ -126,14 +131,14 @@ fn all_totals_are_those_of_rails() {
         .fold((0, 0), |(a, b), (c, d)| (a + c, b + d));
     let _ = writeln!(
         io::stderr(),
-        "compared {all} numbers with Rails, {different} differ: {:?}",
+        "compared {all} numbers with Rails on {today}, {different} differ: {:?}",
         counts.0
     );
     assert!(all > 0 && different == 0);
 }
 
 fn compare_family(db: &Connection, family: &Family, theirs: &Value, counts: &mut Counts) {
-    let today: Date = "2026-12-26".parse().unwrap();
+    let today = today_of(theirs);
     let currency = Currency::new(&family.currency, &family.locale);
 
     let sheet = BalanceSheet::load(db, family, today).unwrap();

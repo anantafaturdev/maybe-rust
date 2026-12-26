@@ -24,18 +24,13 @@ const DAYS: &str =
                     WHERE i.entryable_id = unhex(?) AND o.entryable_id = unhex(?)";
 
 fn folder() -> Option<PathBuf> {
-    let folder = std::env::var_os("REFERENCE_MATCHES").map(PathBuf::from);
-    let folder = folder.or_else(|| {
-        let home = std::env::var_os("REFERENCE_DIR").map(PathBuf::from);
-        let home = home.or_else(|| Some(std::env::home_dir()?.join("maybe-reference")))?;
-        Some(home.join("demo/matches"))
-    })?;
+    let folder = std::env::var_os("REFERENCE_MATCHES");
+    let folder = folder.map_or_else(|| demo::saved("demo/matches"), PathBuf::from);
     if !folder.join("transfers.csv").is_file() {
-        let _ = writeln!(
-            io::stderr(),
-            "SKIPPED: nothing in {}. Make it with: cd rust/reference && ./reference matches demo",
+        demo::skip(&format!(
+            "there is nothing in {}. Make it with: cd rust/reference && ./reference matches demo",
             folder.display()
-        );
+        ));
         return None;
     }
     Some(folder)

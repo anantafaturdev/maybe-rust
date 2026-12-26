@@ -5,7 +5,6 @@ mod demo;
 
 use std::collections::BTreeSet;
 use std::io::{self, Write};
-use std::path::PathBuf;
 
 use app::db::Database;
 use app::import::import;
@@ -14,15 +13,12 @@ use app::model::family::Family;
 use serde_json::Value;
 
 fn results() -> Option<Value> {
-    let home = std::env::var_os("REFERENCE_DIR").map(PathBuf::from);
-    let home = home.or_else(|| Some(std::env::home_dir()?.join("maybe-reference")))?;
-    let file = home.join("demo/assistant.json");
+    let file = demo::saved("demo/assistant.json");
     let Ok(text) = std::fs::read_to_string(&file) else {
-        let _ = writeln!(
-            io::stderr(),
-            "SKIPPED: no {}. See rust/reference/assistant_results.rb",
+        demo::skip(&format!(
+            "there is no {}. See rust/reference/assistant_results.rb",
             file.display()
-        );
+        ));
         return None;
     };
     Some(serde_json::from_str(&text).unwrap())
@@ -92,7 +88,7 @@ fn the_functions_of_the_chat_answer_like_rails() {
         for (number, asked) in household["answers"].as_array().unwrap().iter().enumerate() {
             let name = asked["name"].as_str().unwrap();
             let arguments = asked["arguments"].to_string();
-            let ours = assistant::call(&db, &family, name, &arguments).unwrap();
+            let ours = assistant::call(&db, &family, demo::TODAY, name, &arguments).unwrap();
             let place = format!("{} {number} {name}", family.currency);
             differences(
                 &place,

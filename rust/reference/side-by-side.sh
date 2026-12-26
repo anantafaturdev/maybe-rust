@@ -10,8 +10,15 @@
 #   --from-copy  use the already loaded input_live instead of reading live again
 #
 # Nothing here writes to the live app or its database. The live dump runs in a
-# read-only transaction (see load_live in ./reference), and the Rust tests only
-# read the SQLite copy in $REFERENCE_DIR/side-by-side.
+# read-only transaction (see load_live in ./reference), and the Rust tests make
+# their own SQLite copy.
+#
+# Both apps calculate for the real date, or for SIDE_BY_SIDE_DATE. Rails gets the
+# clock of that day at 10:00 UTC, when it is the same date in Jakarta, UTC and
+# New York: its background jobs use UTC, and its pages the time zone of the
+# household. The Rust tests read the date from what Rails saved.
+#
+# A comparison that cannot run is a failure here, never a success.
 set -euo pipefail
 cd "$(dirname "$0")"
 
@@ -20,6 +27,7 @@ DIR=${REFERENCE_DIR:-$HOME/maybe-reference}
 LIVE=${LIVE_POSTGRES_CONTAINER:-finance-postgres}
 DATE=${SIDE_BY_SIDE_DATE:-$(date +%F)}
 NAME="side-by-side-$DATE"
+export REFERENCE_DATE="$DATE" REFERENCE_REQUIRED=1
 OUT="$DIR/side-by-side/$DATE"
 LOG="$OUT/run.log"
 mkdir -p "$OUT"
@@ -41,6 +49,10 @@ say "capturing the Rails numbers..."
 
 REFERENCE_RESULTS="$DIR/live/$NAME"
 REFERENCE_MATCHES="$DIR/live/matches"
+grep -q "\"today\": \"$DATE\"" "$REFERENCE_RESULTS/calculations.json" || {
+    say "side by side: FAILED, Rails did not calculate for $DATE (see $LOG)"
+    exit 1
+}
 
 say "comparing Rust with Rails..."
 status=0

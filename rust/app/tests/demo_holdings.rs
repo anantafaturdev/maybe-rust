@@ -6,10 +6,6 @@ mod demo;
 use app::db::{Database, Pool};
 use app::import::{check, import};
 use app::model::holding::{Changes, update_all};
-use jiff::civil::{Date, date};
-
-/// The day on which Rails calculated the demo data.
-const TODAY: Date = date(2026, 12, 26);
 
 #[test]
 fn every_row_is_the_one_that_rails_stored() {
@@ -19,7 +15,7 @@ fn every_row_is_the_one_that_rails_stored() {
 
     let calculate = || {
         let db = Pool::new(Database::open(&file).unwrap());
-        update_all(&db, TODAY).unwrap()
+        update_all(&db, demo::TODAY).unwrap()
     };
     let expected = Changes {
         accounts: 30,
@@ -36,7 +32,7 @@ fn every_row_is_the_one_that_rails_stored() {
         "UPDATE holdings SET qty = 7, amount = 7,
              price = iif(account_id IN (SELECT id FROM accounts WHERE plaid_account_id IS NULL), 7, price)
          WHERE {}",
-        demo::CALCULATED
+        demo::calculated(demo::TODAY)
     );
     assert_eq!(db.writer.execute(&wrong, []).unwrap(), 7_071);
     db.close().unwrap();

@@ -1,0 +1,58 @@
+name: Rust app tests
+
+# Formatting, clippy, the unit tests and the tests over HTTP of rust/app. The tests that compare with the Rails app
+# need the reference stack and its data, so they only run on a machine that has them: see rust/reference/README.md.
+
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - "rust/app/**"
+      - ".github/workflows/rust-test.yml"
+  push:
+    branches:
+      - main
+    paths:
+      - "rust/app/**"
+      - ".github/workflows/rust-test.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: rust/app
+    env:
+      RUST_VERSION: 1.100.1 # as in rust/app/Dockerfile
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Install Rust
+        run: |
+          rustup toolchain install "$RUST_VERSION" --profile minimal --component clippy --component rustfmt
+          rustup default "$RUST_VERSION"
+
+      - name: Keep the compiled dependencies
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            rust/app/target
+          key: rust-${{ runner.os }}-${{ env.RUST_VERSION }}-${{ hashFiles('rust/app/Cargo.lock') }}
+
+      - name: Formatting
+        run: cargo fmt --check
+
+      - name: Clippy
+        run: cargo clippy --locked --all-targets -- -D warnings
+
+      - name: Unit tests
+        run: cargo test --locked --lib --bins
+
+      - name: Tests over HTTP
+        run: cargo test --locked --test web

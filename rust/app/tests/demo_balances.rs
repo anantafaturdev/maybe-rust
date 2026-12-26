@@ -6,10 +6,6 @@ mod demo;
 use app::db::{Database, Pool};
 use app::import::{check, import};
 use app::model::balance::{Changes, update_all};
-use jiff::civil::{Date, date};
-
-/// The day on which Rails calculated the demo data.
-const TODAY: Date = date(2026, 12, 26);
 
 /// One account, "Closed Savings", was never calculated by Rails, because nothing in it changed since it was made.
 /// When Rails does calculate it, it finds the same: 100 dollars on its only day.
@@ -25,7 +21,7 @@ fn every_row_is_the_one_that_rails_stored() {
 
     let calculate = || {
         let db = Pool::new(Database::open(&file).unwrap());
-        update_all(&db, TODAY).unwrap()
+        update_all(&db, demo::TODAY).unwrap()
     };
     let expected = Changes {
         accounts: 30,

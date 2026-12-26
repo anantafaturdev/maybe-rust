@@ -118,16 +118,22 @@ pub fn tools(db: &Connection, family: &Family) -> Result<Vec<Value>> {
 }
 
 /// Runs a function. The arguments are JSON text, as the model wrote it.
-pub fn call(db: &Connection, family: &Family, name: &str, arguments: &str) -> Result<Value> {
+pub fn call(
+    db: &Connection,
+    family: &Family,
+    today: Date,
+    name: &str,
+    arguments: &str,
+) -> Result<Value> {
     let arguments: Value = match arguments.trim() {
         "" => Value::Object(Map::new()),
         text => serde_json::from_str(text)
             .map_err(|_| format!("the arguments of {name} cannot be read"))?,
     };
     match name {
-        "get_accounts" => accounts(db, family),
-        "get_balance_sheet" => balance_sheet(db, family),
-        "get_income_statement" => income_statement(db, family, &arguments),
+        "get_accounts" => accounts(db, family, today),
+        "get_balance_sheet" => balance_sheet(db, family, today),
+        "get_income_statement" => income_statement(db, family, today, &arguments),
         "get_transactions" => transactions(db, family, &arguments),
         _ => Err(format!("there is no function called {name}").into()),
     }
@@ -136,13 +142,12 @@ pub fn call(db: &Connection, family: &Family, name: &str, arguments: &str) -> Re
 /// The balance on the same day of every month, and on the last day.
 fn monthly(
     db: &Connection,
-    family: &Family,
+    today: Date,
     accounts: &[Account],
     currency: Currency,
     start: Date,
     is_less_better: bool,
 ) -> Result<Value> {
-    let today = family.today();
     let period = Period {
         start,
         end: today,
@@ -177,8 +182,7 @@ fn first_day(db: &Connection, column: &str, id: Id, today: Date) -> Result<Date>
     Ok(db.query_row(&sql, params![id, today.to_string()], |row| to_date(row, 0))?)
 }
 
-fn accounts(db: &Connection, family: &Family) -> Result<Value> {
-    let today = family.today();
+fn accounts(db: &Connection, family: &Family, today: Date) -> Result<Value> {
     let mut list = Vec::new();
     for account in Account::all_in(db, family.id)? {
         // The day before the first entry.
@@ -187,7 +191,7 @@ fn accounts(db: &Connection, family: &Family) -> Result<Value> {
         let liability = account.kind.is_liability;
         let history = monthly(
             db,
-            family,
+            today,
             std::slice::from_ref(&account),
             // In its own currency.
             currency.clone(),
@@ -215,8 +219,7 @@ fn accounts(db: &Connection, family: &Family) -> Result<Value> {
     Ok(json!({ "as_of_date": today.to_string(), "accounts": list }))
 }
 
-fn balance_sheet(db: &Connection, family: &Family) -> Result<Value> {
-    let today = family.today();
+fn balance_sheet(db: &Connection, family: &Family, today: Date) -> Result<Value> {
     let oldest: Date = db.query_row(
         "SELECT coalesce(min(e.date), ?2) FROM entries e JOIN accounts a ON a.id = e.account_id WHERE a.family_id = ?1",
         params![family.id, today.to_string()],
@@ -232,7 +235,7 @@ fn balance_sheet(db: &Connection, family: &Family) -> Result<Value> {
             .into_iter()
             .filter(|account| liability.is_none_or(|wanted| account.kind.is_liability == wanted))
             .collect();
-        monthly(db, family, &chosen, sheet.currency.clone(), start, false)
+        monthly(db, today, &chosen, sheet.currency.clone(), start, false)
     };
     let money = |amount: Amount| amount.format(&sheet.currency);
     let (assets, liabilities) = (sheet.assets.total, sheet.liabilities.total);
@@ -252,7 +255,12 @@ fn balance_sheet(db: &Connection, family: &Family) -> Result<Value> {
     }))
 }
 
-fn income_statement(db: &Connection, family: &Family, arguments: &Value) -> Result<Value> {
+fn income_statement(
+    db: &Connection,
+    family: &Family,
+    today: Date,
+    arguments: &Value,
+) -> Result<Value> {
     let date = |name: &str| -> Result<Date> {
         let text = arguments.get(name).and_then(Value::as_str).unwrap_or("");
         text.parse()
@@ -266,7 +274,6 @@ fn income_statement(db: &Connection, family: &Family, arguments: &Value) -> Resu
     if start > end || long {
         return Err("the dates of get_income_statement make no period".into());
     }
-    let today = family.today();
     let period = Period {
         start,
         end,

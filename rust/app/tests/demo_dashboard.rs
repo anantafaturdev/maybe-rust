@@ -16,9 +16,6 @@ use app::model::sync;
 use app::money::Currency;
 use rusqlite::{Connection, params};
 
-/// The last day with balances in the demo data.
-const TODAY: &str = "2026-12-26";
-
 /// What the Rails app shows for the same data.
 struct Expected {
     family: &'static str,
@@ -67,12 +64,12 @@ fn numbers_are_those_of_the_balances() {
     let Some(source) = demo::demo() else { return };
     let file = demo::new_file("dashboard.sqlite3");
     assert!(import(&source, &file).unwrap().passed());
-    let today = TODAY.parse().unwrap();
+    let today = demo::TODAY;
     // Without the balances and holdings that Rails calculated.
     let db = Database::open(&file).unwrap();
     let delete = format!(
         "DELETE FROM balances; DELETE FROM holdings WHERE {}",
-        demo::CALCULATED
+        demo::calculated(today)
     );
     db.writer.execute_batch(&delete).unwrap();
     let db = Pool::new(db);

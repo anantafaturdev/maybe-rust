@@ -3,6 +3,7 @@
 use jiff::civil::Date;
 use rusqlite::Connection;
 
+use super::account::Account;
 use super::family::Family;
 use super::{balance, holding, transfer};
 use crate::db::Pool;
@@ -30,6 +31,16 @@ pub fn update(db: &Connection, account: Id, today: Date) -> Result<Done> {
 pub fn update_and_match(db: &Connection, account: Id, family: &Family) -> Result<()> {
     update(db, account, family.today())?;
     transfer::match_all(db, family.id)?;
+    Ok(())
+}
+
+/// Every account of a household, each saved on its own, and then the transfers.
+pub fn update_family(db: &Pool, family: &Family) -> Result<()> {
+    let accounts = db.read(|db| Account::all_in(db, family.id))?;
+    for account in accounts {
+        db.write(|db| update(db, account.id, family.today()))?;
+    }
+    db.write(|db| transfer::match_all(db, family.id))?;
     Ok(())
 }
 

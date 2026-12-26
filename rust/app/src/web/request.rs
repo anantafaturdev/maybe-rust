@@ -4,9 +4,16 @@
 use std::net::{IpAddr, SocketAddr};
 use std::sync::Arc;
 
+use std::fs::{File, OpenOptions};
+use std::io::Write;
+use std::os::unix::fs::OpenOptionsExt;
+use std::path::PathBuf;
+
 use axum::Extension;
 use axum::body::{Body, to_bytes};
-use axum::extract::{ConnectInfo, RawPathParams, Request as HttpRequest, State};
+use axum::extract::{
+    ConnectInfo, FromRequest, Multipart, RawPathParams, Request as HttpRequest, State,
+};
 use axum::http::header::{
     ACCEPT, CACHE_CONTROL, CONTENT_TYPE, COOKIE, HOST, HeaderName, LOCATION, ORIGIN, REFERER,
     REFERRER_POLICY, SET_COOKIE, STRICT_TRANSPORT_SECURITY, USER_AGENT, X_CONTENT_TYPE_OPTIONS,
@@ -19,7 +26,7 @@ use axum::routing::{MethodFilter, MethodRouter};
 
 use super::App;
 use super::ui::Page;
-use crate::auth::token::Purpose;
+use crate::auth::{random, to_hex, token::Purpose};
 use crate::error::Result;
 use crate::id::Id;
 use crate::model::family::Family;
@@ -27,6 +34,10 @@ use crate::model::user::User;
 
 /// Nothing that people type into a form comes close to this.
 const MAX_FORM: usize = 64 * 1024;
+/// Files that are uploaded, such as a picture or a CSV file, like in the Rails app.
+pub const MAX_FILE: u64 = 10 * 1024 * 1024;
+/// A whole form with a file.
+pub const MAX_UPLOAD: usize = 11 * 1024 * 1024;
 const SESSION_COOKIE: &str = "session_token";
 const TWO_FACTOR_COOKIE: &str = "two_factor";
 const FLASH_COOKIE: &str = "flash";
@@ -35,7 +46,42 @@ const SESSION_DAYS: u32 = 400;
 
 /// The fields of a form that was sent.
 #[derive(Clone, Default)]
-struct Form(Vec<(String, String)>);
+struct Form {
+    fields: Vec<(String, String)>,
+    files: Vec<(String, Arc<Upload>)>,
+}
+
+/// A file that was sent with a form. It waits in a temporary file, which is removed with the request.
+pub struct Upload {
+    pub path: PathBuf,
+    pub filename: String,
+    pub size: u64,
+}
+
+impl Upload {
+    /// An empty one, with its file.
+    fn create(filename: String) -> std::io::Result<(Self, File)> {
+        let name = random::<16>().map_err(std::io::Error::other)?;
+        let path = std::env::temp_dir().join(format!("upload-{}", to_hex(&name)));
+        let file = OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .mode(0o600)
+            .open(&path)?;
+        let upload = Self {
+            path,
+            filename,
+            size: 0,
+        };
+        Ok((upload, file))
+    }
+}
+
+impl Drop for Upload {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_file(&self.path);
+    }
+}
 
 /// Runs before the address is looked up. Stops forms that another site sends in the name of the user, and
 /// reads the hidden `_method` field, because browsers cannot send PATCH and DELETE from a form. Scripts
@@ -51,19 +97,35 @@ pub async fn prepare(mut request: HttpRequest, next: Next) -> Response {
         )
             .into_response();
     }
-    let is_form = request
+    let content_type = request
         .headers()
         .get(CONTENT_TYPE)
         .and_then(|value| value.to_str().ok())
-        .is_some_and(|value| value.starts_with("application/x-www-form-urlencoded"));
-    if is_form {
+        .unwrap_or("")
+        .to_owned();
+    let form = if content_type.starts_with("application/x-www-form-urlencoded") {
         let body = std::mem::take(request.body_mut());
         let Ok(bytes) = to_bytes(body, MAX_FORM).await else {
             return StatusCode::PAYLOAD_TOO_LARGE.into_response();
         };
-        let form = Form(form_urlencoded::parse(&bytes).into_owned().collect());
+        Some(Form {
+            fields: form_urlencoded::parse(&bytes).into_owned().collect(),
+            files: Vec::new(),
+        })
+    } else if content_type.starts_with("multipart/form-data") {
+        let (parts, body) = request.into_parts();
+        let form = read_multipart(HttpRequest::from_parts(parts.clone(), body)).await;
+        request = HttpRequest::from_parts(parts, Body::empty());
+        match form {
+            Ok(form) => Some(form),
+            Err(status) => return status.into_response(),
+        }
+    } else {
+        None
+    };
+    if let Some(form) = form {
         let is_post = request.method() == Method::POST;
-        match last(&form.0, "_method").filter(|_| is_post) {
+        match last(&form.fields, "_method").filter(|_| is_post) {
             Some("patch") => *request.method_mut() = Method::PATCH,
             Some("delete") => *request.method_mut() = Method::DELETE,
             _ => {}
@@ -71,6 +133,49 @@ pub async fn prepare(mut request: HttpRequest, next: Next) -> Response {
         request.extensions_mut().insert(form);
     }
     next.run(request).await
+}
+
+/// Reads the fields, and writes the files to disk as they arrive.
+async fn read_multipart(request: HttpRequest) -> Result<Form, StatusCode> {
+    let bad = |error: axum::extract::multipart::MultipartError| error.status();
+    let disk = |error: std::io::Error| {
+        eprintln!("an upload could not be saved: {error}");
+        StatusCode::INTERNAL_SERVER_ERROR
+    };
+    let mut multipart = Multipart::from_request(request, &())
+        .await
+        .map_err(|_| StatusCode::BAD_REQUEST)?;
+    let mut form = Form::default();
+    let mut text_size = 0;
+    while let Some(mut field) = multipart.next_field().await.map_err(bad)? {
+        let name = field.name().unwrap_or("").to_owned();
+        let Some(filename) = field.file_name().map(str::to_owned) else {
+            let mut bytes = Vec::new();
+            while let Some(chunk) = field.chunk().await.map_err(bad)? {
+                text_size += chunk.len();
+                if text_size > MAX_FORM {
+                    return Err(StatusCode::PAYLOAD_TOO_LARGE);
+                }
+                bytes.extend_from_slice(&chunk);
+            }
+            let value = String::from_utf8(bytes).map_err(|_| StatusCode::BAD_REQUEST)?;
+            form.fields.push((name, value));
+            continue;
+        };
+        let (mut upload, mut file) = Upload::create(filename).map_err(disk)?;
+        while let Some(chunk) = field.chunk().await.map_err(bad)? {
+            upload.size += chunk.len() as u64;
+            if upload.size > MAX_FILE {
+                return Err(StatusCode::PAYLOAD_TOO_LARGE);
+            }
+            file.write_all(&chunk).map_err(disk)?;
+        }
+        // Browsers send an empty file without a name when none was chosen.
+        if upload.size > 0 || !upload.filename.is_empty() {
+            form.files.push((name, Arc::new(upload)));
+        }
+    }
+    Ok(form)
 }
 
 /// Browsers say where a request comes from, and pages cannot change that. New ones do it with Sec-Fetch-Site,
@@ -113,6 +218,7 @@ pub struct Request {
     address: IpAddr,
     /// From the path, the query and the form.
     params: Vec<(String, String)>,
+    files: Vec<(String, Arc<Upload>)>,
     flash: Option<Flash>,
     next_flash: Option<Flash>,
     cookies: Vec<HeaderValue>,
@@ -137,7 +243,8 @@ pub fn on(filter: MethodFilter, handler: Handler) -> MethodRouter<Arc<App>> {
             let mut params: Vec<_> = path_params.iter().map(own).collect();
             let query = parts.uri.query().unwrap_or("");
             params.extend(form_urlencoded::parse(query.as_bytes()).into_owned());
-            params.extend(form.map(|Extension(form)| form.0).unwrap_or_default());
+            let Extension(form) = form.unwrap_or_default();
+            params.extend(form.fields);
             let request = Request {
                 app,
                 path: parts.uri.path().to_owned(),
@@ -145,6 +252,7 @@ pub fn on(filter: MethodFilter, handler: Handler) -> MethodRouter<Arc<App>> {
                 headers: parts.headers,
                 address: address.ip(),
                 params,
+                files: form.files,
                 flash: None,
                 next_flash: None,
                 cookies: Vec::new(),
@@ -255,6 +363,17 @@ impl Request {
     /// Like `param`, but empty if it is missing.
     pub fn text(&self, name: &str) -> &str {
         self.param(name).unwrap_or("")
+    }
+
+    /// A file from a form.
+    pub fn file(&self, name: &str) -> Option<&Upload> {
+        let found = self.files.iter().find(|(known, _)| known == name);
+        found.map(|(_, upload)| upload.as_ref())
+    }
+
+    /// A header of the request, if it is text.
+    pub fn header(&self, name: &str) -> Option<&str> {
+        self.headers.get(name)?.to_str().ok()
     }
 
     /// All values of a field that can be sent several times.

@@ -17,6 +17,8 @@ pub struct Config {
     /// The default of a setting that can be changed in the app.
     pub require_email_confirmation: bool,
     pub sender: String,
+    /// Where uploaded files are kept. Next to the database if nothing else is said.
+    pub storage: Option<PathBuf>,
     pub smtp: Option<Smtp>,
     /// Where prices come from. Only tests need another address.
     pub bitcoin_url: String,
@@ -54,6 +56,7 @@ impl Config {
             https,
             assets: text("ASSETS_DIR").map(PathBuf::from),
             require_email_confirmation: flag("REQUIRE_EMAIL_CONFIRMATION", true)?,
+            storage: text("STORAGE_DIR").map(PathBuf::from),
             sender: text("EMAIL_SENDER").unwrap_or_else(|| "sender@maybe.local".into()),
             smtp,
             bitcoin_url: text("BITCOIN_PRICE_URL")

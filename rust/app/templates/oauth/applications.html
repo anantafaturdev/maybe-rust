@@ -1,0 +1,36 @@
+{% extends "layouts/auth.html" %}
+{% import "ui.html" as ui %}
+{% block title %}OAuth applications{% endblock %}
+{% block content %}
+<div class="space-y-4">
+  {% call ui::problems(problem) %}{% endcall %}
+  {% if let Some((uid, secret)) = new %}
+  <div class="bg-surface-inset rounded-xl p-4 space-y-2 text-sm">
+    <p class="text-secondary">Store these now. The secret is not shown again.</p>
+    <p class="text-primary">Client id <code class="font-mono break-all">{{ uid }}</code></p>
+    <p class="text-primary">Client secret <code class="font-mono break-all">{{ secret }}</code></p>
+  </div>
+  {% endif %}
+  {% for client in clients %}
+  <div class="bg-container shadow-border-xs rounded-lg p-3 flex justify-between items-center gap-3 text-sm">
+    <div class="min-w-0">
+      <p class="font-medium text-primary">{{ client.name }}</p>
+      <p class="text-secondary break-all">{{ client.uid }}</p>
+      <p class="text-secondary break-all">{{ client.redirect_uris }}</p>
+    </div>
+    <form method="post" action="/oauth/applications/{{ client.id }}">
+      <input type="hidden" name="_method" value="delete">
+      <button class="rounded-lg px-3 py-2 text-sm font-medium text-red-500 border border-secondary" data-turbo-confirm="Delete this application? Its tokens stop working.">Delete</button>
+    </form>
+  </div>
+  {% endfor %}
+  <form class="space-y-4" method="post" action="/oauth/applications" data-turbo="false">
+    {% call ui::field("name", "name", "text", "Name", "", true) %}{% endcall %}
+    {% call ui::field("redirect_uri", "redirect_uri", "text", "Redirect address", "", true, "placeholder='https://example.com/callback'") %}{% endcall %}
+    <label class="flex gap-2 text-sm text-primary"><input type="checkbox" name="write" value="1"> May also change data</label>
+    <label class="flex gap-2 text-sm text-primary"><input type="checkbox" name="confidential" value="1"> Runs on a server and can keep a secret. Others use PKCE.</label>
+    {% call ui::submit("Add application") %}{% endcall %}
+  </form>
+  <p class="text-center"><a class="text-sm underline text-primary" href="/">Home</a></p>
+</div>
+{% endblock %}

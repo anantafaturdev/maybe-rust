@@ -64,7 +64,8 @@ use crate::model::{period, sync};
 use crate::prices::Prices;
 use crate::storage::Storage;
 use assets::Assets;
-use request::{Handler, on};
+use request::Handler::{Outside, Password, Public, SignedIn};
+use request::on;
 
 /// The database works for three at a time: one that saves, and two that read. The others can wait for it, or for
 /// another server, while pages still open. Threads without work end after ten seconds.
@@ -202,14 +203,151 @@ async fn run(
     Ok(())
 }
 
-fn routes() -> Router<Arc<App>> {
-    use Handler::{Outside, Password, Public, SignedIn};
-    const GET: MethodFilter = MethodFilter::GET;
-    const POST: MethodFilter = MethodFilter::POST;
-    const PUT: MethodFilter = MethodFilter::PUT;
-    const PATCH: MethodFilter = MethodFilter::PATCH;
-    const DELETE: MethodFilter = MethodFilter::DELETE;
+const GET: MethodFilter = MethodFilter::GET;
+const POST: MethodFilter = MethodFilter::POST;
+const PUT: MethodFilter = MethodFilter::PUT;
+const PATCH: MethodFilter = MethodFilter::PATCH;
+const DELETE: MethodFilter = MethodFilter::DELETE;
 
+fn routes() -> Router<Arc<App>> {
+    Router::new()
+        .merge(page_routes())
+        .merge(access_routes())
+        .merge(settings_routes())
+        .merge(account_routes())
+        .merge(transaction_routes())
+        .merge(organising_routes())
+        .merge(import_routes())
+        .merge(chat_routes())
+        .merge(api_routes())
+        .route(
+            "/{*other}",
+            on(
+                GET.or(POST).or(PUT).or(PATCH).or(DELETE),
+                SignedIn(access::missing),
+            ),
+        )
+}
+
+/// The dashboard, and what every page needs.
+fn page_routes() -> Router<Arc<App>> {
+    Router::new()
+        .route("/", on(GET, SignedIn(dashboard::home)))
+        .route(
+            "/accountable_sparklines/{kind}",
+            on(GET, SignedIn(dashboard::kind_sparkline)),
+        )
+        .route("/current_session", on(PUT, SignedIn(layout::save_tab)))
+        .route("/assets/{*file}", axum::routing::get(assets::serve))
+        .route("/manifest", axum::routing::get(assets::web_app))
+        .route("/up", axum::routing::get(|| async { "ok" }))
+        .route("/live", axum::routing::get(live::connect))
+}
+
+/// Signing in, registering and the first-time setup, and inviting others.
+fn access_routes() -> Router<Arc<App>> {
+    Router::new()
+        .route("/sessions/new", on(GET, Public(access::sign_in_page)))
+        .route("/sessions", on(POST, Password(access::sign_in)))
+        .route("/sessions/{id}", on(DELETE, SignedIn(access::sign_out)))
+        .route("/registration/new", on(GET, Public(access::sign_up_page)))
+        .route("/registration", on(POST, Password(access::sign_up)))
+        .route("/password_reset/new", on(GET, Public(access::forgot_page)))
+        .route("/password_reset/edit", on(GET, Public(access::reset_page)))
+        .route(
+            "/password_reset",
+            on(POST, Public(access::forgot)).merge(on(PATCH, Password(access::reset))),
+        )
+        .route(
+            "/email_confirmation/new",
+            on(GET, Public(access::confirm_email)),
+        )
+        .route("/mfa/new", on(GET, SignedIn(two_factor::setup_page)))
+        .route("/mfa", on(POST, SignedIn(two_factor::enable)))
+        .route("/mfa/disable", on(DELETE, SignedIn(two_factor::disable)))
+        .route(
+            "/mfa/verify",
+            on(GET, Public(two_factor::code_page)).merge(on(POST, Public(two_factor::check_code))),
+        )
+        .route("/onboarding", on(GET, SignedIn(onboarding::profile)))
+        .route(
+            "/onboarding/preferences",
+            on(GET, SignedIn(onboarding::preferences)),
+        )
+        .route("/onboarding/goals", on(GET, SignedIn(onboarding::goals)))
+        .route("/invitations/new", on(GET, SignedIn(invitations::form)))
+        .route("/invitations", on(POST, SignedIn(invitations::create)))
+        .route(
+            "/invitations/{id}",
+            on(DELETE, SignedIn(invitations::delete)),
+        )
+        .route(
+            "/invitations/{id}/accept",
+            on(GET, Public(invitations::accept)),
+        )
+        .route(
+            "/invite_codes",
+            on(GET, SignedIn(invitations::codes))
+                .merge(on(POST, SignedIn(invitations::create_code))),
+        )
+}
+
+/// The settings, the people of the household, and exports.
+fn settings_routes() -> Router<Arc<App>> {
+    Router::new()
+        .route(
+            "/family_exports",
+            on(GET, SignedIn(exports::index)).merge(on(POST, SignedIn(exports::create))),
+        )
+        .route("/family_exports/new", on(GET, SignedIn(exports::new)))
+        .route(
+            "/family_exports/{id}/download",
+            on(GET, Outside(exports::download)),
+        )
+        .route(
+            "/users/{id}",
+            on(PATCH, Outside(settings::update_user))
+                .merge(on(DELETE, Outside(settings::delete_user))),
+        )
+        .route("/users/{id}/reset", on(DELETE, Outside(settings::reset)))
+        .route(
+            "/users/{id}/profile_image",
+            on(GET, Outside(settings::profile_image)),
+        )
+        .route(
+            "/settings/api_key",
+            on(GET, SignedIn(api_keys::show_key))
+                .merge(on(POST, SignedIn(api_keys::create)))
+                .merge(on(DELETE, SignedIn(api_keys::revoke))),
+        )
+        .route("/settings/api_key/new", on(GET, SignedIn(api_keys::new)))
+        .route(
+            "/settings/hosting/clear_cache",
+            on(DELETE, SignedIn(settings::clear_cache)),
+        )
+        .route(
+            "/settings/profile",
+            on(GET, SignedIn(settings::profile))
+                .merge(on(DELETE, Outside(settings::remove_member))),
+        )
+        .route(
+            "/settings/preferences",
+            on(GET, SignedIn(settings::preferences)),
+        )
+        .route("/settings/security", on(GET, SignedIn(settings::security)))
+        .route(
+            "/settings/hosting",
+            on(GET, SignedIn(settings::hosting))
+                .merge(on(PATCH, SignedIn(settings::update_hosting))),
+        )
+        .route(
+            "/users/{id}/rule_prompt_settings",
+            on(PATCH, SignedIn(settings::answer_rule_offer)),
+        )
+}
+
+/// Accounts, and what is in them.
+fn account_routes() -> Router<Arc<App>> {
     let mut router = Router::new();
     for path in KINDS.iter().map(|kind| kind.path) {
         // These have a form with several steps.
@@ -231,171 +369,7 @@ fn routes() -> Router<Arc<App>> {
                 on(GET, SignedIn(account_form::edit)),
             );
     }
-    router = router
-        .route("/budgets", on(GET, SignedIn(budgets::index)))
-        .route("/budgets/picker", on(GET, SignedIn(budgets::picker)))
-        .route(
-            "/budgets/{month}",
-            on(GET, SignedIn(budgets::show)).merge(on(PATCH, SignedIn(budgets::update))),
-        )
-        .route("/budgets/{month}/edit", on(GET, SignedIn(budgets::edit)))
-        .route(
-            "/budgets/{month}/budget_categories",
-            on(GET, SignedIn(budgets::categories)),
-        )
-        .route(
-            "/budgets/{month}/budget_categories/{id}",
-            on(GET, SignedIn(budgets::category))
-                .merge(on(PATCH, SignedIn(budgets::update_category))),
-        )
-        .route("/budget_compare", on(GET, SignedIn(budgets::compare)))
-        .route(
-            "/categories",
-            on(GET, SignedIn(categories::index)).merge(on(POST, SignedIn(categories::create))),
-        )
-        .route("/categories/new", on(GET, SignedIn(categories::new)))
-        .route(
-            "/categories/destroy_all",
-            on(DELETE, SignedIn(categories::delete_all)),
-        )
-        .route(
-            "/categories/bootstrap",
-            on(POST, SignedIn(categories::defaults)),
-        )
-        .route(
-            "/categories/{id}",
-            on(PATCH, SignedIn(categories::update)).merge(on(DELETE, SignedIn(categories::delete))),
-        )
-        .route("/categories/{id}/edit", on(GET, SignedIn(categories::edit)))
-        .route(
-            "/categories/{id}/deletions/new",
-            on(GET, SignedIn(categories::deletion_page)),
-        )
-        .route(
-            "/categories/{id}/deletions",
-            on(POST, SignedIn(categories::replace)),
-        )
-        .route(
-            "/tags",
-            on(GET, SignedIn(tags::index)).merge(on(POST, SignedIn(tags::create))),
-        )
-        .route("/tags/new", on(GET, SignedIn(tags::new)))
-        .route("/tags/destroy_all", on(DELETE, SignedIn(tags::delete_all)))
-        .route(
-            "/tags/{id}",
-            on(PATCH, SignedIn(tags::update)).merge(on(DELETE, SignedIn(tags::delete))),
-        )
-        .route("/tags/{id}/edit", on(GET, SignedIn(tags::edit)))
-        .route(
-            "/tags/{id}/deletions/new",
-            on(GET, SignedIn(tags::deletion_page)),
-        )
-        .route("/tags/{id}/deletions", on(POST, SignedIn(tags::replace)))
-        .route(
-            "/imports",
-            on(GET, SignedIn(imports::index)).merge(on(POST, SignedIn(imports::create))),
-        )
-        .route("/imports/new", on(GET, SignedIn(imports::new)))
-        .route(
-            "/family_exports",
-            on(GET, SignedIn(exports::index)).merge(on(POST, SignedIn(exports::create))),
-        )
-        .route("/family_exports/new", on(GET, SignedIn(exports::new)))
-        .route(
-            "/family_exports/{id}/download",
-            on(GET, Outside(exports::download)),
-        )
-        .route(
-            "/imports/{id}",
-            on(GET, SignedIn(imports::show_import)).merge(on(DELETE, Outside(imports::delete))),
-        )
-        .route(
-            "/imports/{id}/upload",
-            on(GET, SignedIn(imports::upload_page)).merge(on(PATCH, SignedIn(imports::upload))),
-        )
-        .route(
-            "/imports/{id}/upload/sample_csv",
-            on(GET, SignedIn(imports::sample_csv)),
-        )
-        .route(
-            "/imports/{id}/configuration",
-            on(GET, SignedIn(imports::configuration_page))
-                .merge(on(PATCH, SignedIn(imports::configure))),
-        )
-        .route(
-            "/imports/{id}/apply_template",
-            on(PUT, SignedIn(imports::apply_template)),
-        )
-        .route("/imports/{id}/clean", on(GET, SignedIn(imports::clean)))
-        .route(
-            "/imports/{id}/rows/{row}",
-            on(GET, SignedIn(imports::show_row)).merge(on(PATCH, SignedIn(imports::update_row))),
-        )
-        .route(
-            "/imports/{id}/confirm",
-            on(GET, SignedIn(imports::confirm_page)),
-        )
-        .route(
-            "/imports/{id}/mappings/{mapping}",
-            on(PATCH, SignedIn(imports::update_mapping)),
-        )
-        .route(
-            "/imports/{id}/publish",
-            on(POST, SignedIn(imports::publish)),
-        )
-        .route("/imports/{id}/revert", on(PUT, SignedIn(imports::revert)))
-        .route(
-            "/family_merchants",
-            on(GET, SignedIn(tags::merchants)).merge(on(POST, SignedIn(tags::create_merchant))),
-        )
-        .route(
-            "/family_merchants/new",
-            on(GET, SignedIn(tags::new_merchant)),
-        )
-        .route(
-            "/family_merchants/{id}",
-            on(PATCH, SignedIn(tags::update_merchant))
-                .merge(on(DELETE, SignedIn(tags::delete_merchant))),
-        )
-        .route(
-            "/family_merchants/{id}/edit",
-            on(GET, SignedIn(tags::edit_merchant)),
-        )
-        .route(
-            "/rules",
-            on(GET, SignedIn(rules::index)).merge(on(POST, SignedIn(rules::create))),
-        )
-        .route("/rules/new", on(GET, SignedIn(rules::new)))
-        .route(
-            "/rules/destroy_all",
-            on(DELETE, SignedIn(rules::delete_all)),
-        )
-        .route(
-            "/rules/{id}",
-            on(PATCH, SignedIn(rules::update)).merge(on(DELETE, SignedIn(rules::delete))),
-        )
-        .route("/rules/{id}/edit", on(GET, SignedIn(rules::edit)))
-        .route("/rules/{id}/confirm", on(GET, SignedIn(rules::confirm)))
-        .route("/rules/{id}/apply", on(POST, SignedIn(rules::apply)))
-        .route(
-            "/chats",
-            on(GET, SignedIn(chats::index)).merge(on(POST, SignedIn(chats::create))),
-        )
-        .route("/chats/new", on(GET, SignedIn(chats::new)))
-        .route(
-            "/chats/{id}",
-            on(GET, SignedIn(chats::show_chat))
-                .merge(on(PATCH, SignedIn(chats::update)))
-                .merge(on(DELETE, SignedIn(chats::delete))),
-        )
-        .route("/chats/{id}/edit", on(GET, SignedIn(chats::edit)))
-        .route("/chats/{id}/retry", on(POST, SignedIn(chats::retry)))
-        .route("/chats/{id}/messages", on(POST, SignedIn(chats::say)))
-        .route("/", on(GET, SignedIn(dashboard::home)))
-        .route(
-            "/accountable_sparklines/{kind}",
-            on(GET, SignedIn(dashboard::kind_sparkline)),
-        )
+    router
         .route("/accounts", on(GET, SignedIn(accounts::index)))
         .route("/accounts/new", on(GET, SignedIn(account_form::kinds)))
         .route("/accounts/sync_all", on(POST, SignedIn(accounts::sync_all)))
@@ -462,127 +436,11 @@ fn routes() -> Router<Arc<App>> {
             "/accounts/{id}/sparkline",
             on(GET, SignedIn(dashboard::account_sparkline)),
         )
-        .route("/current_session", on(PUT, SignedIn(layout::save_tab)))
-        .route("/sessions/new", on(GET, Public(access::sign_in_page)))
-        .route("/sessions", on(POST, Password(access::sign_in)))
-        .route("/sessions/{id}", on(DELETE, SignedIn(access::sign_out)))
-        .route("/registration/new", on(GET, Public(access::sign_up_page)))
-        .route("/registration", on(POST, Password(access::sign_up)))
-        .route("/password_reset/new", on(GET, Public(access::forgot_page)))
-        .route("/password_reset/edit", on(GET, Public(access::reset_page)))
-        .route(
-            "/password_reset",
-            on(POST, Public(access::forgot)).merge(on(PATCH, Password(access::reset))),
-        )
-        .route(
-            "/email_confirmation/new",
-            on(GET, Public(access::confirm_email)),
-        )
-        .route("/mfa/new", on(GET, SignedIn(two_factor::setup_page)))
-        .route("/mfa", on(POST, SignedIn(two_factor::enable)))
-        .route("/mfa/disable", on(DELETE, SignedIn(two_factor::disable)))
-        .route(
-            "/mfa/verify",
-            on(GET, Public(two_factor::code_page)).merge(on(POST, Public(two_factor::check_code))),
-        )
-        .route("/onboarding", on(GET, SignedIn(onboarding::profile)))
-        .route(
-            "/onboarding/preferences",
-            on(GET, SignedIn(onboarding::preferences)),
-        )
-        .route("/onboarding/goals", on(GET, SignedIn(onboarding::goals)))
-        .route(
-            "/users/{id}",
-            on(PATCH, Outside(settings::update_user))
-                .merge(on(DELETE, Outside(settings::delete_user))),
-        )
-        .route("/users/{id}/reset", on(DELETE, Outside(settings::reset)))
-        .route(
-            "/users/{id}/profile_image",
-            on(GET, Outside(settings::profile_image)),
-        )
-        .route(
-            "/settings/api_key",
-            on(GET, SignedIn(api_keys::show_key))
-                .merge(on(POST, SignedIn(api_keys::create)))
-                .merge(on(DELETE, SignedIn(api_keys::revoke))),
-        )
-        .route("/settings/api_key/new", on(GET, SignedIn(api_keys::new)))
-        .route(
-            "/settings/hosting/clear_cache",
-            on(DELETE, SignedIn(settings::clear_cache)),
-        )
-        .route("/api/v1/accounts", on(GET, Public(api::accounts)))
-        .route("/api/v1/usage", on(GET, Public(api::usage)))
-        .route(
-            "/api/v1/transactions",
-            on(GET, Public(api::transactions)).merge(on(POST, Public(api::create))),
-        )
-        .route(
-            "/api/v1/transactions/{id}",
-            on(GET, Public(api::show))
-                .merge(on(PUT.or(PATCH), Public(api::update)))
-                .merge(on(DELETE, Public(api::delete))),
-        )
-        .route(
-            "/api/v1/chats",
-            on(GET, Public(api::chats::index)).merge(on(POST, Public(api::chats::create))),
-        )
-        .route(
-            "/api/v1/chats/{id}",
-            on(GET, Public(api::chats::show))
-                .merge(on(PUT.or(PATCH), Public(api::chats::update)))
-                .merge(on(DELETE, Public(api::chats::delete))),
-        )
-        .route(
-            "/api/v1/chats/{chat_id}/messages",
-            on(POST, Public(api::chats::say)),
-        )
-        .route(
-            "/api/v1/chats/{chat_id}/messages/retry",
-            on(POST, Public(api::chats::retry)),
-        )
-        .route(
-            "/api/{*rest}",
-            on(
-                GET.or(POST).or(PUT).or(PATCH).or(DELETE),
-                Public(api::unknown),
-            ),
-        )
-        .route(
-            "/settings/profile",
-            on(GET, SignedIn(settings::profile))
-                .merge(on(DELETE, Outside(settings::remove_member))),
-        )
-        .route(
-            "/settings/preferences",
-            on(GET, SignedIn(settings::preferences)),
-        )
-        .route("/settings/security", on(GET, SignedIn(settings::security)))
-        .route(
-            "/settings/hosting",
-            on(GET, SignedIn(settings::hosting))
-                .merge(on(PATCH, SignedIn(settings::update_hosting))),
-        )
-        .route("/invitations/new", on(GET, SignedIn(invitations::form)))
-        .route("/invitations", on(POST, SignedIn(invitations::create)))
-        .route(
-            "/invitations/{id}",
-            on(DELETE, SignedIn(invitations::delete)),
-        )
-        .route(
-            "/invitations/{id}/accept",
-            on(GET, Public(invitations::accept)),
-        )
-        .route(
-            "/invite_codes",
-            on(GET, SignedIn(invitations::codes))
-                .merge(on(POST, SignedIn(invitations::create_code))),
-        )
-        .route(
-            "/users/{id}/rule_prompt_settings",
-            on(PATCH, SignedIn(settings::answer_rule_offer)),
-        )
+}
+
+/// Transactions and transfers.
+fn transaction_routes() -> Router<Arc<App>> {
+    Router::new()
         .route(
             "/transactions",
             on(GET, SignedIn(transactions::index))
@@ -634,17 +492,213 @@ fn routes() -> Router<Arc<App>> {
             "/transactions/{id}/transfer_match",
             on(POST, SignedIn(transfers::create_match)),
         )
-        .route("/assets/{*file}", axum::routing::get(assets::serve))
-        .route("/up", axum::routing::get(|| async { "ok" }))
-        .route("/live", axum::routing::get(live::connect))
+}
+
+/// Budgets, categories, tags, merchants and rules.
+fn organising_routes() -> Router<Arc<App>> {
+    Router::new()
+        .route("/budgets", on(GET, SignedIn(budgets::index)))
+        .route("/budgets/picker", on(GET, SignedIn(budgets::picker)))
         .route(
-            "/{*other}",
+            "/budgets/{month}",
+            on(GET, SignedIn(budgets::show)).merge(on(PATCH, SignedIn(budgets::update))),
+        )
+        .route("/budgets/{month}/edit", on(GET, SignedIn(budgets::edit)))
+        .route(
+            "/budgets/{month}/budget_categories",
+            on(GET, SignedIn(budgets::categories)),
+        )
+        .route(
+            "/budgets/{month}/budget_categories/{id}",
+            on(GET, SignedIn(budgets::category))
+                .merge(on(PATCH, SignedIn(budgets::update_category))),
+        )
+        .route("/budget_compare", on(GET, SignedIn(budgets::compare)))
+        .route(
+            "/categories",
+            on(GET, SignedIn(categories::index)).merge(on(POST, SignedIn(categories::create))),
+        )
+        .route("/categories/new", on(GET, SignedIn(categories::new)))
+        .route(
+            "/categories/destroy_all",
+            on(DELETE, SignedIn(categories::delete_all)),
+        )
+        .route(
+            "/categories/bootstrap",
+            on(POST, SignedIn(categories::defaults)),
+        )
+        .route(
+            "/categories/{id}",
+            on(PATCH, SignedIn(categories::update)).merge(on(DELETE, SignedIn(categories::delete))),
+        )
+        .route("/categories/{id}/edit", on(GET, SignedIn(categories::edit)))
+        .route(
+            "/categories/{id}/deletions/new",
+            on(GET, SignedIn(categories::deletion_page)),
+        )
+        .route(
+            "/categories/{id}/deletions",
+            on(POST, SignedIn(categories::replace)),
+        )
+        .route(
+            "/tags",
+            on(GET, SignedIn(tags::index)).merge(on(POST, SignedIn(tags::create))),
+        )
+        .route("/tags/new", on(GET, SignedIn(tags::new)))
+        .route("/tags/destroy_all", on(DELETE, SignedIn(tags::delete_all)))
+        .route(
+            "/tags/{id}",
+            on(PATCH, SignedIn(tags::update)).merge(on(DELETE, SignedIn(tags::delete))),
+        )
+        .route("/tags/{id}/edit", on(GET, SignedIn(tags::edit)))
+        .route(
+            "/tags/{id}/deletions/new",
+            on(GET, SignedIn(tags::deletion_page)),
+        )
+        .route("/tags/{id}/deletions", on(POST, SignedIn(tags::replace)))
+        .route(
+            "/family_merchants",
+            on(GET, SignedIn(tags::merchants)).merge(on(POST, SignedIn(tags::create_merchant))),
+        )
+        .route(
+            "/family_merchants/new",
+            on(GET, SignedIn(tags::new_merchant)),
+        )
+        .route(
+            "/family_merchants/{id}",
+            on(PATCH, SignedIn(tags::update_merchant))
+                .merge(on(DELETE, SignedIn(tags::delete_merchant))),
+        )
+        .route(
+            "/family_merchants/{id}/edit",
+            on(GET, SignedIn(tags::edit_merchant)),
+        )
+        .route(
+            "/rules",
+            on(GET, SignedIn(rules::index)).merge(on(POST, SignedIn(rules::create))),
+        )
+        .route("/rules/new", on(GET, SignedIn(rules::new)))
+        .route(
+            "/rules/destroy_all",
+            on(DELETE, SignedIn(rules::delete_all)),
+        )
+        .route(
+            "/rules/{id}",
+            on(PATCH, SignedIn(rules::update)).merge(on(DELETE, SignedIn(rules::delete))),
+        )
+        .route("/rules/{id}/edit", on(GET, SignedIn(rules::edit)))
+        .route("/rules/{id}/confirm", on(GET, SignedIn(rules::confirm)))
+        .route("/rules/{id}/apply", on(POST, SignedIn(rules::apply)))
+}
+
+/// Importing files, step by step.
+fn import_routes() -> Router<Arc<App>> {
+    Router::new()
+        .route(
+            "/imports",
+            on(GET, SignedIn(imports::index)).merge(on(POST, SignedIn(imports::create))),
+        )
+        .route("/imports/new", on(GET, SignedIn(imports::new)))
+        .route(
+            "/imports/{id}",
+            on(GET, SignedIn(imports::show_import)).merge(on(DELETE, Outside(imports::delete))),
+        )
+        .route(
+            "/imports/{id}/upload",
+            on(GET, SignedIn(imports::upload_page)).merge(on(PATCH, SignedIn(imports::upload))),
+        )
+        .route(
+            "/imports/{id}/upload/sample_csv",
+            on(GET, SignedIn(imports::sample_csv)),
+        )
+        .route(
+            "/imports/{id}/configuration",
+            on(GET, SignedIn(imports::configuration_page))
+                .merge(on(PATCH, SignedIn(imports::configure))),
+        )
+        .route(
+            "/imports/{id}/apply_template",
+            on(PUT, SignedIn(imports::apply_template)),
+        )
+        .route("/imports/{id}/clean", on(GET, SignedIn(imports::clean)))
+        .route(
+            "/imports/{id}/rows/{row}",
+            on(GET, SignedIn(imports::show_row)).merge(on(PATCH, SignedIn(imports::update_row))),
+        )
+        .route(
+            "/imports/{id}/confirm",
+            on(GET, SignedIn(imports::confirm_page)),
+        )
+        .route(
+            "/imports/{id}/mappings/{mapping}",
+            on(PATCH, SignedIn(imports::update_mapping)),
+        )
+        .route(
+            "/imports/{id}/publish",
+            on(POST, SignedIn(imports::publish)),
+        )
+        .route("/imports/{id}/revert", on(PUT, SignedIn(imports::revert)))
+}
+
+/// The assistant.
+fn chat_routes() -> Router<Arc<App>> {
+    Router::new()
+        .route(
+            "/chats",
+            on(GET, SignedIn(chats::index)).merge(on(POST, SignedIn(chats::create))),
+        )
+        .route("/chats/new", on(GET, SignedIn(chats::new)))
+        .route(
+            "/chats/{id}",
+            on(GET, SignedIn(chats::show_chat))
+                .merge(on(PATCH, SignedIn(chats::update)))
+                .merge(on(DELETE, SignedIn(chats::delete))),
+        )
+        .route("/chats/{id}/edit", on(GET, SignedIn(chats::edit)))
+        .route("/chats/{id}/retry", on(POST, SignedIn(chats::retry)))
+        .route("/chats/{id}/messages", on(POST, SignedIn(chats::say)))
+}
+
+/// For programs, with a key.
+fn api_routes() -> Router<Arc<App>> {
+    Router::new()
+        .route("/api/v1/accounts", on(GET, Public(api::accounts)))
+        .route("/api/v1/usage", on(GET, Public(api::usage)))
+        .route(
+            "/api/v1/transactions",
+            on(GET, Public(api::transactions)).merge(on(POST, Public(api::create))),
+        )
+        .route(
+            "/api/v1/transactions/{id}",
+            on(GET, Public(api::show))
+                .merge(on(PUT.or(PATCH), Public(api::update)))
+                .merge(on(DELETE, Public(api::delete))),
+        )
+        .route(
+            "/api/v1/chats",
+            on(GET, Public(api::chats::index)).merge(on(POST, Public(api::chats::create))),
+        )
+        .route(
+            "/api/v1/chats/{id}",
+            on(GET, Public(api::chats::show))
+                .merge(on(PUT.or(PATCH), Public(api::chats::update)))
+                .merge(on(DELETE, Public(api::chats::delete))),
+        )
+        .route(
+            "/api/v1/chats/{chat_id}/messages",
+            on(POST, Public(api::chats::say)),
+        )
+        .route(
+            "/api/v1/chats/{chat_id}/messages/retry",
+            on(POST, Public(api::chats::retry)),
+        )
+        .route(
+            "/api/{*rest}",
             on(
                 GET.or(POST).or(PUT).or(PATCH).or(DELETE),
-                SignedIn(access::missing),
+                Public(api::unknown),
             ),
-        );
-    router
+        )
 }
 
 async fn stop_signal() {

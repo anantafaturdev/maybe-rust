@@ -52,6 +52,24 @@ fn a_long_file_can_be_pasted() {
 }
 
 #[test]
+fn there_is_a_sample_for_every_kind_of_file() {
+    let server = Server::start("import-samples", PEOPLE);
+    let mut browser = server.signed_in("admin@one.test");
+    for (kind, start) in [
+        ("TransactionImport", "date*,amount*,name,"),
+        ("TradeImport", "date*,ticker*,"),
+        ("AccountImport", "Account type*,Name*,"),
+        ("MintImport", "Date,Amount,Account Name,"),
+    ] {
+        let page = browser.post("/imports", &[("import[type]", kind)]);
+        let page = browser.get(&format!("{}/sample_csv", page.location));
+        assert!(page.headers.contains("text/csv"), "{}", page.headers);
+        assert!(page.body.starts_with(start), "{}", page.body);
+        assert!(page.body.lines().count() > 2);
+    }
+}
+
+#[test]
 fn an_import_belongs_to_one_household() {
     let server = Server::start("import-others", &format!("{PEOPLE}{ACCOUNTS}"));
     let mut browser = server.signed_in("admin@one.test");

@@ -1,4 +1,4 @@
-//! Does the jobs of `model::job`, one at a time, so that a sync and an import never need memory at the same moment.
+//! Does the jobs of `model::job`, one at a time, so that two of them never need memory at the same moment.
 
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::sync::{Arc, Condvar, Mutex, PoisonError};
@@ -17,7 +17,6 @@ use crate::error::{Error, Result};
 use crate::model::account::Account;
 use crate::model::enrich::Subject;
 use crate::model::family::Family;
-use crate::model::import::{self, Import};
 use crate::model::job::{self, Job, Schedule};
 use crate::model::{rule, sync, syncs};
 
@@ -75,7 +74,6 @@ impl Bell {
 /// Starts the thread that does the jobs. It ends with the program, and whatever it was doing then is done again.
 pub fn start(app: Arc<App>) -> Result<()> {
     let resumed = app.db.write(job::resume)?;
-    app.db.write(import::fail_abandoned)?;
     if resumed > 0 {
         println!("unfinished jobs that are done again: {resumed}");
     }
@@ -140,16 +138,11 @@ fn run(app: &App, next: &Job) -> Result<()> {
     match next.kind.as_str() {
         "sync_account" => sync_account(app, next),
         "sync_family" => sync_family(app, next),
-        "import_publish" => publish_import(app, next),
-        "import_revert" => revert_import(app, next),
         "gmail_import" => gmail_job::run(app),
         "auto_categorize" => enrich_job::run(app, next, Subject::Categories),
         "auto_detect_merchants" => enrich_job::run(app, next, Subject::Merchants),
         job::CHAT => chat_job::run(app, next),
-        "clean_syncs" => app.db.write(|db| {
-            syncs::clean(db)?;
-            import::forget_old_files(db)
-        }),
+        "clean_syncs" => app.db.write(syncs::clean).map(|_| ()),
         "bitcoin_prices" => prices_job::run(app, "Crypto"),
         "etf_prices" => prices_job::run(app, "Etf"),
         other => Err(format!("there is no job called {other}").into()),
@@ -197,58 +190,6 @@ fn sync_family(app: &App, next: &Job) -> Result<()> {
         Err(error) => syncs::fail(db, record, &error.to_string()),
     })?;
     done
-}
-
-/// The import of a job, if it is still in the state that the job is for. It is not after the job was done once,
-/// because that changes the state in the same write.
-fn import_of(app: &App, next: &Job, family: &Family, status: &str) -> Result<Option<Import>> {
-    let id = next.id_of("import")?;
-    let found = app.db.read(|db| Import::find(db, family.id, id))?;
-    Ok(found.filter(|import| import.status == status))
-}
-
-/// Everything is added in one write, so that a file is imported completely or not at all. A failure is shown on the
-/// page of the import, where it can be tried again.
-fn publish_import(app: &App, next: &Job) -> Result<()> {
-    let family = family_of(app, next)?;
-    let Some(import) = import_of(app, next, &family, "importing")? else {
-        return Ok(());
-    };
-    let published = app.db.write(|db| {
-        import.publish(db, &family)?;
-        import.set_status(db, "complete", None)
-    });
-    match published {
-        Ok(()) => app.sync_family_later(family.id),
-        Err(error) => {
-            let message = error.to_string();
-            app.db
-                .write(|db| import.set_status(db, "failed", Some(&message)))
-        }
-    }
-}
-
-fn revert_import(app: &App, next: &Job) -> Result<()> {
-    let family = family_of(app, next)?;
-    let Some(import) = import_of(app, next, &family, "reverting")? else {
-        return Ok(());
-    };
-    let reverted = app.db.write(|db| {
-        let files = import.revert(db)?;
-        import.set_status(db, "pending", None)?;
-        Ok(files)
-    });
-    match reverted {
-        Ok(files) => {
-            app.storage.delete_all(&files);
-            app.sync_family_later(family.id)
-        }
-        Err(error) => {
-            let message = error.to_string();
-            app.db
-                .write(|db| import.set_status(db, "revert_failed", Some(&message)))
-        }
-    }
 }
 
 impl App {

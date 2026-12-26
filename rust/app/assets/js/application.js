@@ -13,7 +13,7 @@ Turbo.StreamActions.reload_on_close = function () {
   }
 };
 
-// Signed-in pages listen for changes that happen in the background, such as a sync or an import.
+// Signed-in pages listen for changes that happen in the background, such as a sync or the Gmail import.
 let live;
 let liveRetry;
 function listen() {

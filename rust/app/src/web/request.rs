@@ -36,10 +36,8 @@ use crate::model::user::User;
 
 /// Nothing that people type into a form comes close to this.
 const MAX_FORM: usize = 64 * 1024;
-/// Files that are uploaded, such as a picture or a CSV file, like in the Rails app.
+/// Files that are uploaded, such as a picture, like in the Rails app.
 pub const MAX_FILE: u64 = 10 * 1024 * 1024;
-/// The one text field that holds a whole file.
-const PASTED_FILE: &str = "import[raw_file_str]";
 /// A whole form with a file.
 pub const MAX_UPLOAD: usize = 11 * 1024 * 1024;
 const SESSION_COOKIE: &str = "session_token";
@@ -56,7 +54,7 @@ const UPLOAD_TIME: Duration = Duration::from_secs(300);
 struct Form {
     fields: Vec<(String, String)>,
     files: Vec<(String, Arc<Upload>)>,
-    /// Given back when the request is done, because the form is in memory until then.
+    /// Given back when the request is done, because the files are kept until then.
     turn: Option<Arc<OwnedSemaphorePermit>>,
 }
 
@@ -124,6 +122,7 @@ pub async fn prepare(
         let length = length.and_then(|value| value.to_str().ok()?.parse::<usize>().ok());
         let is_large = length.is_none_or(|length| length > MAX_FORM);
         let is_allowed = is_large
+            && !is_simple
             && takes_files(request.uri().path())
             && session_of(&app, request.headers()).is_some();
         let limit = if is_allowed { MAX_UPLOAD } else { MAX_FORM };
@@ -164,11 +163,11 @@ pub async fn prepare(
     next.run(request).await
 }
 
-/// The forms with a file: an import, and the picture of a user.
+/// The forms with a file: the picture of a user.
 fn takes_files(path: &str) -> bool {
     matches!(
         path.split('/').collect::<Vec<_>>().as_slice(),
-        ["", "imports", _, "upload"] | ["", "users", _]
+        ["", "users", _]
     )
 }
 
@@ -219,16 +218,9 @@ async fn read_multipart(content_type: &str, body: Body, limit: usize) -> Result<
         let name = field.name().unwrap_or("").to_owned();
         let Some(filename) = field.file_name().map(str::to_owned) else {
             let mut bytes = Vec::new();
-            // A pasted CSV file is as long as an uploaded one may be.
-            let is_file = name == PASTED_FILE;
             while let Some(chunk) = field.chunk().await.map_err(bad)? {
-                let size = if is_file {
-                    bytes.len() + chunk.len()
-                } else {
-                    text_size += chunk.len();
-                    text_size
-                };
-                if size as u64 > if is_file { MAX_FILE } else { MAX_FORM as u64 } {
+                text_size += chunk.len();
+                if text_size > MAX_FORM {
                     return Err(StatusCode::PAYLOAD_TOO_LARGE);
                 }
                 bytes.extend_from_slice(&chunk);

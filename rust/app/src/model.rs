@@ -20,7 +20,6 @@ pub mod family;
 pub mod gmail;
 pub mod holding;
 pub mod household;
-pub mod import;
 pub mod invitation;
 pub mod job;
 pub mod label;

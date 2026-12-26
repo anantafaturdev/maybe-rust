@@ -121,15 +121,6 @@ pub fn resume(db: &Connection) -> Result<usize> {
     )?)
 }
 
-/// Whether the job that is told apart by this is waiting or running.
-pub fn has_waiting(db: &Connection, dedupe: &str) -> Result<bool> {
-    Ok(db.query_row(
-        "SELECT EXISTS (SELECT 1 FROM app_jobs WHERE dedupe = ? AND status IN ('pending', 'running'))",
-        [dedupe],
-        |row| row.get(0),
-    )?)
-}
-
 /// Whether a job of this household is waiting or running, such as a sync.
 pub fn is_waiting(db: &Connection, family: Id, kinds: &str) -> Result<bool> {
     Ok(db.query_row(

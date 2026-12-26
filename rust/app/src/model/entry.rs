@@ -6,7 +6,7 @@ use rusqlite::{Connection, OptionalExtension, Row, params};
 use super::{now, to_date};
 use crate::error::Result;
 use crate::id::Id;
-use crate::money::{Amount, Rate};
+use crate::money::Amount;
 
 pub struct Entry {
     pub id: Id,
@@ -34,7 +34,7 @@ pub enum Kind {
         merchant: Option<Id>,
         transfer: Option<Transfer>,
     },
-    /// Securities that were bought or sold. Only from imports.
+    /// Securities that were bought or sold. Only in data from the Rails app.
     Trade,
     Valuation {
         /// The balance that the account started with.
@@ -292,25 +292,6 @@ impl New<'_> {
         )?;
         self.insert(db, "Valuation", valuation)
     }
-
-    pub fn trade(&self, db: &Connection, security: Id, shares: i64, price: Amount) -> Result<Id> {
-        let trade = db
-            .prepare_cached(
-                "INSERT INTO trades (security_id, qty, price, currency, created_at, updated_at)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?5) RETURNING id",
-            )?
-            .query_row(
-                params![security, shares, price, self.currency, now()],
-                |row| row.get(0),
-            )?;
-        self.insert(db, "Trade", trade)
-    }
-}
-
-/// What a number of shares is worth.
-pub fn value(shares: i64, price: Amount) -> Result<Amount> {
-    let value = price.round().times(Rate::of_shares(shares))?;
-    Ok(value.round())
 }
 
 #[cfg(test)]

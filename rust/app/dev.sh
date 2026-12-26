@@ -13,8 +13,8 @@
 #   ./dev.sh image-test [file or option...]
 #                                       build the image, start it with fresh demo data, run the browser tests, and
 #                                       show its memory at the start, after the tests and after 600 requests
-#   ./dev.sh memory-work                build the image, start it with fresh demo data, run a full sync, an import of
-#                                       10,000 rows and an export, and fail if it uses more than WORK_LIMIT (60 MiB)
+#   ./dev.sh memory-work                build the image, start it with fresh demo data, run a full sync, and fail
+#                                       if it uses more than WORK_LIMIT (60 MiB)
 #   ./dev.sh memory-check               build the image, start it with an empty database, and fail if it uses more
 #                                       than MEMORY_LIMIT (20 MiB) at rest, before or after 600 requests
 #
@@ -50,12 +50,13 @@ import_demo() {
   ./target/release/app import --container "$STACK-db" --database input_demo "$DIR/data/$1.sqlite3" | tail -1
 }
 
-# The app uses the real time, so the browser does too.
+# The app uses the real time, so the browser does too. Tests about "today" need entries of that day, and the demo data
+# ends on 26 December 2026. CLOCK_OFFSET, in seconds, sets the clock of the browser back: -86400 is a day.
 browser_tests() { # host [file or option...]
   local host="$1"
   shift
   docker run --rm --init --network "${STACK}_ref" --memory 1200m --shm-size 256m \
-    -e CLOCK_OFFSET=0 -e BASE_URL="http://$host:3000" \
+    -e CLOCK_OFFSET="${CLOCK_OFFSET:-0}" -e BASE_URL="http://$host:3000" \
     -v "$PWD/../e2e/tests:/e2e/tests:ro" -v "$PWD/../e2e/playwright.config.mjs:/e2e/playwright.config.mjs:ro" \
     maybe-e2e npx playwright test "$@"
 }
@@ -188,7 +189,7 @@ memory_check() {
 # The same work as ../reference/measure_memory.py gives the Rails app. The kernel keeps the highest figure of the
 # container, which also counts file cache, so the real need is at most that.
 memory_work() {
-  local name="$STACK-memory-work" host=maybe-work.test limit=$((${WORK_LIMIT:-60} * 1024)) failed=0 pid group step peak busy=
+  local name="$STACK-memory-work" host=maybe-work.test limit=$((${WORK_LIMIT:-60} * 1024)) failed=0 pid group peak busy=
   docker build -t "$IMAGE" .
   import_demo memory-work
   start_image "$name" --network "${STACK}_ref" --network-alias "$host" -e APP_DOMAIN="$host:3000" "${FAKES[@]}"
@@ -199,21 +200,19 @@ memory_work() {
   measure "$name" "started"
   pid="$(docker inspect -f '{{.State.Pid}}' "$name")"
   group="/sys/fs/cgroup$(sed -n 's/^0:://p' "/proc/$pid/cgroup")"
-  for step in sync import export; do
-    docker run --rm --network "${STACK}_ref" -e BASE_URL="http://$host:3000" -v "$PWD/../reference:/reference:ro" \
-      maybe-e2e node /reference/workload.mjs "$step"
-    # The sync runs after the answer.
+  docker run --rm --network "${STACK}_ref" -e BASE_URL="http://$host:3000" -v "$PWD/../reference:/reference:ro" \
+    maybe-e2e node /reference/workload.mjs sync
+  # The sync runs after the answer.
+  sleep 3
+  while [ "$(docker top "$name" -o pid,time | awk 'NR == 2 { print $2 }')" != "${busy:-}" ]; do
+    busy="$(docker top "$name" -o pid,time | awk 'NR == 2 { print $2 }')"
     sleep 3
-    while [ "$(docker top "$name" -o pid,time | awk 'NR == 2 { print $2 }')" != "${busy:-}" ]; do
-      busy="$(docker top "$name" -o pid,time | awk 'NR == 2 { print $2 }')"
-      sleep 3
-    done
-    measure "$name" "after the $step"
-    peak="$(($(cat "$group/memory.peak") / 1024))"
-    awk -v peak="$peak" -v process="$(awk '/^VmHWM/ { print $2 }' "/proc/$pid/status")" \
-      'BEGIN { printf "%-22s process %5.1f MiB          container %5.1f MiB\n", "  highest so far", process / 1024, peak / 1024 }'
-    [ "$peak" -le "$limit" ] || failed=1
   done
+  measure "$name" "after the sync"
+  peak="$(($(cat "$group/memory.peak") / 1024))"
+  awk -v peak="$peak" -v process="$(awk '/^VmHWM/ { print $2 }' "/proc/$pid/status")" \
+    'BEGIN { printf "%-22s process %5.1f MiB          container %5.1f MiB\n", "  highest so far", process / 1024, peak / 1024 }'
+  [ "$peak" -le "$limit" ] || failed=1
   if [ "$failed" = 0 ]; then
     echo "passed: at most $((limit / 1024)) MiB"
   else

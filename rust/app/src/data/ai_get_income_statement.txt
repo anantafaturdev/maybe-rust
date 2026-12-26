@@ -1,0 +1,15 @@
+Use this to get income and expense insights by category, for a specific time period
+
+This is great for answering questions like:
+- What is the user's net income for the current month?
+- What are the user's spending habits?
+- How much income or spending did the user have over a specific time period?
+
+Simple example:
+
+```
+get_income_statement({
+  start_date: "2024-01-01",
+  end_date: "2024-12-31"
+})
+```

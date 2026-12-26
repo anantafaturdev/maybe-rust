@@ -386,6 +386,11 @@ impl Currency {
         self.precision
     }
 
+    /// Where the symbol and the number go, the decimal mark and the mark between thousands.
+    pub fn marks(&self) -> (&'static str, &'static str, &'static str) {
+        (self.format, self.separator, self.delimiter)
+    }
+
     pub fn new(code: &str, locale: &str) -> Self {
         let lines = include_str!("data/currency_formats.tsv").lines();
         let known = lines

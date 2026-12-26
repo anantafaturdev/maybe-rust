@@ -1,6 +1,9 @@
 //! Asks the AI for categories or merchants of a batch of transactions.
 
+use std::time::Duration;
+
 use super::App;
+use crate::ai;
 use crate::error::Result;
 use crate::id::Id;
 use crate::model::enrich::{Question, Subject};
@@ -27,12 +30,16 @@ pub fn run(app: &App, next: &Job, subject: Subject) -> Result<()> {
         return Ok(());
     };
     // Without the database, which others need while the AI thinks.
-    let answer = ai.structured(
-        subject.instructions(),
-        &question.input,
-        subject.schema_name(),
-        &question.schema,
-    );
+    let asked = ai::Question {
+        instructions: subject.instructions(),
+        input: &question.input,
+        name: subject.schema_name(),
+        schema: &question.schema,
+        at_most: Duration::from_secs(3 * 60),
+    };
+    let answer = ai.structured(&asked, |answer| {
+        subject.answers(answer).map(|_| answer.clone())
+    });
     // Not tried again, because every question can cost money. The next sync or rule asks again.
     let saved = answer.and_then(|answer| app.db.write(|db| question.save(db, &answer)));
     if let Err(error) = saved {

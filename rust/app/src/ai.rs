@@ -5,6 +5,8 @@ use std::io::{BufRead, BufReader, Read};
 use std::time::Duration;
 
 use serde_json::{Value, json};
+use ureq::config::ConfigBuilder;
+use ureq::typestate::AgentScope;
 
 use crate::config;
 use crate::error::{Error, Result};
@@ -48,16 +50,67 @@ impl Reply {
     }
 }
 
+/// Why there is no answer.
+#[derive(Debug)]
+pub struct Failure {
+    pub error: Error,
+    /// The service was too busy, broken or too slow, or its answer is of no use, so another model may do better. Not for
+    /// a wrong key or a question that the service does not accept.
+    pub is_worth_another_try: bool,
+}
+
+impl Failure {
+    fn of_model(error: impl Into<Error>) -> Self {
+        Self {
+            error: error.into(),
+            is_worth_another_try: true,
+        }
+    }
+}
+
+/// Anything else that goes wrong, such as saving what was answered.
+impl From<Error> for Failure {
+    fn from(error: Error) -> Self {
+        Self {
+            error,
+            is_worth_another_try: false,
+        }
+    }
+}
+
+impl From<Failure> for Error {
+    fn from(failure: Failure) -> Self {
+        failure.error
+    }
+}
+
+/// A question whose answer has the form of a JSON schema.
+pub struct Question<'a> {
+    pub instructions: &'a str,
+    pub input: &'a str,
+    /// Names the schema.
+    pub name: &'a str,
+    pub schema: &'a Value,
+    /// How long each model may take.
+    pub at_most: Duration,
+}
+
 /// Puts the pieces of a streamed answer together.
 #[derive(Default)]
 struct Stream {
     reply: Reply,
     is_finished: bool,
+    /// Another model can still be asked, so a refusal or an empty answer is a failure instead of the answer.
+    has_other: bool,
 }
 
 impl Stream {
     /// Takes one line of the stream, and passes on new text.
-    fn line(&mut self, line: &str, on_text: &mut dyn FnMut(&str) -> Result<()>) -> Result<()> {
+    fn line(
+        &mut self,
+        line: &str,
+        on_text: &mut dyn FnMut(&str) -> Result<()>,
+    ) -> Result<(), Failure> {
         let Some(data) = line.strip_prefix("data:").map(str::trim) else {
             return Ok(());
         };
@@ -66,7 +119,7 @@ impl Stream {
         }
         let chunk: Value = serde_json::from_str(data).map_err(|_| unreadable())?;
         if let Some(problem) = chunk.get("error").filter(|error| !error.is_null()) {
-            return Err(refused(200, problem));
+            return Err(Failure::of_model(refused(200, problem)));
         }
         if self.reply.id.is_empty() {
             chunk
@@ -82,6 +135,9 @@ impl Stream {
             if let Some(text) = choice.pointer(part).and_then(Value::as_str)
                 && !text.is_empty()
             {
+                if self.has_other && part == "/delta/refusal" && self.reply.text.is_empty() {
+                    return Err(declined());
+                }
                 self.reply.text.push_str(text);
                 on_text(text)?;
             }
@@ -114,17 +170,25 @@ impl Stream {
                 .arguments
                 .push_str(text("/function/arguments").unwrap_or(""));
         }
-        if choice.get("finish_reason").is_some_and(Value::is_string) {
+        if let Some(reason) = choice.get("finish_reason").and_then(Value::as_str) {
+            if self.has_other && reason == "content_filter" && self.reply.text.is_empty() {
+                return Err(declined());
+            }
             self.is_finished = true;
         }
         Ok(())
     }
 
-    fn finish(mut self) -> Result<Reply> {
+    fn finish(mut self) -> Result<Reply, Failure> {
         if !self.is_finished {
-            return Err("the AI service stopped before the answer was complete".into());
+            return Err(Failure::of_model(
+                "the AI service stopped before the answer was complete",
+            ));
         }
         self.reply.calls.retain(|call| !call.name.is_empty());
+        if self.has_other && self.reply.calls.is_empty() && self.reply.text.trim().is_empty() {
+            return Err(Failure::of_model("the AI service gave no answer"));
+        }
         Ok(self.reply)
     }
 }
@@ -145,14 +209,22 @@ impl Ai {
         &self.settings.model
     }
 
-    /// Asks the chat model, and passes on the text while it is written. Without tools the model cannot ask for more.
+    /// The model that is asked when this one fails, if there is another one.
+    pub fn fallback_for(&self, model: &str) -> Option<&str> {
+        let fallback = self.settings.fallback_model.as_deref();
+        fallback.filter(|fallback| *fallback != model)
+    }
+
+    /// Asks a chat model, and passes on the text while it is written. Without tools the model cannot ask for more.
+    /// With `has_other`, the caller can ask another model, so an answer that is no help is a failure.
     pub fn chat(
         &self,
         model: &str,
         messages: &[Value],
         tools: &[Value],
+        has_other: bool,
         on_text: &mut dyn FnMut(&str) -> Result<()>,
-    ) -> Result<Reply> {
+    ) -> Result<Reply, Failure> {
         let mut body = json!({ "model": model, "messages": messages, "stream": true });
         if !tools.is_empty()
             && let Some(object) = body.as_object_mut()
@@ -160,9 +232,17 @@ impl Ai {
             object.insert("tools".into(), tools.into());
         }
         // A long answer of a slow model can take minutes.
-        let answer = self.post("/chat/completions", &body, Duration::from_secs(10 * 60))?;
+        let mut client = http::client(Duration::from_secs(10 * 60));
+        if has_other {
+            // A stream begins soon. Nobody should wait ten minutes for the other model.
+            client = client.timeout_recv_response(Some(Duration::from_secs(60)));
+        }
+        let answer = self.post("/chat/completions", &body, client)?;
         let mut lines = BufReader::new(answer.take(MAX_ANSWER));
-        let mut stream = Stream::default();
+        let mut stream = Stream {
+            has_other,
+            ..Stream::default()
+        };
         let mut line = String::new();
         loop {
             line.clear();
@@ -174,36 +254,57 @@ impl Ai {
         stream.finish()
     }
 
-    /// Asks the fast model for an answer in the form of a JSON schema.
-    pub fn structured(
+    /// Asks the fast model, and once more the fallback model if that fails. `read` takes what is needed out of the
+    /// answer, or nothing if the answer is of no use.
+    pub fn structured<T>(
         &self,
-        instructions: &str,
-        input: &str,
-        name: &str,
-        schema: &Value,
-    ) -> Result<Value> {
-        let format =
-            json!({ "type": "json_schema", "name": name, "strict": true, "schema": schema });
+        question: &Question<'_>,
+        read: impl Fn(&Value) -> Option<T>,
+    ) -> Result<T> {
+        let ask = |model: &str| {
+            let answer = self.ask(model, question)?;
+            read(&answer).ok_or_else(unreadable)
+        };
+        let model = &self.settings.fast_model;
+        match (ask(model), self.fallback_for(model)) {
+            (Err(failure), Some(other)) if failure.is_worth_another_try => {
+                eprintln!("AI: asking the fallback model, because {}", failure.error);
+                Ok(ask(other)?)
+            }
+            (answer, _) => Ok(answer?),
+        }
+    }
+
+    fn ask(&self, model: &str, question: &Question<'_>) -> Result<Value, Failure> {
+        let format = json!({
+            "type": "json_schema", "name": question.name, "strict": true, "schema": question.schema
+        });
         let body = json!({
-            "model": self.settings.fast_model,
-            "input": [{ "role": "developer", "content": input }],
+            "model": model,
+            "input": [{ "role": "developer", "content": question.input }],
             "text": { "format": format },
-            "instructions": instructions,
+            "instructions": question.instructions,
         });
         let mut text = String::new();
-        self.post("/responses", &body, Duration::from_secs(3 * 60))?
+        self.post("/responses", &body, http::client(question.at_most))?
             .take(MAX_ANSWER)
             .read_to_string(&mut text)
             .map_err(|_| unreachable())?;
         structured_answer(&text)
     }
 
-    fn post(&self, path: &str, body: &Value, timeout: Duration) -> Result<Box<dyn Read>> {
+    fn post(
+        &self,
+        path: &str,
+        body: &Value,
+        client: ConfigBuilder<AgentScope>,
+    ) -> Result<Box<dyn Read>, Failure> {
         let base = self.settings.base_url.trim_end_matches('/');
         // Like the library of the Rails app: an address that already names the version keeps it.
         let version = if base.contains("/v1") { "" } else { "/v1" };
-        let agent = http::client(timeout).build().new_agent();
-        let response = agent
+        let response = client
+            .build()
+            .new_agent()
             .post(format!("{base}{version}{path}"))
             .header("Authorization", &format!("Bearer {}", self.settings.token))
             .header("Content-Type", "application/json")
@@ -217,12 +318,16 @@ impl Ai {
         let mut text = String::new();
         let _ = body.take(64 * 1024).read_to_string(&mut text);
         let answer: Value = serde_json::from_str(&text).unwrap_or(Value::Null);
-        Err(refused(status, answer.get("error").unwrap_or(&Value::Null)))
+        Err(Failure {
+            error: refused(status, answer.get("error").unwrap_or(&Value::Null)),
+            // 408 is a timeout as well.
+            is_worth_another_try: matches!(status, 408 | 429 | 500..),
+        })
     }
 }
 
 /// The JSON that a model wrote as its answer. Reasoning models put their thoughts before it.
-fn structured_answer(text: &str) -> Result<Value> {
+fn structured_answer(text: &str) -> Result<Value, Failure> {
     let answer: Value = serde_json::from_str(text).map_err(|_| unreadable())?;
     let items = answer.get("output").and_then(Value::as_array);
     let message = items
@@ -237,12 +342,16 @@ fn structured_answer(text: &str) -> Result<Value> {
     serde_json::from_str(written.ok_or_else(unreadable)?).map_err(|_| unreadable())
 }
 
-fn unreachable() -> Error {
-    "the AI service could not be reached".into()
+fn unreachable() -> Failure {
+    Failure::of_model("the AI service could not be reached")
 }
 
-fn unreadable() -> Error {
-    "the AI service gave an answer that cannot be read".into()
+fn unreadable() -> Failure {
+    Failure::of_model("the AI service gave an answer that cannot be read")
+}
+
+fn declined() -> Failure {
+    Failure::of_model("the AI model declined to answer")
 }
 
 fn refused(status: u16, problem: &Value) -> Error {
@@ -259,7 +368,7 @@ mod tests {
     const CALLS: &str = include_str!("../tests/data/openai/chat_tool_calls.sse");
     const CATEGORIES: &str = include_str!("../tests/data/openai/auto_categorize.json");
 
-    fn read(stream: &str) -> (Result<Reply>, Vec<String>) {
+    fn read(stream: &str) -> (Result<Reply, Failure>, Vec<String>) {
         let mut pieces = Vec::new();
         let mut state = Stream::default();
         for line in stream.lines() {
@@ -312,7 +421,7 @@ mod tests {
         let half = &half[..half.rfind("data:").unwrap()];
         assert!(read(half).0.is_err());
         let problem = read("data: {\"error\":{\"message\":\"Too busy\"}}").0;
-        assert!(problem.unwrap_err().to_string().contains("Too busy"));
+        assert!(problem.unwrap_err().error.to_string().contains("Too busy"));
     }
 
     #[test]

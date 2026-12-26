@@ -314,3 +314,94 @@ fn open_pages_see_the_answer_while_it_is_written() {
         std::iter::from_fn(|| Some(frame(&mut socket))).find(|text| text.contains("$1,000"));
     assert!(whole.unwrap().contains("Your net worth is $1,000."));
 }
+
+/// Asks one question, and returns the models that were asked, and the page of the chat.
+fn with_fallback(
+    name: &str,
+    answer: impl Fn(&str, &Value) -> Answer + Send + 'static,
+) -> (Vec<String>, String) {
+    let (address, asked) = fake_ai_server(answer);
+    let mut env = settings(address);
+    env.push(("OPENAI_FALLBACK_MODEL", "test-fallback".into()));
+    let sql = format!("{PEOPLE}{ACCOUNTS}{TRANSACTIONS}{ON}");
+    let server = Server::start_with(name, &sql, env);
+    let mut browser = server.signed_in("admin@one.test");
+    let chat = ask(&mut browser, "How much?");
+    settled(&server);
+    let models = asked.try_iter();
+    let models = models.map(|(_, body)| body["model"].as_str().unwrap().to_owned());
+    (models.collect(), browser.get(&chat).body)
+}
+
+#[test]
+fn the_fallback_model_answers_when_the_first_does_not() {
+    type Fails = fn() -> Answer;
+    let failures: [(&str, Fails); 5] = [
+        ("busy", || (429, "application/json", "{}".into())),
+        ("broken", || (503, "text/plain", "Sorry".into())),
+        ("refusal", || {
+            stream(json!({ "refusal": "I cannot do that" }), "stop")
+        }),
+        ("empty", || stream(json!({}), "stop")),
+        ("cut", || (200, "text/event-stream", String::new())),
+    ];
+    for (name, failure) in failures {
+        let (models, page) = with_fallback(&format!("chat-fallback-{name}"), move |path, body| {
+            if body["model"] == "test-fallback" {
+                recorded(path, body)
+            } else {
+                failure()
+            }
+        });
+        assert_eq!(models, ["test-model", "test-fallback"], "{name}");
+        assert!(page.contains("Your net worth is $1,000."), "{name}: {page}");
+        assert!(!page.contains("I cannot do that"));
+    }
+    // Both fail, and a wrong key is not a reason to ask again.
+    for (status, expected) in [(500, 2), (401, 1)] {
+        let (models, page) = with_fallback(&format!("chat-fallback-{status}"), move |_, _| {
+            (status, "application/json", "{}".into())
+        });
+        assert_eq!(models.len(), expected);
+        assert!(page.contains("Failed to generate response"));
+    }
+}
+
+#[test]
+fn nothing_is_shown_or_looked_up_twice() {
+    // It breaks off after some text.
+    let (models, page) = with_fallback("chat-no-fallback-text", |_, _| {
+        let text = "data: {\"choices\":[{\"delta\":{\"content\":\"Half\"}}]}\n\n";
+        (200, "text/event-stream", text.to_owned())
+    });
+    assert_eq!(models, ["test-model"]);
+    assert!(page.contains("Failed to generate response"));
+
+    // It fails after something was looked up.
+    let look = || {
+        let call = json!({ "index": 0, "id": "c", "function": { "name": "get_accounts", "arguments": "{}" } });
+        stream(json!({ "tool_calls": [call] }), "tool_calls")
+    };
+    let is_second = |body: &Value| body["messages"].to_string().contains("tool_call_id");
+    let (models, _) = with_fallback("chat-no-fallback-lookup", move |_, body| {
+        if is_second(body) {
+            (500, "application/json", "{}".into())
+        } else {
+            look()
+        }
+    });
+    assert_eq!(models, ["test-model", "test-model"]);
+
+    // The fallback model goes on with what it looked up.
+    let (models, page) = with_fallback("chat-fallback-stays", move |path, body| {
+        if body["model"] == "test-model" {
+            (500, "application/json", "{}".into())
+        } else if is_second(body) {
+            recorded(path, body)
+        } else {
+            look()
+        }
+    });
+    assert_eq!(models, ["test-model", "test-fallback", "test-fallback"]);
+    assert!(page.contains("Your net worth is $1,000."));
+}

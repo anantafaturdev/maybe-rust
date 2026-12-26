@@ -13,6 +13,7 @@ Needs Docker, Python 3 and the image of the patched live app (`REFERENCE_IMAGE`)
 | `./reference up demo` or `up live` | Starts the app with a fresh copy of that data |
 | `./reference test [file]` | Runs the browser tests from `../e2e` on fresh demo data |
 | `./reference capture demo` or `capture live` | Syncs everything, then saves rows, totals, chart series, pages, API answers and exports |
+| `./reference matches demo` or `matches live` | Forgets all transfers in a separate database, lets the app find them again, and saves them. Takes about 20 seconds |
 | `./reference measure` | Records memory at rest and during a sync, an import and an export |
 | `./reference sql` | Opens the database |
 | `./reference down` | Stops the app. `destroy` also removes its data |

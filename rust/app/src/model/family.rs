@@ -18,6 +18,13 @@ pub struct Family {
     pub timezone: Option<String>,
 }
 
+/// All households.
+pub fn ids(db: &Connection) -> Result<Vec<Id>> {
+    let mut statement = db.prepare("SELECT id FROM families ORDER BY id")?;
+    let rows = statement.query_map([], |row| row.get(0))?;
+    Ok(rows.collect::<rusqlite::Result<_>>()?)
+}
+
 impl Family {
     pub fn find(db: &Connection, id: Id) -> Result<Self> {
         Ok(db.query_row(

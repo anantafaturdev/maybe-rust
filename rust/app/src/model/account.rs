@@ -159,7 +159,7 @@ pub const KINDS: [Kind; 10] = [
 ];
 
 impl Kind {
-    fn by_name(name: &str) -> Option<&'static Self> {
+    pub fn by_name(name: &str) -> Option<&'static Self> {
         KINDS.iter().find(|kind| kind.name == name)
     }
 

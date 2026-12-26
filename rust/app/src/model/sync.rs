@@ -3,7 +3,7 @@
 use jiff::civil::Date;
 use rusqlite::Connection;
 
-use super::{balance, holding};
+use super::{balance, holding, transfer};
 use crate::db::Pool;
 use crate::error::Result;
 use crate::id::Id;
@@ -12,16 +12,20 @@ use crate::id::Id;
 pub struct Done {
     pub holdings: holding::Changes,
     pub balances: balance::Changes,
+    /// Transfers that were found.
+    pub transfers: usize,
 }
 
 pub fn update(db: &Connection, account: Id, today: Date) -> Result<Done> {
     Ok(Done {
         holdings: holding::update(db, account, today)?,
         balances: balance::update(db, account, today)?,
+        transfers: 0,
     })
 }
 
-/// Only accounts that were never calculated, each saved on its own. `None` if there are none.
+/// Only accounts that were never calculated, each saved on its own, and then the transfers between accounts, like
+/// Rails after every sync. `None` if there are no such accounts.
 ///
 /// A linked account with trades but without holdings is left alone: only the bank knows what is in it.
 pub fn update_missing(db: &Pool, today: Date) -> Result<Option<Done>> {
@@ -45,5 +49,6 @@ pub fn update_missing(db: &Pool, today: Date) -> Result<Option<Done>> {
         done.holdings += more.holdings;
         done.balances += more.balances;
     }
+    done.transfers = transfer::match_everywhere(db)?;
     Ok(Some(done))
 }

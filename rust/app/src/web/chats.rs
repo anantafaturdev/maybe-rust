@@ -288,12 +288,11 @@ fn refusal(app: &App, current: &Current, question: &str) -> Option<Response> {
 }
 
 /// Adds the job that answers this question.
-pub fn ask(app: &App, user: Id, question: &Message, answer: Option<Id>) -> Result<()> {
+fn ask(app: &App, user: Id, question: &Message) -> Result<()> {
     let key = format!("{} {}", job::CHAT, question.id);
     let payload = json!({
         "message": question.id.to_string(),
         "user": user.to_string(),
-        "answer": answer.map(|id| id.to_string()),
     });
     app.later(job::CHAT, None, Some(&key), &payload)
 }
@@ -310,7 +309,7 @@ pub fn create(request: &mut Request, current: &Current) -> Result<Response> {
         chat::view(db, current.user.id, Some(id))?;
         chat::add(db, id, false, &question, model)
     })?;
-    ask(&app, current.user.id, &message, None)?;
+    ask(&app, current.user.id, &message)?;
     redirect(&format!("/chats/{}", message.chat_id))
 }
 
@@ -332,7 +331,7 @@ pub fn say(request: &mut Request, current: &Current) -> Result<Response> {
     let Some(message) = message else {
         return missing(request, current);
     };
-    ask(&app, current.user.id, &message, None)?;
+    ask(&app, current.user.id, &message)?;
     redirect(&format!("/chats/{}", message.chat_id))
 }
 
@@ -354,7 +353,7 @@ pub fn retry(request: &mut Request, current: &Current) -> Result<Response> {
         if let Some(refusal) = refusal(&app, current, &question.content) {
             return Ok(refusal);
         }
-        ask(&app, current.user.id, &question, None)?;
+        ask(&app, current.user.id, &question)?;
     }
     redirect(&format!("/chats/{id}"))
 }

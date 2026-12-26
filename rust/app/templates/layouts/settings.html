@@ -7,7 +7,7 @@
       <a class="font-medium whitespace-nowrap inline-flex items-center gap-1 rounded-lg px-3 py-2 text-sm text-primary bg-transparent hover:bg-gray-100 theme-dark:hover:bg-gray-700" href="/">{{ crate::web::ui::icon("chevron-left", "w-5 h-5 fg-gray") }} Back</a>
       <nav class="space-y-4">
         <ul class="flex md:block space-y-1 overflow-x-auto">
-          {% for (name, path, icon) in [("Account", "/settings/profile", "circle-user"), ("Preferences", "/settings/preferences", "bolt"), ("Security", "/settings/security", "shield-check"), ("API Key", "/settings/api_key", "key"), ("Self hosting", "/settings/hosting", "database"), ("Accounts", "/accounts", "layers"), ("Imports", "/imports", "download"), ("Tags", "/tags", "tags"), ("Categories", "/categories", "shapes"), ("Rules", "/rules", "git-branch"), ("Merchants", "/family_merchants", "store")] %}
+          {% for (name, path, icon) in [("Account", "/settings/profile", "circle-user"), ("Preferences", "/settings/preferences", "bolt"), ("Security", "/settings/security", "shield-check"), ("Self hosting", "/settings/hosting", "database"), ("Accounts", "/accounts", "layers"), ("Imports", "/imports", "download"), ("Tags", "/tags", "tags"), ("Categories", "/categories", "shapes"), ("Rules", "/rules", "git-branch"), ("Merchants", "/family_merchants", "store")] %}
           <li>
             <a href="{{ path }}"{% if *path == page.path %} aria-current="page"{% endif %} class="flex items-center gap-2 whitespace-nowrap px-3 py-2 rounded-lg text-sm {% if *path == page.path %}text-primary bg-container shadow-border-xs{% else %}text-secondary hover:bg-surface-hover border-transparent{% endif %}">{{ crate::web::ui::icon(icon, "w-5 h-5 fg-gray") }} {{ name }}</a>
           </li>

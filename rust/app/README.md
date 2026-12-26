@@ -70,6 +70,12 @@ With an AI service, people can ask questions about their data in a chat, and rul
 
 The chat sends the question, the last 20 messages and whatever the model looks up in the data of the household: accounts, balances, income, expenses and transactions.
 
+### API
+
+Programs use `/api/v1`, with the same addresses and answers as the Rails app: accounts, transactions, usage, chats and messages. They send a key from Settings, API Key, in the `X-Api-Key` header, or a token of OAuth as `Authorization: Bearer`.
+
+The mobile app signs in at `/api/v1/auth`. For other programs, a super admin adds them at `/oauth/applications`, and they ask for access at `/oauth/authorize` with PKCE. Anyone can take the access back at `/oauth/authorized_applications`.
+
 ### Uploaded files and exports
 
 They are in the folder `storage` next to the database (`STORAGE_DIR`), or in a bucket, with the settings of the Rails app. Files are named as Rails names them, so an existing bucket can stay in use.

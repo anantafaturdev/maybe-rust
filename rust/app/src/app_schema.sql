@@ -18,3 +18,10 @@ CREATE TABLE IF NOT EXISTS app_schedules (
   name TEXT PRIMARY KEY,
   slot INTEGER NOT NULL
 ) STRICT;
+
+-- PKCE (RFC 7636): what a client has to prove when it exchanges its code. Rails has no column for it.
+CREATE TABLE IF NOT EXISTS app_oauth_challenges (
+  grant_id INTEGER PRIMARY KEY,
+  challenge TEXT NOT NULL,
+  method TEXT NOT NULL CHECK (method IN ('plain', 'S256'))
+) STRICT;

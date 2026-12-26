@@ -1,0 +1,19 @@
+{% extends "layouts/auth.html" %}
+{% block title %}Authorization required{% endblock %}
+{% block content %}
+<div class="space-y-4 text-center">
+  <p class="text-primary">Authorize <strong>{{ client }}</strong> to use your account?</p>
+  <p class="text-sm text-secondary">It will be able to {% if may_write %}read and change{% else %}read{% endif %} your household's data.</p>
+  <div class="flex gap-3 justify-center">
+    <form method="post" action="/oauth/authorize" data-turbo="false">
+      {% for (name, value) in fields %}<input type="hidden" name="{{ name }}" value="{{ value }}">{% endfor %}
+      <button class="font-medium rounded-lg px-3 py-2 text-sm text-inverse bg-inverse hover:bg-inverse-hover">Authorize</button>
+    </form>
+    <form method="post" action="/oauth/authorize" data-turbo="false">
+      <input type="hidden" name="_method" value="delete">
+      {% for (name, value) in fields %}<input type="hidden" name="{{ name }}" value="{{ value }}">{% endfor %}
+      <button class="rounded-lg px-3 py-2 text-sm font-medium text-red-500 border border-secondary">Deny</button>
+    </form>
+  </div>
+</div>
+{% endblock %}

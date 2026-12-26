@@ -85,9 +85,9 @@ Tick a box when the item works in the Rust app and its check passes.
 
 ## API
 
-- [ ] Keep: accounts, transactions (list, filter, create, change, delete), usage, chats and messages (`/api/v1`)
-- [ ] Keep: API keys with read or read and write access, rate limits and their headers
-- [ ] Decide (2): `/api/v1/auth` sign-up, login and refresh, OAuth with PKCE (`/oauth`)
+- [x] Keep: accounts, transactions (list, filter, create, change, delete), usage, chats and messages (`/api/v1`)
+- [x] Keep: API keys with read or read and write access, rate limits and their headers
+- [x] Decide (2): `/api/v1/auth` sign-up, login and refresh, OAuth with PKCE (`/oauth`)
 - [ ] Decide (1): Plaid webhooks (`/webhooks/plaid`, `/webhooks/plaid_eu`)
 - [ ] Keep: health check (`/up`), uploaded files
 

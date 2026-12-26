@@ -68,10 +68,14 @@ pub fn delete(db: &Connection, family: Id) -> Result<Vec<String>> {
 /// Deletes one person with what belongs only to them.
 pub fn delete_user(db: &Connection, user: &User) -> Result<Vec<String>> {
     let files = attachment::detach(db, "User", user.id, None)?;
-    db.execute(
+    for sql in [
+        "DELETE FROM app_oauth_challenges WHERE grant_id IN
+             (SELECT id FROM oauth_access_grants WHERE resource_owner_id = ?)",
+        "DELETE FROM oauth_access_grants WHERE resource_owner_id = ?",
         "DELETE FROM oauth_access_tokens WHERE resource_owner_id = ?",
-        [user.id.to_string()],
-    )?;
+    ] {
+        db.execute(sql, [user.id.to_string()])?;
+    }
     user.delete(db)?;
     Ok(files)
 }

@@ -255,7 +255,6 @@ Notes on settings:
 - **Different from Rails:**
   - Resetting a household, deleting an account and clearing prices happen when the page answers.
   - An API key is shown once. Only its hash is kept. Keys made by the Rails app cannot be read without its secret, so they have to be made again (the live app has none).
-  - The API only lists accounts so far, without rate limits. The rest comes in Phase 5.
   - Uploaded files are in a folder `storage` next to the database (`STORAGE_DIR` changes it), with the names of Active Storage.
   - The browser shrinks a profile picture to 300 pixels. The server never decodes pictures.
 
@@ -323,7 +322,7 @@ Notes on background work:
 ### Phase 5: Integrations
 - [x] AI chat, auto-categorization, merchant detection, with any OpenAI-compatible service (tests/web/ai.rs and chats.rs against fake services with recorded and invented answers, the 2 AI chat tests in chat_settings.spec.mjs, and tests/demo_assistant.rs, where the 4 lookup functions answer like those of Rails. Not tried against a real service)
 - [ ] Plaid, US and EU
-- [ ] Public API, OAuth, API keys, rate limits
+- [x] Public API, OAuth, API keys, rate limits (tests/web/api.rs, oauth.rs and chats.rs, api.spec.mjs, and tests/demo_api.rs, where 43 saved answers of Rails on the demo data are the same)
 
 Notes on the AI:
 
@@ -334,6 +333,19 @@ Notes on the AI:
   - HTML and pictures in an answer are not shown, and only web and mail links work, because a model reads names that others chose.
   - Merchants found by the AI have no logo, because the site for logos is gone.
   - A message needs the consent also when the form is sent by hand. Rails checks it only for further messages.
+
+Notes on the API:
+
+- Addresses, JSON and limits are those of the Rails app. The limits are those of a self-hosted one: 10,000 requests an hour for a key or token, 20,000 from one address, and 10 a minute for OAuth tokens. They are counted in memory.
+- **Different from Rails:**
+  - Answers to a key have the headers `X-RateLimit-Limit`, `-Remaining` and `-Reset` with real numbers, and `/usage` shows them. A self-hosted Rails app says "Infinity" and counts nothing.
+  - PKCE works. Rails has no column for the challenge, so it never checked it. A program without a secret has to use it.
+  - A refresh token ends the pair it belonged to at once. Doorkeeper waits until the new token is used.
+  - With a filter by tag, each transaction still shows all of its tags. Rails shows only the one that was asked for, and a program that sends the list back would remove the others.
+  - A missing account or a missing `transaction` object is answered with 404 or 400 instead of 500. A change never alters the amount of a transfer or of a transaction from a bank.
+  - `model` is that of this install if a message does not name one, not `gpt-4`.
+  - There is no list of blocked user agents, and no `/oauth/introspect` or `/oauth/token/info`. The pages for OAuth applications can add and delete, not edit.
+  - Keys from the Rails app do not work, as above. Tokens of OAuth should, because both keep the same hashes; not tried.
 
 **Done when:** recorded responses pass and you have checked real accounts.
 

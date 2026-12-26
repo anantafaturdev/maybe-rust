@@ -65,6 +65,10 @@ fn the_api_answers_like_the_rails_app() {
         return;
     };
     let file = demo::new_file("demo-api.sqlite3");
+    // The server of an earlier run was killed, so its journal can still be there.
+    for suffix in ["-wal", "-shm"] {
+        let _ = fs::remove_file(format!("{}{suffix}", file.display()));
+    }
     import(&source, &file).unwrap();
     let keys = Command::new("python3")
         .arg("-I")

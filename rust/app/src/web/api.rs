@@ -1,5 +1,6 @@
 //! The public API under `/api/v1`: who asks, how often, and the answers. Cookies count for nothing here.
 
+pub mod auth;
 pub mod chats;
 mod transactions;
 
@@ -16,6 +17,7 @@ use crate::error::Result;
 use crate::model::account::Account;
 use crate::model::api_key::{ApiKey, SCOPES};
 use crate::model::family::Family;
+use crate::model::oauth;
 use crate::model::user::User;
 use crate::money::Currency;
 
@@ -87,9 +89,25 @@ enum Refused {
 fn identify(request: &Request) -> Result<std::result::Result<Caller, Refused>> {
     const BAD_TOKEN: &str = "Access token is invalid, expired, or missing required scope";
     const MISSING: &str = "Access token or API key is invalid, expired, or missing";
-    if request.header("authorization").is_some() {
-        // Tokens of OAuth come later.
-        return Ok(Err(Refused::Unknown(BAD_TOKEN)));
+    if let Some(header) = request.header("authorization") {
+        let token = header.split_whitespace().last().unwrap_or("");
+        let caller = request.app.db.read(|db| {
+            let Some((user, scopes)) = oauth::holder(db, token)? else {
+                return Ok(None);
+            };
+            let Some(user) = User::find(db, user)? else {
+                return Ok(None);
+            };
+            let scopes = scopes.split_whitespace().map(str::to_owned);
+            Ok(Some(Caller {
+                family: Family::find(db, user.family_id)?,
+                scopes: scopes.collect(),
+                user,
+                key: None,
+            }))
+        })?;
+        let is_useful = |caller: &Caller| caller.may(false).is_ok();
+        return Ok(caller.filter(is_useful).ok_or(Refused::Unknown(BAD_TOKEN)));
     }
     let Some(given) = request.header("x-api-key") else {
         return Ok(Err(Refused::Unknown(MISSING)));

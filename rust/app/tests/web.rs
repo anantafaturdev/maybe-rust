@@ -13,6 +13,8 @@ mod chats;
 mod gmail;
 #[path = "web/imports.rs"]
 mod imports;
+#[path = "web/oauth.rs"]
+mod oauth;
 #[path = "web/storage.rs"]
 mod storage;
 #[path = "web/transactions.rs"]

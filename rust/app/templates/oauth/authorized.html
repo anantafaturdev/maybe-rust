@@ -1,0 +1,18 @@
+{% extends "layouts/auth.html" %}
+{% block title %}Authorized applications{% endblock %}
+{% block content %}
+<div class="space-y-3">
+  {% for (id, name) in clients %}
+  <div class="bg-container shadow-border-xs rounded-lg p-3 flex justify-between items-center gap-3 text-sm">
+    <p class="font-medium text-primary">{{ name }}</p>
+    <form method="post" action="/oauth/authorized_applications/{{ id }}">
+      <input type="hidden" name="_method" value="delete">
+      <button class="rounded-lg px-3 py-2 text-sm font-medium text-red-500 border border-secondary" data-turbo-confirm="Revoke its access?">Revoke</button>
+    </form>
+  </div>
+  {% else %}
+  <p class="text-secondary text-center">No application has access to your account.</p>
+  {% endfor %}
+  <p class="text-center"><a class="text-sm underline text-primary" href="/">Home</a></p>
+</div>
+{% endblock %}

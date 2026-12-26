@@ -475,11 +475,7 @@ fn a_password_alone_is_not_enough_with_two_factor() {
 }
 
 fn current_code(secret: &str) -> String {
-    let now = app::clock::unix(app::clock::now());
-    (0..1_000_000)
-        .map(|number| format!("{number:06}"))
-        .find(|code| totp::verify(secret, code, now))
-        .unwrap()
+    totp::code(secret, app::clock::unix(app::clock::now())).unwrap()
 }
 
 #[test]
@@ -687,6 +683,188 @@ fn the_home_page_shows_only_our_own_accounts() {
     assert!(page.body.contains("No accounts yet"));
 }
 
+/// Transactions of the accounts above. The ids of entries and transactions are the same: 30 and 31 are a transfer
+/// that was found, 32 is alone, 33 fits to 32, and 34 is a transaction of the other household that also would.
+const TRANSACTIONS: &str = "
+    CREATE TEMP TABLE new (id, account, amount, name);
+    INSERT INTO new VALUES (30, 20, 500000, 'Paid'), (31, 21, -500000, 'Received'), (32, 20, 70000, 'Lunch <b>'),
+      (33, 21, -70000, 'Refund'), (34, 22, -70000, 'Secret refund');
+    INSERT INTO transactions (id, kind, created_at, updated_at)
+    SELECT unhex(printf('%032x', id)), iif(id < 32, 'funds_movement', 'standard'), '', '' FROM new;
+    INSERT INTO entries (id, account_id, entryable_type, entryable_id, amount, currency, date, name, created_at, updated_at)
+    SELECT unhex(printf('%032x', id)), unhex(printf('%032x', account)), 'Transaction', unhex(printf('%032x', id)), amount,
+      'USD', '2026-01-02', name, '', '' FROM new;
+    INSERT INTO transfers (id, inflow_transaction_id, outflow_transaction_id, notes, created_at, updated_at)
+    VALUES (unhex(printf('%032x', 40)), unhex(printf('%032x', 31)), unhex(printf('%032x', 30)), 'Old note', '', '');
+    INSERT INTO categories (id, family_id, name, created_at, updated_at) VALUES
+      (unhex(printf('%032x', 50)), unhex(printf('%032x', 1)), 'Debt', '', ''),
+      (unhex(printf('%032x', 51)), unhex(printf('%032x', 2)), 'Theirs', '', '');";
+
+fn path(start: &str, id: u32, end: &str) -> String {
+    format!("{start}/00000000-0000-0000-0000-{id:012x}{end}")
+}
+
+#[test]
+fn transfers_are_confirmed_rejected_and_removed() {
+    let start = |name| Server::start(name, &format!("{PEOPLE}{ACCOUNTS}{TRANSACTIONS}"));
+    let server = start("transfers");
+    let mut browser = server.signed_in("member@one.test");
+    let transfer = path("/transfers", 40, "");
+    let status = |status| [("_method", "patch"), ("transfer[status]", status)];
+    let confirmed = "SELECT count(*) FROM transfers WHERE status = 'confirmed'";
+
+    let page = browser.get(&transfer).body;
+    for text in [
+        "Payment to Card",
+        "-$50.00",
+        "+$50.00",
+        "January 02, 2026",
+        "Old note",
+        "Confirm match",
+        "Reject match",
+    ] {
+        assert!(page.contains(text), "{text}");
+    }
+    assert!(!page.contains("Uncategorized"), "only for loans");
+    let part = browser.send("GET", &transfer, "Turbo-Frame: drawer\r\n", "");
+    assert!(part.body.contains("Old note") && !part.body.contains("<html"));
+
+    // Another household sees and changes nothing.
+    let mut stranger = server.signed_in("admin@two.test");
+    assert_eq!(stranger.get(&transfer).status, 404);
+    assert_eq!(stranger.post(&transfer, &status("rejected")).status, 404);
+    let delete = [("_method", "delete")];
+    assert_eq!(stranger.post(&transfer, &delete).status, 404);
+    assert_eq!(browser.get("/transfers/nonsense").status, 404);
+    assert_eq!(server.value("SELECT count(*) FROM transfers"), 1);
+
+    // Confirming keeps the notes, which Rails empties.
+    let page = browser.post(&transfer, &status("confirmed"));
+    assert_eq!(page.location, "/transactions");
+    assert!(browser.get("/").body.contains("Transfer updated"));
+    assert_eq!(server.value(confirmed), 1);
+    let page = browser.get(&transfer).body;
+    assert!(page.contains("Payment is confirmed") && page.contains("Old note"));
+
+    // The drawer saves by itself, without another page. A category of another household is ignored.
+    let form = format!(
+        "_method=patch&transfer[notes]=New&transfer[category_id]={}",
+        &path("", 51, "")[1..]
+    );
+    let accept = "Accept: text/vnd.turbo-stream.html, text/html\r\n";
+    let page = browser.send("POST", &transfer, accept, &form);
+    assert_eq!((page.status, page.body.as_str()), (200, ""));
+    assert!(browser.get(&transfer).body.contains("New</textarea>"));
+    let category = "SELECT count(*) FROM transactions WHERE category_id IS NOT NULL";
+    assert_eq!(server.value(category), 0);
+    browser.send("POST", &transfer, accept, &form.replace("033", "032"));
+    assert_eq!(server.value(category), 1);
+
+    // Back to where the form was, but never to another site.
+    for (from, to) in [
+        (
+            "http://maybe.test/settings/profile?x=1",
+            "/settings/profile?x=1",
+        ),
+        ("http://evil.test/settings", "/transactions"),
+        ("http://maybe.test.evil.test/", "/transactions"),
+        ("http://maybe.test@evil.test/", "/transactions"),
+    ] {
+        let referer = format!("Referer: {from}\r\n");
+        let form = "_method=patch&transfer[status]=confirmed";
+        let page = browser.send("POST", &transfer, &referer, form);
+        assert_eq!(page.location, to, "{from}");
+    }
+
+    let standard = "SELECT count(*) FROM transactions WHERE kind = 'standard'";
+    assert_eq!(server.value(standard), 3);
+    browser.post(&transfer, &status("rejected"));
+    assert_eq!(server.value("SELECT count(*) FROM transfers"), 0);
+    assert_eq!(server.value("SELECT count(*) FROM rejected_transfers"), 1);
+    assert_eq!(server.value(standard), 5);
+    assert_eq!(browser.post(&transfer, &status("rejected")).status, 404);
+
+    let server = start("transfers-removed");
+    let mut browser = server.signed_in("admin@one.test");
+    let page = browser.post(&transfer, &delete);
+    assert_eq!(page.location, "/transactions");
+    assert!(browser.get("/").body.contains("Transfer removed"));
+    assert_eq!(server.value("SELECT count(*) FROM transfers"), 0);
+    assert_eq!(server.value("SELECT count(*) FROM rejected_transfers"), 0);
+    assert_eq!(server.value(standard), 5);
+}
+
+#[test]
+fn two_transactions_are_matched_by_hand() {
+    let server = Server::start("matches", &format!("{PEOPLE}{ACCOUNTS}{TRANSACTIONS}"));
+    let mut browser = server.signed_in("admin@one.test");
+    let (lunch, id) = (
+        path("/transactions", 32, "/transfer_match"),
+        path("", 33, ""),
+    );
+    fn form<'a>(method: &'a str, field: &'a str, id: &'a str) -> [(&'a str, &'a str); 2] {
+        [("transfer_match[method]", method), (field, id)]
+    }
+    let (entry, account) = (
+        "transfer_match[matched_entry_id]",
+        "transfer_match[target_account_id]",
+    );
+    let count = "SELECT count(*) FROM transfers WHERE status = 'confirmed'";
+
+    let page = browser.get(&format!("{lunch}/new")).body;
+    assert!(page.contains("From account: It&#39;s &#60;mine&#62;"));
+    assert!(page.contains("Lunch &#60;b&#62;") && page.contains("Refund"));
+    assert!(!page.contains("Secret"));
+    let other = browser.get(&path("/transactions", 33, "/transfer_match/new"));
+    assert!(other.body.contains("To account: Card") && other.body.contains("Lunch"));
+    // Nothing fits, so there is only the choice of an account.
+    let alone = browser.get(&path("/transactions", 31, "/transfer_match/new"));
+    assert!(alone.body.contains("couldn&#39;t find") || alone.body.contains("couldn't find"));
+
+    for (id, status) in [(34, 404), (99, 404), (31, 303)] {
+        let id = path("", id, "");
+        let page = browser.post(&lunch, &form("existing", entry, &id[1..]));
+        assert_eq!(page.status, status, "{id}");
+    }
+    let page = browser.get("/").body;
+    assert!(page.contains("Must have opposite amounts"));
+    let stranger = path("", 22, "");
+    let page = browser.post(&lunch, &form("new", account, &stranger[1..]));
+    assert_eq!(page.status, 404);
+    assert_eq!(server.value(count), 0);
+
+    let page = browser.post(&lunch, &form("existing", entry, &id[1..]));
+    assert_eq!(page.location, "/transactions");
+    assert!(browser.get("/").body.contains("Transfer created"));
+    assert_eq!(server.value(count), 1);
+    let again = browser.post(&lunch, &form("new", account, &path("", 21, "")[1..]));
+    assert_eq!(again.status, 303);
+    assert!(
+        browser
+            .get("/")
+            .body
+            .contains("Already part of another transfer")
+    );
+    assert_eq!(server.value("SELECT count(*) FROM entries"), 5);
+}
+
+#[test]
+fn the_other_half_of_a_transfer_is_added() {
+    let server = Server::start("halves", &format!("{PEOPLE}{ACCOUNTS}{TRANSACTIONS}"));
+    let mut browser = server.signed_in("admin@one.test");
+    let form = [
+        ("transfer_match[method]", "new"),
+        ("transfer_match[target_account_id]", &path("", 21, "")[1..]),
+    ];
+    let page = browser.post(&path("/transactions", 32, "/transfer_match"), &form);
+    assert_eq!(page.status, 303);
+    let new = "SELECT amount FROM entries WHERE name = 'Transfer to Card' AND date = '2026-01-02'";
+    assert_eq!(server.value(new), -70_000);
+    // The balances of that account are calculated again: 50 and 7 and 7 dollars were paid back.
+    let day = "SELECT cash_inflows FROM balances WHERE account_id = unhex(printf('%032x', 21)) AND date = '2026-01-02'";
+    assert_eq!(server.value(day), 640_000);
+}
+
 #[test]
 fn missing_exchange_rates_are_shown() {
     let foreign = "
@@ -827,7 +1005,17 @@ fn calculates_what_is_missing_at_the_start() {
          INSERT INTO entries (account_id, entryable_type, entryable_id, amount, currency, date, name, created_at, updated_at)
              VALUES (unhex(printf('%032x', 1)), 'Trade', zeroblob(16), 60000, 'USD', '2026-01-02', '', '', '');
          INSERT INTO balances (account_id, date, balance, created_at, updated_at)
-             VALUES (unhex(printf('%032x', 1)), '2026-01-02', 7, '', '');",
+             VALUES (unhex(printf('%032x', 1)), '2026-01-02', 7, '', '');
+
+         -- The other half of the transaction above.
+         INSERT INTO transactions (id, created_at, updated_at) SELECT entryable_id, '', '' FROM entries WHERE entryable_type = 'Transaction';
+         INSERT INTO transactions (id, created_at, updated_at) VALUES (zeroblob(16), '', '');
+         INSERT INTO entries (account_id, entryable_type, entryable_id, amount, currency, date, name, created_at, updated_at)
+             VALUES (unhex(printf('%032x', 1)), 'Transaction', zeroblob(16), 50000, 'USD', '2026-01-05', '', '', '');",
+    );
+    assert_eq!(
+        server.value("SELECT count(*) FROM transfers WHERE status = 'pending'"),
+        1
     );
     let count = "SELECT count(*) FROM balances WHERE account_id = zeroblob(16)";
     assert_eq!(server.value(count), 2);

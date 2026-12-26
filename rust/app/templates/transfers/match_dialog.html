@@ -1,0 +1,40 @@
+{% import "ui.html" as ui %}
+{% import "transfers/parts.html" as parts %}
+<turbo-frame id="modal">
+  <dialog class="w-full h-full bg-transparent theme-dark:backdrop:bg-alpha-black-900 backdrop:bg-overlay lg:p-1" data-controller="DS--dialog hotkey" data-DS--dialog-auto-open-value="true" data-DS--dialog-reload-on-close-value="false" data-action="mousedown->DS--dialog#clickOutside" data-hotkey="esc:DS--dialog#close">
+    <div class="flex h-full w-full items-center justify-center">
+      <div class="flex flex-col bg-container rounded-xl shadow-border-xs mx-3 lg:mx-0 w-full overflow-hidden max-h-full lg:max-w-[550px]" data-DS--dialog-target="content">
+        <div class="grow overflow-y-auto py-4 space-y-4 flex flex-col">
+          <header class="px-4 flex items-center justify-between gap-2">
+            <h2 class="font-medium text-primary">Match transfer or payment</h2>
+            {% call ui::icon_button("x", "Close", "DS--dialog#close") %}{% endcall %}
+          </header>
+          <div class="px-4 grow">
+            <form class="space-y-8" action="/transactions/{{ one.entry }}/transfer_match" method="post" data-turbo-frame="_top">
+              <section class="space-y-2">
+                {% if one.is_inflow() %}
+                <h2 class="text-sm font-medium text-secondary">From account</h2>
+                {% call parts::other_half(candidates, accounts) %}{% endcall %}
+                {% else %}
+                <h2 class="text-sm font-medium text-secondary">From account: {{ one.account.name }}</h2>
+                {% call ui::field("transfer_match_entry_id", "", "text", "Outflow transaction", text, false, "disabled") %}{% endcall %}
+                {% endif %}
+              </section>
+              <div class="flex justify-center py-2">{{ crate::web::ui::icon("arrow-down", "w-5 h-5 fg-gray") }}</div>
+              <section class="space-y-2">
+                {% if one.is_inflow() %}
+                <h2 class="text-sm font-medium text-secondary">To account: {{ one.account.name }}</h2>
+                {% call ui::field("transfer_match_entry_id", "", "text", "Inflow transaction", text, false, "disabled") %}{% endcall %}
+                {% else %}
+                <h2 class="text-sm font-medium text-secondary">To account</h2>
+                {% call parts::other_half(candidates, accounts) %}{% endcall %}
+                {% endif %}
+              </section>
+              {% call ui::submit("Create transfer match") %}{% endcall %}
+            </form>
+          </div>
+        </div>
+      </div>
+    </div>
+  </dialog>
+</turbo-frame>

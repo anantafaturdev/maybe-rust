@@ -8,7 +8,7 @@ use axum::Extension;
 use axum::body::{Body, to_bytes};
 use axum::extract::{ConnectInfo, RawPathParams, Request as HttpRequest, State};
 use axum::http::header::{
-    ACCEPT, CACHE_CONTROL, CONTENT_TYPE, COOKIE, HOST, HeaderName, LOCATION, ORIGIN,
+    ACCEPT, CACHE_CONTROL, CONTENT_TYPE, COOKIE, HOST, HeaderName, LOCATION, ORIGIN, REFERER,
     REFERRER_POLICY, SET_COOKIE, STRICT_TRANSPORT_SECURITY, USER_AGENT, X_CONTENT_TYPE_OPTIONS,
     X_FRAME_OPTIONS,
 };
@@ -262,6 +262,24 @@ impl Request {
     pub fn wants_json(&self) -> bool {
         let accept = self.headers.get(ACCEPT);
         accept.is_some_and(|value| value.as_bytes().starts_with(b"application/json"))
+    }
+
+    /// Turbo asks for changes to the open page when it sends a form.
+    pub fn wants_stream(&self) -> bool {
+        let accept = self.headers.get(ACCEPT);
+        let accept = accept.and_then(|value| value.to_str().ok());
+        accept.is_some_and(|value| value.contains("text/vnd.turbo-stream.html"))
+    }
+
+    /// The page that a form was sent from, or another one if the browser does not say it.
+    pub fn back_or(&self, other: &str) -> String {
+        let text = |name| self.headers.get(name).and_then(|value| value.to_str().ok());
+        let own = || {
+            let (_, address) = text(REFERER)?.split_once("://")?;
+            let path = address.strip_prefix(text(HOST)?)?;
+            path.starts_with('/').then(|| path.to_owned())
+        };
+        own().unwrap_or_else(|| other.to_owned())
     }
 
     pub fn user_agent(&self) -> Option<&str> {

@@ -256,7 +256,7 @@ fn compare_family(db: &Connection, family: &Family, theirs: &Value, counts: &mut
         .unwrap()
         .map(|row| {
             let (id, name) = row.unwrap();
-            let typical = months.of(id, false);
+            let typical = months.of(Some(id), false);
             [
                 name,
                 typical.median.round().to_string(),

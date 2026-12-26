@@ -1,0 +1,7 @@
+{% import "budgets/parts.html" as parts %}
+<turbo-stream action="replace" target="allocation_progress_budget"><template>{% call parts::allocation(view) %}{% endcall %}</template></turbo-stream>
+<turbo-stream action="replace" target="uncategorized_budget_category_form"><template>{% call parts::uncategorized_form(view) %}{% endcall %}</template></turbo-stream>
+<turbo-stream action="replace" target="confirm_button"><template>{% call parts::confirm_button(view) %}{% endcall %}</template></turbo-stream>
+{% for part in view.rows() %}{% if self.depends(part) %}
+<turbo-stream action="replace" target="form_budget_category_{{ part.key() }}"><template>{% call parts::amount_form(view, part) %}{% endcall %}</template></turbo-stream>
+{% endif %}{% endfor %}

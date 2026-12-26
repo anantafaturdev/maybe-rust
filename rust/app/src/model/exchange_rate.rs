@@ -235,6 +235,6 @@ mod tests {
             "between 10 and 20"
         );
         assert_eq!(amounts(&[months.all(true).median]), ["8.0"]);
-        assert_eq!(months.of(family_id(), false), Typical::default());
+        assert_eq!(months.of(Some(family_id()), false), Typical::default());
     }
 }

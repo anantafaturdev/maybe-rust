@@ -1,0 +1,93 @@
+{% extends "layouts/settings.html" %}
+{% import "ui.html" as ui %}
+{% import "organise/parts.html" as parts %}
+{% block heading %}
+<header class="flex items-center justify-between">
+  <h1 class="text-primary text-xl font-medium">Rules</h1>
+  <div class="flex items-center gap-2">
+    {% if !rules.is_empty() %}
+    {% call ui::menu("rules-menu") %}
+      {% call parts::delete_item("Delete all rules", "/rules/destroy_all", crate::web::ui::confirm("Delete All Rules?", "Are you sure you want to delete all rules? This is not reversible.", "Delete All Rules", "destructive")) %}{% endcall %}
+    {% endcall %}
+    {% endif %}
+    {% call parts::new_link("New rule", "/rules/new?resource_type=transaction") %}{% endcall %}
+  </div>
+</header>
+{% endblock %}
+{% block content %}
+<div class="flex items-center gap-2 mb-2 py-4">
+  {{ crate::web::ui::icon("circle-alert", "w-4 h-4 fg-gray") }}
+  <p class="text-sm text-secondary">AI-enabled rule actions will cost money.  Be sure to filter as narrowly as possible to avoid unnecessary costs.</p>
+</div>
+<details class="mb-4 bg-container rounded-xl shadow-border-xs p-4 group">
+  <summary class="cursor-pointer text-sm font-medium text-primary flex items-center gap-2">{{ crate::web::ui::icon("circle-help", "w-4 h-4 fg-gray") }} How rules work</summary>
+  <div class="mt-3 text-sm text-secondary space-y-2">
+    <p><strong class="text-primary">What a rule does:</strong> if a transaction matches the condition, an action is applied (e.g. set its category).</p>
+    <p><strong class="text-primary">Example:</strong> condition <em>Transaction name</em> <em>Contains</em> <code>park</code> &rarr; action <em>Set transaction category</em> = Transportation. Matching is case-insensitive, so it also catches "Parkir" and "Parking".</p>
+    <p><strong class="text-primary">Create one:</strong> click <em>New rule</em>, add a condition (name, merchant or amount), add an action, then save. Saving applies it to existing transactions.</p>
+    <p><strong class="text-primary">When rules run:</strong> on save, on every account sync, and right after each Gmail import, so new Gmail transactions are categorized automatically. Rules take priority over AI auto-categorization.</p>
+    <p><strong class="text-primary">Good to know:</strong> categories you set by hand are locked and never overwritten by rules. Keep keywords specific: "park" also matches names like "Parkson". If several rules set different categories, the last one applied wins.</p>
+  </div>
+</details>
+<div class="bg-container rounded-xl shadow-border-xs p-4">
+  {% if rules.is_empty() %}
+  <div class="flex justify-center items-center py-20">
+    <div class="text-center flex flex-col items-center max-w-[500px]">
+      <p class="text-sm text-primary font-medium mb-1">No rules yet</p>
+      <p class="text-sm text-secondary mb-4">Set up rules to perform actions to your transactions and other data on every account sync.</p>
+      {% call parts::new_link("New rule", "/rules/new?resource_type=transaction") %}{% endcall %}
+    </div>
+  </div>
+  {% else %}
+  <div class="bg-container-inset rounded-xl">
+    <div class="flex justify-between px-4 py-2 text-xs uppercase">
+      <div class="flex items-center gap-1.5 font-medium text-secondary"><p>Rules</p><span class="text-subdued">&middot;</span><p>{{ rules.len() }}</p></div>
+      <div class="flex items-center gap-1">
+        <span class="text-secondary">Sort by:</span>
+        <form class="flex items-center" action="/rules" method="get" data-controller="auto-submit-form">
+          <select name="sort_by" aria-label="Sort by" class="min-w-[120px] bg-transparent rounded border-none cursor-pointer text-primary uppercase text-xs w-auto" data-auto-submit-form-target="auto" data-autosubmit-trigger-event="change">
+            {% for (value, text) in crate::model::rule::SORTS %}<option value="{{ value }}"{% if value == self.sort_by() %} selected{% endif %}>{{ text }}</option>{% endfor %}
+          </select>
+          <input type="hidden" name="direction" value="{% if is_descending %}desc{% else %}asc{% endif %}">
+        </form>
+        <a class="inline-flex items-center justify-center w-6 h-6 rounded-lg hover:bg-gray-100 theme-dark:hover:bg-gray-700" title="Toggle sort direction" href="{{ self.turned() }}">{{ crate::web::ui::icon("arrow-up-down", "w-4 h-4 fg-gray") }}</a>
+      </div>
+    </div>
+    <div class="p-1">
+      <div class="flex flex-col bg-container rounded-lg shadow-border-xs">
+        {% for rule in rules %}
+        {% if !loop.first %}{% call parts::ruler() %}{% endcall %}{% endif %}
+        <div id="rule_{{ rule.id }}" class="flex justify-between items-center p-4 {% if rule.is_active %}text-primary{% else %}text-secondary{% endif %}">
+          <div class="text-sm space-y-1.5">
+            {% if let Some(name) = rule.name %}<h3 class="font-medium text-md">{{ name }}</h3>{% endif %}
+            {% if let Some(condition) = rule.condition %}
+            <div class="flex items-center gap-2 mt-1">
+              <div class="flex items-center gap-1 text-secondary w-16 shrink-0"><span class="font-mono text-xs">IF</span></div>
+              <p class="flex items-center flex-wrap gap-1.5 m-0"><span class="px-2 py-1 border border-secondary rounded-full">{{ condition }}</span>{% if rule.conditions > 1 %} and {{ rule.conditions - 1 }} more {% if rule.conditions == 2 %}condition{% else %}conditions{% endif %}{% endif %}</p>
+            </div>
+            {% endif %}
+            <div class="flex items-center gap-2 mt-1">
+              <div class="flex items-center gap-1 text-secondary w-16 shrink-0"><span class="font-mono text-xs">THEN</span></div>
+              <p class="flex items-center flex-wrap gap-1.5 m-0"><span class="px-2 py-1 border border-secondary rounded-full">{{ rule.action }}</span>{% if rule.actions > 1 %} and {{ rule.actions - 1 }} more {% if rule.actions == 2 %}action{% else %}actions{% endif %}{% endif %}</p>
+            </div>
+            <div class="flex items-center gap-2 mt-1">
+              <div class="flex items-center gap-1 text-secondary w-16 shrink-0"><span class="font-mono text-xs">FOR</span></div>
+              <p class="flex items-center flex-wrap gap-1.5 m-0"><span class="px-2 py-1 border border-secondary rounded-full">{{ rule.applies_to }}</span></p>
+            </div>
+          </div>
+          <div class="flex items-center gap-4">
+            <form action="/rules/{{ rule.id }}" method="post" data-controller="auto-submit-form" aria-label="Active"><input type="hidden" name="_method" value="patch">{% call ui::toggle(format!("rule_{}_active", rule.id), "rule[active]", rule.is_active) %}{% endcall %}</form>
+            {% call ui::menu("rule-menu") %}
+              {% call ui::menu_link("pencil", "Edit", format!("/rules/{}/edit", rule.id)) %}{% endcall %}
+              {% call ui::menu_link("refresh-cw", "Re-apply rule", format!("/rules/{}/confirm", rule.id)) %}{% endcall %}
+              {% call parts::delete_item("Delete", format!("/rules/{}", rule.id), crate::web::ui::confirm_delete("rule")) %}{% endcall %}
+            {% endcall %}
+          </div>
+        </div>
+        {% endfor %}
+      </div>
+    </div>
+  </div>
+  {% endif %}
+</div>
+{% endblock %}

@@ -1,0 +1,92 @@
+{# What the pages of budgets share. `view` is the budget with its texts. #}
+{% import "ui.html" as ui %}
+
+{% macro no_categories() %}
+<div class="flex justify-center items-center">
+  <div class="text-center flex flex-col items-center max-w-[500px]">
+    <h2 class="text-lg text-primary font-medium">Oops!</h2>
+    <p class="text-secondary text-sm max-w-sm mx-auto mb-4">You have not created or assigned any expense categories to your transactions yet.</p>
+    <div class="flex items-center gap-2">
+      <form method="post" action="/categories/bootstrap"><button class="font-medium whitespace-nowrap rounded-lg px-3 py-2 text-sm text-inverse bg-inverse hover:bg-inverse-hover">Use defaults (recommended)</button></form>
+      <a class="font-medium whitespace-nowrap inline-flex items-center gap-1 rounded-lg px-3 py-2 text-sm text-primary border border-secondary hover:bg-surface-hover" data-turbo-frame="modal" href="/categories/new">{{ crate::web::ui::icon("plus", "w-5 h-5 fg-gray") }} New category</a>
+    </div>
+  </div>
+</div>
+{% endmacro %}
+
+{# The small ring of a category. #}
+{% macro ring(part) %}
+<div data-controller="donut-chart" data-donut-chart-segments-value="{{ part.segments() }}" data-donut-chart-segment-height-value="5" data-donut-chart-segment-opacity-value="0.2" class="relative h-full">
+  <div data-donut-chart-target="chartContainer" class="absolute inset-0 pointer-events-none"></div>
+  <div data-donut-chart-target="contentContainer" class="flex justify-center items-center h-full p-1">
+    <div data-donut-chart-target="defaultContent" class="h-full w-full rounded-full flex flex-col items-center justify-center" style="background-color: color-mix(in srgb, {{ part.color }} 5%, transparent)">
+      <span style="color: {{ part.color }}">{{ crate::web::ui::icon(part.icon.as_str(), "w-4 h-4 text-current") }}</span>
+    </div>
+  </div>
+</div>
+{% endmacro %}
+
+{% macro allocation(view) %}
+{% let state = view.allocation() %}
+<div id="allocation_progress_budget" class="space-y-2 mb-6">
+  <div class="flex items-center gap-2">
+    <div class="rounded-full w-1.5 h-1.5 {% if state.is_over %}bg-red-500{% else if state.has_any %}bg-gray-900{% else %}bg-gray-100{% endif %}"></div>
+    {% if state.is_over %}<p class="text-primary text-sm">&gt; 100% set</p>
+    {% else %}<p class="text-secondary text-sm">{{ format!("{:.0}", state.percent) }}% set</p>{% endif %}
+    <p class="ml-auto text-sm space-x-1"><span class="{% if state.is_over %}text-red-500{% else %}text-primary{% endif %}">{{ state.allocated }}</span><span class="text-secondary"> / </span><span class="text-secondary">{{ state.planned }}</span></p>
+  </div>
+  <div class="relative h-1.5 rounded-2xl bg-gray-100">
+    <div class="absolute inset-0 rounded-2xl {% if state.is_over %}bg-red-500{% else %}bg-gray-900{% endif %}" style="width: {% if state.is_over %}100{% else %}{{ state.percent }}{% endif %}%"></div>
+  </div>
+  <div class="text-sm">
+    {% if state.is_over %}<p class="text-secondary">Budget exceeded by <span class="text-red-500">{{ state.left }}</span></p>
+    {% else %}<span class="text-primary">{{ state.left }}</span> <span class="text-secondary">left to allocate</span>{% endif %}
+  </div>
+</div>
+{% endmacro %}
+
+{# The amount of one category, saved when it changes. #}
+{% macro amount_form(view, part) %}
+<div id="form_budget_category_{{ part.key() }}" class="w-full flex gap-3">
+  <div class="w-1 h-3 rounded-xl mt-1" style="background-color: {{ part.color }}"></div>
+  <div class="text-sm mr-3">
+    <p class="text-primary font-medium mb-0.5">{{ part.name }}</p>
+    <p class="text-secondary">{{ view.whole(part.usual.median) }}/m avg</p>
+  </div>
+  <div class="ml-auto">
+    <form method="post" action="{{ view.budget.categories_path() }}/{{ part.key() }}" data-controller="auto-submit-form">
+      <input type="hidden" name="_method" value="patch">
+      <div class="form-field w-[120px]"><div class="flex items-center">
+        <span class="text-secondary text-sm mr-2">{{ view.budget.currency.symbol }}</span>
+        {% let most = view.most(part) %}
+        <input class="form-field__input text-right [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none" type="number" name="budget_category[budgeted_spending]" id="budgeted_spending_{{ part.key() }}" aria-label="Budget for {{ part.name }}" value="{{ view.field(part.planned) }}" placeholder="0" step="{{ view.budget.currency.step() }}" min="0"{% if !most.is_empty() %} max="{{ most }}"{% endif %} data-auto-submit-form-target="auto">
+      </div></div>
+    </form>
+  </div>
+</div>
+{% endmacro %}
+
+{% macro uncategorized_form(view) %}
+<div id="uncategorized_budget_category_form" class="flex gap-3">
+  {% if let Some(part) = view.uncategorized() %}
+  <div class="w-1 h-3 rounded-xl mt-1" style="background-color: {{ part.color }}"></div>
+  <div class="text-sm mr-3">
+    <p class="text-primary font-medium mb-0.5">{{ part.name }}</p>
+    <p class="text-secondary">{{ view.whole(part.usual.average) }}/m avg</p>
+  </div>
+  <div class="ml-auto">
+    <div class="form-field w-[120px]"><div class="flex items-center">
+      <span class="text-subdued text-sm mr-2">{{ view.budget.currency.symbol }}</span>
+      <input class="form-field__input text-right" type="text" aria-label="Budget for {{ part.name }}" value="{{ view.field(part.planned) }}" disabled>
+    </div></div>
+  </div>
+  {% endif %}
+</div>
+{% endmacro %}
+
+{% macro confirm_button(view) %}
+<div id="confirm_button">
+  {% if view.budget.is_allocated() %}<a class="font-medium whitespace-nowrap inline-flex items-center rounded-lg w-full justify-center px-3 py-2 text-sm text-inverse bg-inverse hover:bg-inverse-hover" href="{{ view.budget.path() }}">Confirm</a>
+  {% else %}<button type="button" class="font-medium whitespace-nowrap rounded-lg w-full px-3 py-2 text-sm text-inverse bg-gray-500" disabled>Confirm</button>{% endif %}
+</div>
+{% endmacro %}

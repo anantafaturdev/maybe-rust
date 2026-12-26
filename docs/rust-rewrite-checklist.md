@@ -57,14 +57,14 @@ Tick a box when the item works in the Rust app and its check passes.
 - [x] Keep: category and account shown on mobile rows (custom)
 
 ### Budgets
-- [ ] Keep: monthly budget, amounts per category, month picker (`/budgets`)
-- [ ] Keep: comparison over 2 to 12 months (`/budget_compare`, custom)
+- [x] Keep: monthly budget, amounts per category, month picker (`/budgets`)
+- [x] Keep: comparison over 2 to 12 months (`/budget_compare`, custom)
 
 ### Organising
-- [ ] Keep: categories with subcategories, default set, replace on delete, delete all (`/categories`)
-- [ ] Keep: tags with replace on delete, delete all (`/tags`)
-- [ ] Keep: merchants (`/family_merchants`)
-- [ ] Keep: rules with conditions, condition groups, actions, preview, apply, delete all, and the offer to create a rule after changing a category (`/rules`). Help text on the page is custom
+- [x] Keep: categories with subcategories, default set, replace on delete, delete all (`/categories`)
+- [x] Keep: tags with replace on delete, delete all (`/tags`)
+- [x] Keep: merchants (`/family_merchants`)
+- [x] Keep: rules with conditions, condition groups, actions, preview, apply, delete all, and the offer to create a rule after changing a category (`/rules`). Help text on the page is custom
 
 ### Import and export
 - [ ] Keep: CSV import of transactions, trades and accounts, and Mint files: upload or paste, column setup, saved setup, fix rows, assign, publish, undo (`/imports`). At most 10,000 rows

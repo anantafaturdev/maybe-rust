@@ -1,0 +1,30 @@
+{% extends "layouts/base.html" %}
+{% block body %}
+<div class="bg-surface flex flex-col h-full">
+  <header class="flex items-center justify-between p-8">
+    <a class="inline-flex items-center justify-center w-9 h-9 rounded-lg hover:bg-gray-100 theme-dark:hover:bg-gray-700" aria-label="Back" href="{% block previous %}{% endblock %}">{{ crate::web::ui::icon("arrow-left", "w-5 h-5 fg-gray") }}</a>
+    <nav>
+      <ul class="flex items-center gap-2">
+        {% for (number, name, path, is_done) in steps.list.iter() %}
+        {% let is_current = path.as_str() == page.path %}
+        <li class="flex items-center gap-2 group">
+          <a href="{{ path }}" class="flex items-center gap-3">
+            <div class="flex items-center gap-2 text-sm font-medium {% if is_current %}text-primary{% else if *is_done %}text-green-600{% else %}text-secondary{% endif %}">
+              <span class="{% if is_current %}bg-surface-inset text-primary{% else if *is_done %}bg-green-600/10 border-alpha-black-25{% else %}bg-container-inset{% endif %} w-7 h-7 rounded-full shrink-0 inline-flex items-center justify-center border border-transparent">
+                {% if *is_done && !is_current %}{{ crate::web::ui::icon("check", "w-4 h-4 text-current") }}{% else %}{{ number }}{% endif %}
+              </span>
+              <span>{{ name }}</span>
+            </div>
+          </a>
+          <hr class="border border-secondary w-12 group-last:hidden">
+        </li>
+        {% endfor %}
+      </ul>
+    </nav>
+    <a class="inline-flex items-center justify-center w-9 h-9 rounded-lg hover:bg-gray-100 theme-dark:hover:bg-gray-700" aria-label="Close" href="{{ view.budget.path() }}">{{ crate::web::ui::icon("x", "w-5 h-5 fg-gray") }}</a>
+  </header>
+  <main class="grow px-8 pt-12 pb-32 overflow-y-auto">
+    {% block content %}{% endblock %}
+  </main>
+</div>
+{% endblock %}

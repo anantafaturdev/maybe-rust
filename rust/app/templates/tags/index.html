@@ -1,0 +1,43 @@
+{% extends "layouts/settings.html" %}
+{% import "ui.html" as ui %}
+{% import "organise/parts.html" as parts %}
+{% block heading %}
+<header class="flex items-center justify-between">
+  <h1 class="text-primary text-xl font-medium">Tags</h1>
+  <div class="flex items-center gap-2">
+    {% call ui::menu("tags-menu") %}
+      {% call parts::delete_item("Delete all", "/tags/destroy_all", crate::web::ui::confirm("Delete All Tags?", "Are you sure you want to delete all tags? This is not reversible.", "Delete All Tags", "destructive")) %}{% endcall %}
+    {% endcall %}
+    {% call parts::new_link("New tag", "/tags/new") %}{% endcall %}
+  </div>
+</header>
+{% endblock %}
+{% block content %}
+<div class="bg-container rounded-xl shadow-border-xs p-4">
+  {% if tags.is_empty() %}
+  <div class="flex justify-center items-center py-20"><p class="text-primary mb-1 font-medium text-sm">No tags yet</p></div>
+  {% else %}
+  <div class="rounded-xl bg-container-inset space-y-1 p-1">
+    {% call parts::count_heading("Tags", tags.len()) %}{% endcall %}
+    <div class="bg-container rounded-lg shadow-border-xs">
+      {% for tag in tags %}
+      {% if !loop.first %}{% call parts::ruler() %}{% endcall %}{% endif %}
+      <div id="tag_{{ tag.id }}" class="flex justify-between items-center p-4 bg-container">
+        <div class="flex w-full items-center gap-2.5">
+          {% call parts::color_avatar(tag.name, tag.color) %}{% endcall %}
+          <p class="text-primary text-sm truncate">{{ tag.name }}</p>
+        </div>
+        <div class="justify-self-end">
+          {% call ui::menu("tag-menu") %}
+            {% call ui::menu_link("pencil", "Edit", format!("/tags/{}/edit", tag.id)) %}{% endcall %}
+            {% if used.contains(&tag.id) %}{% call parts::delete_link(format!("/tags/{}/deletions/new", tag.id)) %}{% endcall %}
+            {% else %}{% call parts::delete_item("Delete", format!("/tags/{}", tag.id), crate::web::ui::confirm_delete(&tag.name)) %}{% endcall %}{% endif %}
+          {% endcall %}
+        </div>
+      </div>
+      {% endfor %}
+    </div>
+  </div>
+  {% endif %}
+</div>
+{% endblock %}

@@ -8,7 +8,7 @@
         <div class="flex gap-2 items-center mb-3 -mt-1"><input type="checkbox" name="user[rule_prompts_disabled]" id="user_rule_prompts_disabled" value="1" class="checkbox checkbox--light"><label class="text-xs text-secondary" for="user_rule_prompts_disabled">Don't show this again</label></div>
         <div class="flex gap-2 justify-end">
           <button class="font-medium whitespace-nowrap rounded-lg px-3 py-2 text-sm text-primary bg-gray-50 theme-dark:bg-gray-700 hover:bg-gray-100 theme-dark:hover:bg-gray-600">Dismiss</button>
-          <a class="font-medium whitespace-nowrap rounded-lg px-3 py-2 text-sm text-inverse bg-inverse hover:bg-inverse-hover" data-turbo-frame="_top" href="/rules/new?resource_type=transaction&amp;action_type=set_transaction_category&amp;action_value={{ category.id }}">Create rule</a>
+          <a class="font-medium whitespace-nowrap rounded-lg px-3 py-2 text-sm text-inverse bg-inverse hover:bg-inverse-hover" data-turbo-frame="modal" href="/rules/new?resource_type=transaction&amp;action_type=set_transaction_category&amp;action_value={{ category.id }}">Create rule</a>
         </div>
       </form>
     </div>

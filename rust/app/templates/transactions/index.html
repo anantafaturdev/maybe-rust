@@ -7,6 +7,12 @@
   <header class="flex justify-between items-center text-primary font-medium">
     <h1 class="text-xl">Transactions</h1>
     <div class="flex items-center gap-2">
+      {% call ui::menu("transactions-menu") %}
+        {% call ui::menu_link("plus", "New rule", "/rules/new?resource_type=transaction") %}{% endcall %}
+        {% for (text, path, icon) in [("Edit rules", "/rules", "git-branch"), ("Edit categories", "/categories", "shapes"), ("Edit tags", "/tags", "tags"), ("Edit merchants", "/family_merchants", "store")] %}
+        <div class="px-1"><a class="flex items-center gap-2 p-2 rounded-md w-full hover:bg-container-hover" data-turbo-frame="_top" href="{{ path }}">{{ crate::web::ui::icon(icon, "w-5 h-5 fg-gray") }}<span class="text-sm text-primary">{{ text }}</span></a></div>
+        {% endfor %}
+      {% endcall %}
       {% call ui::primary_link("plus", "New transaction", "/transactions/new", "hidden md:inline-flex items-center gap-1") %}{% endcall %}
       <a class="inline-flex md:hidden items-center justify-center w-9 h-9 rounded-full bg-inverse hover:bg-inverse-hover" aria-label="New transaction" data-turbo-frame="modal" href="/transactions/new">{{ crate::web::ui::icon("plus", "w-5 h-5 fg-inverse") }}</a>
     </div>

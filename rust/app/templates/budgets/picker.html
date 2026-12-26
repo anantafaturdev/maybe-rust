@@ -1,0 +1,17 @@
+<turbo-frame id="budget_picker">
+  <div class="p-3 space-y-4">
+    <div class="flex items-center gap-2 justify-between">
+      {% if let Some(year) = picker.previous %}<a class="p-2 flex items-center justify-center hover:bg-alpha-black-25 rounded-md" aria-label="Previous year" data-turbo-frame="budget_picker" href="/budgets/picker?year={{ year }}">{{ crate::web::ui::icon("chevron-left", "w-5 h-5 fg-gray") }}</a>
+      {% else %}<span class="p-2 flex items-center justify-center text-subdued rounded-md">{{ crate::web::ui::icon("chevron-left", "w-5 h-5 text-current") }}</span>{% endif %}
+      <span class="w-40 text-center px-3 py-2 border border-tertiary rounded-md">{{ picker.year }}</span>
+      {% if let Some(year) = picker.next %}<a class="p-2 flex items-center justify-center hover:bg-alpha-black-25 rounded-md" aria-label="Next year" data-turbo-frame="budget_picker" href="/budgets/picker?year={{ year }}">{{ crate::web::ui::icon("chevron-right", "w-5 h-5 fg-gray") }}</a>
+      {% else %}<span class="p-2 flex items-center justify-center text-subdued rounded-md">{{ crate::web::ui::icon("chevron-right", "w-5 h-5 text-current") }}</span>{% endif %}
+    </div>
+    <div class="grid grid-cols-3 gap-2 text-sm text-center font-medium">
+      {% for (name, path) in picker.months.iter() %}
+      {% if let Some(path) = path %}<a class="px-3 py-2 rounded-md hover:bg-container-hover text-primary" data-turbo-frame="_top" href="{{ path }}">{{ name }}</a>
+      {% else %}<span class="px-3 py-2 text-subdued rounded-md">{{ name }}</span>{% endif %}
+      {% endfor %}
+    </div>
+  </div>
+</turbo-frame>

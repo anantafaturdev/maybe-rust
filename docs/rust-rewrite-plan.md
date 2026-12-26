@@ -1,6 +1,6 @@
 # Rust rewrite plan
 
-Status: **Phase 2 (money logic) is done, Phase 3 (screens) has started** — `rust/app` has the SQLite schema and importer, sign-in and the account flows, the layout with the asset build, the dashboard, all account and transaction pages, and a 23.5 MB image that idles at 7.3 MiB. Phases 0 and 1 were checked again on 26 December 2026: 54 of 54 browser tests pass on the reference app, 7 of 7 sign-in tests on the Rust app. Cross-currency conversion matches Rails on demo data (40,810 numbers, 0 differ) and on the live copy (26,716 numbers, 0 differ). Transfer matching finds the same 461 pairs as Rails in the demo data. The checklist in `docs/rust-rewrite-checklist.md` still needs your answers to 5 questions. The database is decided: SQLite.
+Status: **Phase 2 (money logic) is done, Phase 3 (screens) has started** — `rust/app` has the SQLite schema and importer, sign-in and the account flows, the layout with the asset build, the dashboard, all account, transaction, budget and organising pages, and a 23.5 MB image that idles at 7.3 MiB. Phases 0 and 1 were checked again on 26 December 2026: 54 of 54 browser tests pass on the reference app, 7 of 7 sign-in tests on the Rust app. Cross-currency conversion matches Rails on demo data (40,810 numbers, 0 differ) and on the live copy (26,716 numbers, 0 differ). Transfer matching finds the same 461 pairs as Rails in the demo data. The checklist in `docs/rust-rewrite-checklist.md` still needs your answers to 5 questions. The database is decided: SQLite.
 
 ## Goal
 
@@ -247,7 +247,7 @@ Notes on transfer matching:
 - [x] Transactions, search including amounts, bulk edit, transfers, order within a day (transactions.spec.mjs 7/7, and the tests for searching, order, phones and deleting an import in custom.spec.mjs)
 - [x] Transaction form with IDR amounts and date shortcuts (the 2 tests in custom.spec.mjs)
 - [x] Trades, holdings, valuations
-- [ ] Categories, tags, merchants, budgets, budget comparison, rules
+- [x] Categories, tags, merchants, budgets, budget comparison, rules (organise.spec.mjs 6/6, and the tests for comparing months and the help text on the rules page in custom.spec.mjs)
 - [ ] Settings, invitations, onboarding
 
 Notes on accounts:
@@ -265,7 +265,7 @@ Notes on accounts:
 Notes on transactions:
 
 - **Compared with Rails:** 30 lists with different filters and pages, on a copy of the same database (demo data). The rows, totals and order are the same, except for the differences below.
-- **Not there yet:** the links to rules, categories, tags, merchants and imports in the menu of the list, and editing a category from the list. The offer to make a rule is there, but "Create rule" leads to a missing page until the rules exist.
+- **Not there yet:** the link to imports in the menu of the list.
 - **Different from Rails:**
   - A transaction with two of the chosen tags is counted once. Rails counts it, and its amount, twice.
   - Transfers stay in their place within a day. Rails puts them below everything else, whatever order was saved.
@@ -275,6 +275,18 @@ Notes on transactions:
   - Amounts in a new transfer can be typed like in the form for transactions. Long amounts stay on one line.
   - If exchange rates are missing, the list says so. Rails counts them 1:1 without a word.
 - **Same as Rails, perhaps not wanted:** the form always adds rupiah, also to an account in another currency.
+
+Notes on categories, tags, merchants, rules and budgets:
+
+- **Different from Rails:**
+  - A sync runs only the rules that are switched on. Rails runs all of them.
+  - "Create rule" after changing a category starts with that category filled in.
+  - A merchant keeps the colour that was chosen. Rails picks a new one on every save.
+  - A mistake shows the form again. Deleting a tag with a replacement does not give a transaction the same tag twice.
+  - A colour of your own is chosen with the colour field of the browser.
+  - Rule actions that need AI are only offered when a rule already has one, until there is AI.
+  - The comparison of months converts other currencies, and says when a rate is missing. The custom page of the live app adds the amounts as they are.
+- **Not covered by browser tests:** condition groups in a rule, the drawer of a category in a budget, the month picker and the edit menu in the category list of a transaction. The last three were tried once in a browser.
 
 **Done when:** the browser tests pass against both apps.
 

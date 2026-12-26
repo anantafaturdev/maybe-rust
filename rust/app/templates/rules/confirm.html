@@ -1,0 +1,6 @@
+{% import "dialogs.html" as dialogs %}
+{% import "ui.html" as ui %}
+{% call dialogs::modal(self.title(), true) %}
+<p class="text-secondary text-sm mb-4">You are about to apply this rule to <span class="text-primary font-medium">{{ count }} transaction{% if count != 1 %}s{% endif %}</span> that meet the specified rule criteria. Please confirm if you wish to proceed with this change.</p>
+<form method="post" action="/rules/{{ id }}/apply" data-turbo-frame="_top">{% call ui::submit("Confirm changes") %}{% endcall %}</form>
+{% endcall %}

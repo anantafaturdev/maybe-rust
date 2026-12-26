@@ -406,7 +406,7 @@ impl Save<'_> {
     }
 }
 
-fn is_own(db: &Connection, table: &'static str, family: Id, id: Option<Id>) -> Result<bool> {
+pub fn is_own(db: &Connection, table: &'static str, family: Id, id: Option<Id>) -> Result<bool> {
     let Some(id) = id else {
         return Ok(true);
     };

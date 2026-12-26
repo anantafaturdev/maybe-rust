@@ -5,13 +5,17 @@ mod access;
 mod account_form;
 mod accounts;
 mod assets;
+mod budgets;
+mod categories;
 mod dashboard;
 mod invitations;
 mod layout;
 mod onboarding;
 mod properties;
 mod request;
+mod rules;
 mod settings;
+mod tags;
 mod trades;
 mod transaction_form;
 mod transactions;
@@ -156,7 +160,99 @@ fn routes() -> Router<Arc<App>> {
                 on(GET, SignedIn(account_form::edit)),
             );
     }
-    router
+    router = router
+        .route("/budgets", on(GET, SignedIn(budgets::index)))
+        .route("/budgets/picker", on(GET, SignedIn(budgets::picker)))
+        .route(
+            "/budgets/{month}",
+            on(GET, SignedIn(budgets::show)).merge(on(PATCH, SignedIn(budgets::update))),
+        )
+        .route("/budgets/{month}/edit", on(GET, SignedIn(budgets::edit)))
+        .route(
+            "/budgets/{month}/budget_categories",
+            on(GET, SignedIn(budgets::categories)),
+        )
+        .route(
+            "/budgets/{month}/budget_categories/{id}",
+            on(GET, SignedIn(budgets::category))
+                .merge(on(PATCH, SignedIn(budgets::update_category))),
+        )
+        .route("/budget_compare", on(GET, SignedIn(budgets::compare)))
+        .route(
+            "/categories",
+            on(GET, SignedIn(categories::index)).merge(on(POST, SignedIn(categories::create))),
+        )
+        .route("/categories/new", on(GET, SignedIn(categories::new)))
+        .route(
+            "/categories/destroy_all",
+            on(DELETE, SignedIn(categories::delete_all)),
+        )
+        .route(
+            "/categories/bootstrap",
+            on(POST, SignedIn(categories::defaults)),
+        )
+        .route(
+            "/categories/{id}",
+            on(PATCH, SignedIn(categories::update)).merge(on(DELETE, SignedIn(categories::delete))),
+        )
+        .route("/categories/{id}/edit", on(GET, SignedIn(categories::edit)))
+        .route(
+            "/categories/{id}/deletions/new",
+            on(GET, SignedIn(categories::deletion_page)),
+        )
+        .route(
+            "/categories/{id}/deletions",
+            on(POST, SignedIn(categories::replace)),
+        )
+        .route(
+            "/tags",
+            on(GET, SignedIn(tags::index)).merge(on(POST, SignedIn(tags::create))),
+        )
+        .route("/tags/new", on(GET, SignedIn(tags::new)))
+        .route("/tags/destroy_all", on(DELETE, SignedIn(tags::delete_all)))
+        .route(
+            "/tags/{id}",
+            on(PATCH, SignedIn(tags::update)).merge(on(DELETE, SignedIn(tags::delete))),
+        )
+        .route("/tags/{id}/edit", on(GET, SignedIn(tags::edit)))
+        .route(
+            "/tags/{id}/deletions/new",
+            on(GET, SignedIn(tags::deletion_page)),
+        )
+        .route("/tags/{id}/deletions", on(POST, SignedIn(tags::replace)))
+        .route(
+            "/family_merchants",
+            on(GET, SignedIn(tags::merchants)).merge(on(POST, SignedIn(tags::create_merchant))),
+        )
+        .route(
+            "/family_merchants/new",
+            on(GET, SignedIn(tags::new_merchant)),
+        )
+        .route(
+            "/family_merchants/{id}",
+            on(PATCH, SignedIn(tags::update_merchant))
+                .merge(on(DELETE, SignedIn(tags::delete_merchant))),
+        )
+        .route(
+            "/family_merchants/{id}/edit",
+            on(GET, SignedIn(tags::edit_merchant)),
+        )
+        .route(
+            "/rules",
+            on(GET, SignedIn(rules::index)).merge(on(POST, SignedIn(rules::create))),
+        )
+        .route("/rules/new", on(GET, SignedIn(rules::new)))
+        .route(
+            "/rules/destroy_all",
+            on(DELETE, SignedIn(rules::delete_all)),
+        )
+        .route(
+            "/rules/{id}",
+            on(PATCH, SignedIn(rules::update)).merge(on(DELETE, SignedIn(rules::delete))),
+        )
+        .route("/rules/{id}/edit", on(GET, SignedIn(rules::edit)))
+        .route("/rules/{id}/confirm", on(GET, SignedIn(rules::confirm)))
+        .route("/rules/{id}/apply", on(POST, SignedIn(rules::apply)))
         .route("/", on(GET, SignedIn(dashboard::home)))
         .route(
             "/accountable_sparklines/{kind}",
@@ -351,7 +447,8 @@ fn routes() -> Router<Arc<App>> {
                 GET.or(POST).or(PUT).or(PATCH).or(DELETE),
                 SignedIn(access::missing),
             ),
-        )
+        );
+    router
 }
 
 async fn stop_signal() {

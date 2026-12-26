@@ -1,10 +1,10 @@
-//! Compares the answers of the API with those of the Rails app on the demo data, which `./reference capture demo`
+//! Compares the answers of the API with those of the Rails app on the demo data, which `./reference capture demo a`
 //! saves. Skipped without them.
 
 mod demo;
 
 use std::fs;
-use std::io::{self, BufRead, BufReader, Read, Write};
+use std::io::{BufRead, BufReader, Read, Write};
 use std::net::TcpStream;
 use std::path::PathBuf;
 use std::process::{Command, Stdio};
@@ -16,15 +16,12 @@ use serde_json::Value;
 const FAMILIES: [(&str, &str); 2] = [("family-1", "demo-key-usd"), ("family-2", "demo-key-idr")];
 
 fn captured() -> Option<PathBuf> {
-    let home = std::env::var_os("REFERENCE_DIR").map(PathBuf::from);
-    let home = home.or_else(|| Some(std::env::home_dir()?.join("maybe-reference")))?;
-    let folder = home.join("demo/a/api");
+    let folder = demo::results().join("api");
     if !folder.is_dir() {
-        let _ = writeln!(
-            io::stderr(),
-            "SKIPPED: no {}. See rust/reference/README.md",
+        demo::skip(&format!(
+            "there is no {}. See rust/reference/README.md",
             folder.display()
-        );
+        ));
         return None;
     }
     Some(folder)

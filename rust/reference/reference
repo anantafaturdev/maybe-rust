@@ -8,9 +8,10 @@ cd "$(dirname "$0")"
 export REFERENCE_DIR="${REFERENCE_DIR:-$HOME/maybe-reference}"
 export REFERENCE_IMAGE="${REFERENCE_IMAGE:-ghcr.io/maybe-finance/maybe:0.6.0-patched}"
 
-# Every run starts at this moment, so "today" is always the same day. It is the same date in
-# New York, UTC and Jakarta, the time zones used by the test data.
-START="2026-12-26T10:00:00Z"
+# Every run starts at this moment, so "today" is always the same day. At this hour it is the same date in
+# New York, UTC and Jakarta, the time zones used by the test data. side-by-side.sh chooses the real date, because
+# live data gets newer every day.
+START="${REFERENCE_DATE:-2026-12-26}T10:00:00Z"
 export CLOCK_OFFSET=$(( $(date -d "$START" +%s) - $(date +%s) ))
 
 # Several copies can run side by side, each with its own name, for example REFERENCE_STACK=copy2.

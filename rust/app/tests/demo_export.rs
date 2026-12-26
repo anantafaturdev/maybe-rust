@@ -1,11 +1,11 @@
-//! Exports the demo households and compares the files with those of the Rails app, which `./reference capture demo`
+//! Exports the demo households and compares the files with those of the Rails app, which `./reference capture demo a`
 //! saves. Skipped without them, or when the reference stack is not running.
 
 mod demo;
 
 use std::collections::BTreeMap;
 use std::fs::{self, File};
-use std::io::{self, Read, Write};
+use std::io::Read;
 use std::path::PathBuf;
 
 use app::db::Database;
@@ -15,16 +15,13 @@ use app::model::family::{self, Family};
 use demo::{demo, new_file};
 use serde_json::Value;
 
-fn results() -> Option<PathBuf> {
-    let folder = std::env::var_os("REFERENCE_RESULTS")
-        .map(PathBuf::from)
-        .or_else(|| {
-            let home = PathBuf::from(std::env::var_os("HOME")?);
-            Some(home.join("maybe-reference/demo/a"))
-        })?;
-    let folder = folder.join("export");
+fn exports() -> Option<PathBuf> {
+    let folder = demo::results().join("export");
     if !folder.is_dir() {
-        let _ = writeln!(io::stderr(), "SKIPPED: no export in {}", folder.display());
+        demo::skip(&format!(
+            "there is no {}. See rust/reference/README.md",
+            folder.display()
+        ));
         return None;
     }
     Some(folder)
@@ -77,7 +74,7 @@ fn objects(text: &str) -> BTreeMap<(String, String), Value> {
 #[test]
 fn the_files_are_those_of_the_rails_app() {
     let Some(source) = demo() else { return };
-    let Some(results) = results() else { return };
+    let Some(results) = exports() else { return };
     let file = new_file("export.sqlite3");
     assert!(import(&source, &file).unwrap().passed());
     let db = Database::open(&file).unwrap().writer;

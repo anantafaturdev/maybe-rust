@@ -1,0 +1,142 @@
+{% import "ui.html" as ui %}
+{% import "dialogs.html" as dialogs %}
+
+{% macro condition(row, show_prefix) %}
+<li data-controller="rule--conditions" data-rule--conditions-condition-filters-value="{{ self.filters }}" class="flex items-center gap-3">
+  {% if show_prefix %}<div class="pl-2" data-condition-prefix><span class="font-medium uppercase text-xs">and</span></div>{% endif %}
+  <div class="grow flex gap-2 items-center h-full">
+    <input type="hidden" name="{{ row.prefix }}[_destroy]" value="false" data-rule--conditions-target="destroyField">
+    <div class="w-2/5 shrink-0 form-field"><div class="form-field__body"><select class="form-field__input" name="{{ row.prefix }}[condition_type]" aria-label="Condition type" data-action="rule--conditions#handleConditionTypeChange">
+      {% for field in crate::model::rule::Field::ALL %}<option value="{{ field.key() }}"{% if field == row.field %} selected{% endif %}>{{ field.label() }}</option>{% endfor %}
+    </select></div></div>
+    <div class="w-fit min-w-36 form-field"><div class="form-field__body"><select class="form-field__input" name="{{ row.prefix }}[operator]" aria-label="Operator" data-rule--conditions-target="operatorSelect">
+      {% for (label, operator) in row.field.operators() %}<option value="{{ operator }}"{% if **operator == row.operator %} selected{% endif %}>{{ label }}</option>{% endfor %}
+    </select></div></div>
+    <div data-rule--conditions-target="filterValue" class="grow form-field"><div class="form-field__body">
+      {% if row.field.input() == "select" %}
+      <select class="form-field__input" name="{{ row.prefix }}[value]" aria-label="Value">
+        {% for choice in self.options.of_field(row.field) %}<option value="{{ choice.id }}"{% if choice.id.to_string() == row.value %} selected{% endif %}>{{ choice.name }}</option>{% endfor %}
+      </select>
+      {% else %}
+      <input class="form-field__input" type="{{ row.field.input() }}" name="{{ row.prefix }}[value]" value="{{ row.value }}" aria-label="Value" autocomplete="off"{% if row.field.input() == "number" %} step="{{ self.step }}" placeholder="10"{% else %} placeholder="Enter a value"{% endif %}>
+      {% endif %}
+    </div></div>
+  </div>
+  <button type="button" aria-label="Remove condition" data-action="rule--conditions#remove" data-rule--conditions-destroy-param="false">{{ crate::web::ui::icon("trash-2", "w-4 h-4 fg-gray") }}</button>
+</li>
+{% endmacro %}
+
+{% macro group(prefix, any, rows) %}
+<li data-controller="rule--conditions" class="border border-secondary rounded-md p-4 space-y-3">
+  <input type="hidden" name="{{ prefix }}[condition_type]" value="compound">
+  <input type="hidden" name="{{ prefix }}[_destroy]" value="false" data-rule--conditions-target="destroyField">
+  <div class="flex items-center justify-between gap-2">
+    <div class="flex items-center gap-2">
+      <div class="pl-2" data-condition-prefix><span class="font-medium uppercase text-xs">and</span></div>
+      <p class="text-sm text-secondary">match</p>
+      <div class="w-fit form-field"><div class="form-field__body"><select class="form-field__input" name="{{ prefix }}[operator]" aria-label="Match">
+        <option value="and"{% if !any %} selected{% endif %}>all</option>
+        <option value="or"{% if any %} selected{% endif %}>any</option>
+      </select></div></div>
+      <p class="text-sm text-secondary">of the following conditions</p>
+    </div>
+    <button type="button" aria-label="Remove condition group" data-action="rule--conditions#remove" data-rule--conditions-destroy-param="false">{{ crate::web::ui::icon("trash-2", "w-4 h-4 fg-gray") }}</button>
+  </div>
+  <template data-rule--conditions-target="subConditionTemplate">{% call condition(self.blank_in_group(prefix), false) %}{% endcall %}</template>
+  <ul data-rule--conditions-target="subConditionsList" class="space-y-3">
+    {% for row in rows %}{% call condition(row, false) %}{% endcall %}{% endfor %}
+  </ul>
+  <button type="button" class="inline-flex items-center gap-1 rounded-lg px-3 py-2 text-sm font-medium text-primary hover:bg-container-inset-hover" data-action="rule--conditions#addSubCondition">{{ crate::web::ui::icon("plus", "w-4 h-4 fg-gray") }} Add condition</button>
+</li>
+{% endmacro %}
+
+{% macro value_select(step) %}
+<div class="grow form-field"><div class="form-field__body"><select class="form-field__input" name="{{ step.prefix }}[value]" aria-label="Value"{% if self.options.of_change(step.change).is_empty() %} disabled{% endif %}>
+  {% for choice in self.options.of_change(step.change) %}<option value="{{ choice.id }}"{% if choice.id.to_string() == step.value %} selected{% endif %}>{{ choice.name }}</option>{% else %}<option>(none)</option>{% endfor %}
+</select></div></div>
+{% endmacro %}
+
+{% macro value_text(step) %}
+<div class="grow form-field"><div class="form-field__body"><input class="form-field__input" type="text" name="{{ step.prefix }}[value]" value="{{ step.value }}" aria-label="Value" placeholder="Enter a value" autocomplete="off"></div></div>
+{% endmacro %}
+
+{% macro action(step) %}
+<li data-controller="rule--actions" data-rule--actions-action-executors-value="{{ self.executors }}" class="flex items-center gap-3">
+  <input type="hidden" name="{{ step.prefix }}[_destroy]" value="false" data-rule--actions-target="destroyField">
+  <div class="grow flex gap-2 items-center h-full">
+    <div class="grow form-field"><div class="form-field__body"><select class="form-field__input" name="{{ step.prefix }}[action_type]" aria-label="Action type" data-action="rule--actions#handleActionTypeChange">
+      {% for change in self.changes %}<option value="{{ change.key() }}"{% if *change == step.change %} selected{% endif %}>{{ change.label() }}</option>{% endfor %}
+    </select></div></div>
+    <div class="min-w-1/2 flex items-center gap-2{% if step.change.input() == "function" %} hidden{% endif %}" data-rule--actions-target="actionValue">
+      {% if step.change.input() != "function" %}
+      <span class="font-medium text-primary uppercase text-xs">to</span>
+      {% if step.change.input() == "select" %}{% call value_select(step) %}{% endcall %}{% else %}{% call value_text(step) %}{% endcall %}{% endif %}
+      {% endif %}
+    </div>
+  </div>
+  <button type="button" aria-label="Remove action" data-action="rule--actions#remove" data-rule--actions-destroy-param="false">{{ crate::web::ui::icon("trash-2", "w-4 h-4 fg-gray") }}</button>
+  <template data-rule--actions-target="selectTemplate"><span class="font-medium text-primary uppercase text-xs">to</span>{% call value_select(step) %}{% endcall %}</template>
+  <template data-rule--actions-target="textTemplate"><span class="font-medium text-primary uppercase text-xs">to</span><div class="grow form-field"><div class="form-field__body"><input class="form-field__input" type="text" name="{{ step.prefix }}[value]" aria-label="Value" placeholder="Enter a value" autocomplete="off"></div></div></template>
+</li>
+{% endmacro %}
+
+{% call dialogs::modal(self.title()) %}
+<form class="space-y-6" method="post" action="{{ self.action() }}" data-controller="rules">
+  {% if id.is_some() %}<input type="hidden" name="_method" value="patch">{% endif %}
+  <input type="hidden" name="rule[resource_type]" value="transaction">
+  {% call ui::error(problem) %}{% endcall %}
+
+  <section class="space-y-4">
+    <div class="flex items-center gap-1 text-secondary">{{ crate::web::ui::icon("tag", "w-4 h-4 fg-gray") }}<h3 class="text-sm font-medium text-primary">Rule name (optional)</h3></div>
+    <div class="ml-6 form-field"><div class="form-field__body"><input class="form-field__input" type="text" name="rule[name]" value="{{ name }}" aria-label="Rule name" placeholder="Enter a name for this rule" autocomplete="off"></div></div>
+  </section>
+
+  <section class="space-y-4">
+    <h3 class="text-sm font-medium text-primary">IF</h3>
+    <template data-rules-target="conditionGroupTemplate">{% call group(self.blank_group(), false, Vec::<Row>::new()) %}{% endcall %}</template>
+    <template data-rules-target="conditionTemplate">{% call condition(self.blank(), true) %}{% endcall %}</template>
+    <div class="ml-6 space-y-4">
+      <ul data-rules-target="conditionsList" class="space-y-3">
+        {% for item in items %}
+        {% match item %}
+        {% when Item::One(row) %}{% call condition(row, true) %}{% endcall %}
+        {% when Item::Group { prefix, any, rows } %}{% call group(prefix, *any, rows) %}{% endcall %}
+        {% endmatch %}
+        {% endfor %}
+      </ul>
+      <div class="flex items-center gap-2">
+        <button type="button" class="inline-flex items-center gap-1 rounded-lg px-3 py-2 text-sm font-medium text-primary hover:bg-container-inset-hover" data-action="rules#addCondition">{{ crate::web::ui::icon("plus", "w-4 h-4 fg-gray") }} Add condition</button>
+        <button type="button" class="inline-flex items-center gap-1 rounded-lg px-3 py-2 text-sm font-medium text-primary hover:bg-container-inset-hover" data-action="rules#addConditionGroup">{{ crate::web::ui::icon("copy-plus", "w-4 h-4 fg-gray") }} Add condition group</button>
+      </div>
+    </div>
+  </section>
+
+  <section class="space-y-4">
+    <h3 class="text-sm font-medium text-primary">THEN</h3>
+    <template data-rules-target="actionTemplate">{% call action(self.blank_step()) %}{% endcall %}</template>
+    <div class="ml-6 space-y-4">
+      <ul data-rules-target="actionsList" class="space-y-3">
+        {% for step in steps %}{% call action(step) %}{% endcall %}{% endfor %}
+      </ul>
+      <button type="button" class="inline-flex items-center gap-1 rounded-lg px-3 py-2 text-sm font-medium text-primary hover:bg-container-inset-hover" data-action="rules#addAction">{{ crate::web::ui::icon("plus", "w-4 h-4 fg-gray") }} Add action</button>
+    </div>
+  </section>
+
+  <section class="space-y-4">
+    <h3 class="text-sm font-medium text-primary">FOR</h3>
+    <div class="ml-6 space-y-3">
+      <div class="flex items-center gap-2">
+        <input type="radio" name="rule[effective_date_enabled]" id="rule_effective_date_enabled_false" value="false"{% if since.is_empty() %} checked{% endif %} data-action="rules#clearEffectiveDate">
+        <label for="rule_effective_date_enabled_false" class="text-sm text-primary">All past and future transactions</label>
+      </div>
+      <div class="flex items-center gap-2">
+        <input type="radio" name="rule[effective_date_enabled]" id="rule_effective_date_enabled_true" value="true"{% if !since.is_empty() %} checked{% endif %}>
+        <label for="rule_effective_date_enabled_true" class="text-sm text-primary">Starting from</label>
+        <div class="w-fit form-field"><div class="form-field__body"><input class="form-field__input" type="date" name="rule[effective_date]" value="{{ since }}" aria-label="Starting date" data-rules-target="effectiveDateInput"></div></div>
+      </div>
+    </div>
+  </section>
+
+  {% call ui::submit(self.button()) %}{% endcall %}
+</form>
+{% endcall %}

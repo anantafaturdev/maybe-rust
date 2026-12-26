@@ -263,6 +263,12 @@ impl Request {
         matching.map(|(_, value)| value.as_str())
     }
 
+    /// Every field with its name, in the order in which they came.
+    pub fn fields(&self) -> impl Iterator<Item = (&str, &str)> {
+        let fields = self.params.iter();
+        fields.map(|(name, value)| (name.as_str(), value.as_str()))
+    }
+
     /// The part of the page that a link asks for, with the name of a `<turbo-frame>`.
     pub fn frame(&self) -> Option<&str> {
         self.headers.get("turbo-frame")?.to_str().ok()
@@ -297,7 +303,11 @@ impl Request {
         let back = self.back_or(other);
         let path = back.split(['?', '#']).next().unwrap_or("");
         let is_page = match path.split('/').collect::<Vec<_>>().as_slice() {
-            ["", "" | "accounts" | "transactions" | "budgets"] => true,
+            ["", "" | "accounts" | "transactions" | "budgets" | "rules"] => true,
+            ["", "categories" | "tags" | "family_merchants"] => true,
+            ["", "budgets", month] | ["", "budgets", month, "budget_categories"] => {
+                crate::model::budget::month_named(month).is_some()
+            }
             ["", "accounts", id] => id.parse::<Id>().is_ok(),
             _ => false,
         };

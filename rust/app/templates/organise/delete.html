@@ -1,0 +1,11 @@
+{# Deleting a category or a tag that something has, with something else to give it to. #}
+{% import "ui.html" as ui %}
+{% import "dialogs.html" as dialogs %}
+{% call dialogs::modal(title) %}
+<p class="text-sm text-secondary mb-4">{{ explanation }}</p>
+<form action="{{ action }}" method="post" data-turbo="false" data-controller="deletion" data-deletion-submit-text-when-not-replacing-value="{{ leave }}" data-deletion-submit-text-when-replacing-value="{{ replace }}">
+  <div class="mb-4">{% call ui::choice("replacement", field, label, replacements, self.none(), prompt, false, "data-deletion-target=\"replacementField\" data-action=\"deletion#chooseSubmitButton\"") %}{% endcall %}</div>
+  <button class="font-medium inline-flex items-center gap-1 rounded-lg w-full justify-center px-3 py-2 text-sm text-inverse bg-red-500 theme-dark:bg-red-400 hover:bg-red-600" data-deletion-target="destructiveSubmitButton">{{ leave }}</button>
+  <button class="font-medium inline-flex items-center gap-1 rounded-lg w-full justify-center px-3 py-2 text-sm text-inverse bg-inverse hover:bg-inverse-hover" data-deletion-target="safeSubmitButton" hidden>Delete and reassign</button>
+</form>
+{% endcall %}

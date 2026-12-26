@@ -19,6 +19,7 @@ use crate::model::activity::{self, Day};
 use crate::model::details::{Address, Details};
 use crate::model::entry::{self, Entry, Kind};
 use crate::model::period::Period;
+use crate::model::rule;
 use crate::model::series::{Part, Series, Trend};
 use crate::model::{exchange_rate, options, sync, transfer, valuation};
 use crate::money::{Amount, Currency, Rate};
@@ -468,6 +469,11 @@ pub fn sync_all(request: &mut Request, current: &Current) -> Result<Response> {
         .app
         .db
         .read(|db| Account::visible_in(db, family.id))?;
+    // Rules first, as in Rails.
+    request
+        .app
+        .db
+        .write(|db| rule::apply_active(db, family.id))?;
     // Each on its own, so that others can write in between.
     for account in accounts {
         request

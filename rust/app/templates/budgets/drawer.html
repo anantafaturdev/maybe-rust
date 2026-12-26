@@ -1,0 +1,63 @@
+{% import "dialogs.html" as dialogs %}
+{% import "budgets/parts.html" as parts %}
+
+{% macro fact(name, value) %}
+<div class="flex items-center justify-between text-sm"><dt class="text-secondary">{{ name }}</dt><dd class="text-primary font-medium">{{ value }}</dd></div>
+{% endmacro %}
+
+{% call dialogs::drawer() %}
+{% if let Some(part) = self.part() %}
+<header class="flex items-center gap-4 pr-10">
+  <div>
+    <p class="text-sm text-secondary">Category</p>
+    <h3 class="text-2xl font-medium text-primary">{{ part.name }}</h3>
+    {% if self.view.budget.is_planned() %}<p class="text-sm text-secondary"><span class="text-primary">{{ self.view.money(part.spent) }}</span> <span>/</span> <span>{{ self.view.money(part.planned) }}</span></p>{% endif %}
+  </div>
+  {% if self.view.budget.is_planned() %}<div class="ml-auto w-10 h-10">{% call parts::ring(part) %}{% endcall %}</div>{% endif %}
+</header>
+
+{% call dialogs::section("Overview", true) %}
+<dl class="space-y-3 px-3 py-2">
+  {% call fact(format!("{} spending", self.view.budget.start.strftime("%b %Y")), self.view.money(part.spent)) %}{% endcall %}
+  {% if self.view.budget.is_planned() %}
+  <div class="flex items-center justify-between text-sm">
+    <dt class="text-secondary">Status</dt>
+    {% if self.view.is_negative(part.left()) %}<dd class="flex items-center gap-1 text-red-500 font-medium">{{ crate::web::ui::icon("circle-alert", "w-4 h-4 text-destructive") }} {{ self.view.positive(part.left()) }} <span>overspent</span></dd>
+    {% else if part.left().is_zero() %}<dd class="flex items-center gap-1 text-orange-500 font-medium">{{ crate::web::ui::icon("circle-x", "w-4 h-4 text-current") }} {{ self.view.money(part.left()) }} <span>left</span></dd>
+    {% else %}<dd class="flex items-center gap-1 text-green-500 font-medium">{{ crate::web::ui::icon("circle-check", "w-4 h-4 text-current") }} {{ self.view.money(part.left()) }} <span>left</span></dd>{% endif %}
+  </div>
+  {% call fact("Budgeted", self.view.money(part.planned)) %}{% endcall %}
+  {% endif %}
+  {% call fact("Monthly average spending", self.view.money(part.usual.average)) %}{% endcall %}
+  {% call fact("Monthly median spending", self.view.money(part.usual.median)) %}{% endcall %}
+</dl>
+{% endcall %}
+
+{% call dialogs::section("Recent Transactions", true) %}
+<div class="px-3 py-4 space-y-2">
+  {% if self.latest.is_empty() %}
+  <p class="text-secondary text-sm mb-4">No transactions found for this budget period.</p>
+  {% else %}
+  <ul class="space-y-2 mb-4">
+    {% for entry in self.latest.iter() %}
+    <li class="flex gap-4 text-sm space-y-1">
+      <div class="flex flex-col items-center gap-1.5 pt-2">
+        <div class="rounded-full h-1.5 w-1.5 bg-gray-300"></div>
+        {% if !loop.last %}<div class="h-12 w-px bg-alpha-black-200"></div>{% endif %}
+      </div>
+      <div class="flex justify-between w-full">
+        <div>
+          <p class="text-secondary text-xs uppercase">{{ entry.date }}</p>
+          <a class="text-primary hover:underline" data-turbo-frame="_top" href="/transactions">{{ entry.name }}</a>
+        </div>
+        <p class="text-primary font-medium">{{ entry.amount }}</p>
+      </div>
+    </li>
+    {% endfor %}
+  </ul>
+  <a class="block text-center font-medium rounded-lg w-full px-3 py-2 text-sm text-primary border border-secondary hover:bg-surface-hover" data-turbo-frame="_top" href="{{ self.all }}">View all category transactions</a>
+  {% endif %}
+</div>
+{% endcall %}
+{% endif %}
+{% endcall %}

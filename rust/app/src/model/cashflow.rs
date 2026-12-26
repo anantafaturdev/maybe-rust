@@ -16,6 +16,8 @@ pub struct Cashflow {
     /// By category, without those that have nothing.
     pub income: Vec<Total>,
     pub expense: Vec<Total>,
+    /// Every (category_id, is_income, amount) triple.
+    pub sums: Vec<(Option<Id>, bool, Amount)>,
     pub currency: Currency,
     /// Currencies of transactions that have no rate on their day.
     pub missing: Missing,
@@ -112,6 +114,7 @@ impl Cashflow {
         Ok(Self {
             income: totals(true),
             expense: totals(false),
+            sums,
             currency: Currency::new(&family.currency, &family.locale),
             missing,
         })
@@ -119,6 +122,14 @@ impl Cashflow {
 
     pub fn is_empty(&self) -> bool {
         self.income.is_empty() && self.expense.is_empty()
+    }
+
+    pub fn spent_on(&self, category: Option<Id>) -> Amount {
+        self.sums
+            .iter()
+            .filter(|(id, is_income, _)| *id == category && !is_income)
+            .map(|(.., amount)| *amount)
+            .sum()
     }
 
     /// For sankey_chart_controller.js: income flows into the first node, and out of it into expenses and what is

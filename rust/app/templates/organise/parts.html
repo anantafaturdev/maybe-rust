@@ -1,0 +1,39 @@
+{# What the pages of categories, tags, merchants and rules share. #}
+{% macro color_avatar(name, color) %}
+<span data-color-avatar-target="avatar" class="w-8 h-8 shrink-0 flex items-center justify-center rounded-full border uppercase" style="background-color: color-mix(in srgb, {{ color }} 5%, white); border-color: color-mix(in srgb, {{ color }} 10%, white); color: {{ color }}">{{ name.chars().next().unwrap_or('?') }}</span>
+{% endmacro %}
+
+{# Radio buttons for the color of a tag or merchant. `field` is the name that the server reads. #}
+{% macro color_radios(field, chosen) %}
+<div class="flex gap-2 items-center justify-center flex-wrap">
+  {% for color in crate::model::category::COLORS %}
+  <label class="relative">
+    <input type="radio" class="sr-only peer" name="{{ field }}" value="{{ color }}" aria-label="Color {{ color }}" data-action="change->color-avatar#handleColorChange"{% if color == chosen %} checked{% endif %}>
+    <div class="w-6 h-6 rounded-full cursor-pointer peer-checked:ring-2 peer-checked:ring-offset-2 peer-checked:ring-blue-500" style="background-color: {{ color }}"></div>
+  </label>
+  {% endfor %}
+  {% if !crate::model::category::COLORS.contains(&chosen) %}<input type="radio" class="hidden" name="{{ field }}" value="{{ chosen }}" checked>{% endif %}
+</div>
+{% endmacro %}
+
+{# A red entry of a menu that opens a dialog. #}
+{% macro delete_link(path) %}
+<div class="px-1"><a class="flex items-center gap-2 p-2 rounded-md w-full hover:bg-red-tint-5 theme-dark:hover:bg-red-tint-10" data-turbo-frame="modal" href="{{ path }}">{{ crate::web::ui::icon("trash-2", "w-5 h-5 text-destructive") }}<span class="text-sm text-destructive">Delete</span></a></div>
+{% endmacro %}
+
+{# A red entry of a menu that deletes. Without `confirm` it does so at once. #}
+{% macro delete_item(text, action, confirm = "") %}
+<div class="px-1"><form method="post" action="{{ action }}"><input type="hidden" name="_method" value="delete"><button class="flex items-center gap-2 p-2 rounded-md w-full hover:bg-red-tint-5 theme-dark:hover:bg-red-tint-10"{% if !confirm.is_empty() %} data-turbo-confirm="{{ confirm }}"{% endif %}>{{ crate::web::ui::icon("trash-2", "w-5 h-5 text-destructive") }}<span class="text-sm text-destructive">{{ text }}</span></button></form></div>
+{% endmacro %}
+
+{% macro ruler() %}<hr class="border-divider mx-4">{% endmacro %}
+
+{# The heading of a box with a list. #}
+{% macro count_heading(title, count) %}
+<div class="flex items-center gap-1.5 px-4 py-2 text-xs font-medium text-secondary uppercase"><p>{{ title }}</p><span class="text-subdued">&middot;</span><p>{{ count }}</p></div>
+{% endmacro %}
+
+{# The link to add something, with words on larger screens. #}
+{% macro new_link(text, path) %}
+<a class="font-medium whitespace-nowrap inline-flex items-center gap-1 rounded-lg px-3 py-2 text-sm text-inverse bg-inverse hover:bg-inverse-hover" data-turbo-frame="modal" href="{{ path }}">{{ crate::web::ui::icon("plus", "w-5 h-5 fg-inverse") }} {{ text }}</a>
+{% endmacro %}

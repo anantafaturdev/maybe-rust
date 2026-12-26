@@ -1,0 +1,55 @@
+{% extends "layouts/app.html" %}
+{% import "dashboard/parts.html" as dashboard %}
+{% block content %}
+<div class="space-y-4 p-4">
+  <div class="flex items-center justify-between">
+    <div>
+      <a class="text-sm text-secondary hover:text-primary" href="{{ back }}">← Back to budgets</a>
+      <h1 class="text-xl font-medium text-primary">Spending by category, by month</h1>
+    </div>
+    <div class="text-sm text-secondary">
+      <a class="underline" href="/budget_compare?months=3">Last 3</a> ·
+      <a class="underline" href="/budget_compare?months=6">Last 6</a> ·
+      <a class="underline" href="/budget_compare?months=12">Last 12</a>
+    </div>
+  </div>
+  {% call dashboard::missing_rates(missing, currency) %}{% endcall %}
+  {% if lines.is_empty() %}
+  <p class="text-secondary">No expense transactions in these months.</p>
+  {% else %}
+  <div class="overflow-x-auto rounded-xl bg-container shadow-border-xs">
+    <table class="min-w-full text-sm">
+      <thead>
+        <tr class="border-b border-secondary text-left text-secondary">
+          <th class="p-2 font-medium">Category</th>
+          {% for month in months %}<th class="p-2 text-right font-medium">{{ month }}</th>{% endfor %}
+          <th class="p-2 text-right font-medium">Avg (prior)</th>
+          <th class="p-2 text-right font-medium">This month vs avg</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for line in lines %}
+        <tr class="border-b border-tertiary">
+          <td class="p-2 font-medium text-primary">{{ line.name }}</td>
+          {% for cell in line.cells.iter() %}
+          <td class="p-2 text-right"><div class="relative"><div class="absolute inset-y-0 right-0 rounded bg-blue-500/20" style="width: {{ cell.width }}%"></div><span class="relative">{{ cell.text }}</span></div></td>
+          {% endfor %}
+          <td class="p-2 text-right">{{ line.average }}</td>
+          <td class="p-2 text-right {{ line.class }}">{{ line.change }}</td>
+        </tr>
+        {% endfor %}
+      </tbody>
+      <tfoot>
+        <tr class="font-medium text-primary">
+          <td class="p-2">{{ total.name }}</td>
+          {% for cell in total.cells.iter() %}<td class="p-2 text-right">{{ cell.text }}</td>{% endfor %}
+          <td class="p-2 text-right">{{ total.average }}</td>
+          <td class="p-2 text-right {{ total.class }}">{{ total.change }}</td>
+        </tr>
+      </tfoot>
+    </table>
+  </div>
+  <p class="text-xs text-secondary">Amounts in {{ currency }}. Transfers, card and loan payments are excluded. Bars are scaled to the largest month in this table. "This month vs avg" = current month ÷ prior-month average × 100.</p>
+  {% endif %}
+</div>
+{% endblock %}

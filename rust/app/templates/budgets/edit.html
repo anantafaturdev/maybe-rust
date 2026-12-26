@@ -1,0 +1,30 @@
+{% extends "budgets/wizard.html" %}
+{% import "ui.html" as ui %}
+{% block previous %}{{ view.budget.path() }}{% endblock %}
+{% block content %}
+<div class="space-y-4">
+  <div class="text-center space-y-2">
+    <h1 class="text-3xl text-primary font-medium">Setup your budget</h1>
+    <p class="text-secondary text-sm max-w-sm mx-auto">Enter your monthly earnings and planned spending below to setup your budget.</p>
+  </div>
+  <div class="mx-auto max-w-lg">
+    <form class="space-y-3" method="post" action="{{ view.budget.path() }}" data-controller="budget-form">
+      <input type="hidden" name="_method" value="patch">
+      {% call ui::money_field("budget_budgeted_spending", "budget[budgeted_spending]", "", "Budgeted spending", spending, view.budget.currency, true, true) %}{% endcall %}
+      {% call ui::money_field("budget_expected_income", "budget[expected_income]", "", "Expected income", income, view.budget.currency, true, true) %}{% endcall %}
+      <div class="border border-tertiary rounded-lg p-3 flex gap-2">
+        {{ crate::web::ui::icon("sparkles", "w-5 h-5 fg-gray shrink-0") }}
+        <div class="space-y-1 text-sm grow">
+          <h4 class="text-primary">Autosuggest income &amp; spending budget</h4>
+          <p class="text-secondary">This will be based on transaction history. Verify before continuing.</p>
+        </div>
+        <div class="relative inline-block select-none">
+          <input type="checkbox" id="auto_fill" class="sr-only peer" aria-label="Autosuggest" data-action="change->budget-form#toggleAutoFill" data-budget-form-income-param="{{ suggested_income }}" data-budget-form-spending-param="{{ suggested_spending }}">
+          <label class="block w-9 h-5 cursor-pointer rounded-full bg-gray-100 theme-dark:bg-gray-700 transition-colors duration-300 after:content-[''] after:block after:bg-white after:absolute after:rounded-full after:top-0.5 after:left-0.5 after:w-4 after:h-4 after:transition-transform after:duration-300 after:ease-in-out peer-checked:bg-green-600 peer-checked:after:translate-x-4" for="auto_fill">&nbsp;</label>
+        </div>
+      </div>
+      {% call ui::submit("Continue") %}{% endcall %}
+    </form>
+  </div>
+</div>
+{% endblock %}

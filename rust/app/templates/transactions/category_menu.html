@@ -1,4 +1,6 @@
 {% import "transactions/parts.html" as parts %}
+{% import "ui.html" as ui %}
+{% import "organise/parts.html" as organise %}
 {% macro start() %}<form action="/transactions/{{ entry.id }}" method="post"><input type="hidden" name="_method" value="patch">{% endmacro %}
 {% let line = "flex text-sm font-medium items-center gap-2 text-secondary w-full rounded-lg p-2 hover:bg-container-inset-hover" %}
 <turbo-frame id="category_dropdown_{{ entry.id }}">
@@ -8,10 +10,23 @@
       {{ crate::web::ui::icon("search", "w-5 h-5 fg-gray absolute inset-0 ml-2 transform top-1/2 -translate-y-1/2") }}
     </div></div>
     <div data-list-filter-target="list" class="flex flex-col gap-0.5 p-1.5 mt-0.5 mr-2 max-h-64 overflow-y-scroll scrollbar">
-      <div class="pb-2 pl-4 mr-2 text-secondary{% if !categories.is_empty() %} hidden{% endif %}" data-list-filter-target="emptyMessage">No categories found</div>
+      <div class="pb-2 pl-4 mr-2 text-secondary hidden" data-list-filter-target="emptyMessage">No categories found</div>
       {% for category in categories %}
       {% let is_chosen = self.is_chosen(category) %}
-      <div class="filterable-item border-none rounded-lg px-2 py-1 w-full hover:bg-container-inset-hover{% if is_chosen %} bg-container-inset{% endif %}" data-filter-name="{{ category.name }}">{% call start() %}{% endcall %}<input type="hidden" name="entry[category_id]" value="{{ category.id }}"><button class="flex w-full items-center gap-1.5 cursor-pointer focus:outline-none">{% if is_chosen %}{{ crate::web::ui::icon("check", "w-5 h-5 fg-gray") }}{% endif %}{% if category.parent.is_some() %}{{ crate::web::ui::icon("corner-down-right", "w-4 h-4 fg-gray") }}{% endif %}{% call parts::badge(category.name, category.color, category.icon) %}{% endcall %}</button></form></div>
+      <div class="filterable-item flex justify-between items-center border-none rounded-lg px-2 py-1 w-full hover:bg-container-inset-hover{% if is_chosen %} bg-container-inset{% endif %}" data-filter-name="{{ category.name }}">
+        <form class="flex w-full" action="/transactions/{{ entry.id }}" method="post"><input type="hidden" name="_method" value="patch"><input type="hidden" name="entry[category_id]" value="{{ category.id }}"><button class="flex w-full items-center gap-1.5 cursor-pointer focus:outline-none">{% if is_chosen %}{{ crate::web::ui::icon("check", "w-5 h-5 fg-gray") }}{% endif %}{% if category.parent.is_some() %}{{ crate::web::ui::icon("corner-down-right", "w-4 h-4 fg-gray") }}{% endif %}{% call parts::badge(category.name, category.color, category.icon) %}{% endcall %}</button></form>
+        {% call ui::menu("category-row-menu") %}
+          {% call ui::menu_link("pencil", "Edit", format!("/categories/{}/edit", category.id)) %}{% endcall %}
+          {% call organise::delete_link(format!("/categories/{}/deletions/new", category.id)) %}{% endcall %}
+        {% endcall %}
+      </div>
+      {% else %}
+      <div class="flex justify-center items-center py-12">
+        <div class="text-center flex flex-col items-center max-w-[500px]">
+          <p class="text-sm text-secondary font-normal mb-4">No categories found</p>
+          <form method="post" action="/categories/bootstrap" data-turbo-frame="_top"><button class="font-medium whitespace-nowrap rounded-lg px-3 py-2 text-sm text-primary border border-secondary hover:bg-surface-hover">Generate default categories</button></form>
+        </div>
+      </div>
       {% endfor %}
     </div>
     <hr class="border-divider my-2">

@@ -1,0 +1,58 @@
+{% import "ui.html" as ui %}
+{% import "dialogs.html" as dialogs %}
+{% call dialogs::modal(self.title()) %}
+<div data-controller="category">
+  <form class="space-y-4" method="post" action="{{ self.action() }}">
+    {% if id.is_some() %}<input type="hidden" name="_method" value="patch">{% endif %}
+    <section class="space-y-4">
+      <div class="w-fit mx-auto relative">
+        <span data-category-target="avatar" class="w-14 h-14 flex items-center justify-center rounded-full" style="background-color: color-mix(in oklab, {{ color }} 10%, transparent); color: {{ color }}">{{ crate::web::ui::icon(icon, "w-8 h-8 text-current") }}</span>
+        <details data-category-target="details">
+          <summary class="cursor-pointer absolute -bottom-2 -right-2 flex justify-center items-center bg-surface-inset hover:bg-surface-inset-hover border-2 w-7 h-7 border-subdued rounded-full text-secondary" aria-label="Choose color and icon">{{ crate::web::ui::icon("pen", "w-3 h-3 text-current") }}</summary>
+          <div class="fixed left-1/2 -translate-x-1/2 mt-2 z-50 bg-container p-4 border border-alpha-black-25 rounded-2xl shadow-xs w-72 max-h-80 overflow-y-auto">
+            <div class="flex gap-2 flex-col mb-4" data-category-target="selection"{% if parent.is_some() %} hidden{% endif %}>
+              <h4 class="text-gray-500 text-sm">Color</h4>
+              <div class="flex flex-wrap gap-2 items-center">
+                {% for known in crate::model::category::COLORS %}
+                <label class="relative">
+                  <input type="radio" class="sr-only peer" name="category[color]" value="{{ known }}" aria-label="Color {{ known }}" data-action="change->category#handleColorChange"{% if self.is_color(known) %} checked{% endif %}>
+                  <div class="w-6 h-6 rounded-full cursor-pointer peer-checked:ring-2 peer-checked:ring-offset-2 peer-checked:ring-gray-500" style="background-color: {{ known }}"></div>
+                </label>
+                {% endfor %}
+                <input type="radio" class="hidden" name="category[color]" value="{{ color }}" data-category-target="customRadio"{% if !crate::model::category::COLORS.contains(&color.as_str()) %} checked{% endif %}>
+                <input type="color" class="w-8 h-8 cursor-pointer bg-transparent" value="{{ color }}" aria-label="Custom color" data-category-target="custom" data-action="input->category#handleCustomColor">
+              </div>
+              <div class="self-start flex gap-1 items-center text-xs text-destructive" data-category-target="warning" hidden>
+                <span>Poor contrast, choose darker color or</span>
+                <button type="button" class="underline cursor-pointer" data-action="category#autoAdjust">auto-adjust.</button>
+              </div>
+            </div>
+            <div class="flex flex-col gap-2">
+              <h4 class="text-secondary text-sm">Icon</h4>
+              <div class="flex flex-wrap gap-0.5">
+                {% for known in self.icons() %}
+                <label class="relative">
+                  <input type="radio" class="sr-only peer" name="category[lucide_icon]" value="{{ known }}" aria-label="Icon {{ known }}" data-action="change->category#handleIconChange"{% if self.is_icon(known) %} checked{% endif %}>
+                  <div class="text-secondary w-7 h-7 flex m-0.5 items-center justify-center rounded-full cursor-pointer hover:bg-container-inset-hover peer-checked:bg-container-inset">{{ crate::web::ui::icon(known, "w-4 h-4 text-current") }}</div>
+                </label>
+                {% endfor %}
+              </div>
+            </div>
+          </div>
+        </details>
+      </div>
+
+      {% call ui::error(problem) %}{% endcall %}
+
+      <div class="space-y-2">
+        {% call ui::select("category_classification", "category[classification]", "Classification", [("income", "Income"), ("expense", "Expense")], &self.classification()) %}{% endcall %}
+        {% call ui::field("category_name", "category[name]", "text", "Name", self.name, true, "placeholder=\"Category name\" autofocus autocomplete=\"off\"") %}{% endcall %}
+        {% if !has_parts %}
+        {% call ui::choice("category_parent_id", "category[parent_id]", "Parent category (optional)", parents, self.chosen_parent(), "(unassigned)", false, "data-action=\"change->category#handleParentChange\"") %}{% endcall %}
+        {% endif %}
+      </div>
+    </section>
+    {% call ui::submit(self.button()) %}{% endcall %}
+  </form>
+</div>
+{% endcall %}

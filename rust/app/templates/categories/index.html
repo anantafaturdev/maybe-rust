@@ -1,0 +1,58 @@
+{% extends "layouts/settings.html" %}
+{% import "ui.html" as ui %}
+{% import "organise/parts.html" as parts %}
+{% import "transactions/parts.html" as transactions %}
+{% macro group(title, rows) %}
+<div class="rounded-xl bg-container-inset space-y-1 p-1">
+  {% call parts::count_heading(title, rows.len()) %}{% endcall %}
+  <div class="shadow-border-xs rounded-lg bg-container">
+    {% for row in rows %}
+    {% if !loop.first && !row.is_sub %}{% call parts::ruler() %}{% endcall %}{% endif %}
+    <div id="category_{{ row.id }}" class="flex justify-between items-center p-4 bg-container">
+      <div class="flex w-full items-center gap-2.5">
+        {% if row.is_sub %}<span style="color: {{ row.color }}">{{ crate::web::ui::icon("corner-down-right", "w-4 h-4 text-current ml-2") }}</span>{% endif %}
+        {% call transactions::badge(row.name, row.color, row.icon) %}{% endcall %}
+      </div>
+      <div class="justify-self-end">
+        {% call ui::menu("category-menu") %}
+          {% call ui::menu_link("pencil", "Edit", format!("/categories/{}/edit", row.id)) %}{% endcall %}
+          {% if row.is_used %}{% call parts::delete_link(format!("/categories/{}/deletions/new", row.id)) %}{% endcall %}
+          {% else %}{% call parts::delete_item("Delete", format!("/categories/{}", row.id)) %}{% endcall %}{% endif %}
+        {% endcall %}
+      </div>
+    </div>
+    {% endfor %}
+  </div>
+</div>
+{% endmacro %}
+{% block heading %}
+<header class="flex items-center justify-between">
+  <h1 class="text-primary text-xl font-medium">Categories</h1>
+  <div class="flex items-center gap-2">
+    {% call ui::menu("categories-menu") %}
+      {% call parts::delete_item("Delete all", "/categories/destroy_all", crate::web::ui::confirm("Delete All Categories?", "Are you sure you want to delete all categories? This is not reversible.", "Delete All Categories", "destructive")) %}{% endcall %}
+    {% endcall %}
+    {% call parts::new_link("New category", "/categories/new") %}{% endcall %}
+  </div>
+</header>
+{% endblock %}
+{% block content %}
+<div class="bg-container rounded-xl shadow-border-xs p-4">
+  {% if incomes.is_empty() && expenses.is_empty() %}
+  <div class="flex justify-center items-center py-20">
+    <div class="text-center flex flex-col items-center max-w-[500px]">
+      <p class="text-sm text-secondary mb-4">No categories found</p>
+      <div class="flex items-center gap-2">
+        <form method="post" action="/categories/bootstrap"><button class="font-medium whitespace-nowrap rounded-lg px-3 py-2 text-sm text-inverse bg-inverse hover:bg-inverse-hover">Use defaults (recommended)</button></form>
+        <a class="font-medium whitespace-nowrap inline-flex items-center gap-1 rounded-lg px-3 py-2 text-sm text-primary border border-secondary hover:bg-surface-hover" data-turbo-frame="modal" href="/categories/new">{{ crate::web::ui::icon("plus", "w-5 h-5 fg-gray") }} New category</a>
+      </div>
+    </div>
+  </div>
+  {% else %}
+  <div class="space-y-4">
+    {% if !incomes.is_empty() %}{% call group("Income categories", incomes) %}{% endcall %}{% endif %}
+    {% if !expenses.is_empty() %}{% call group("Expense categories", expenses) %}{% endcall %}{% endif %}
+  </div>
+  {% endif %}
+</div>
+{% endblock %}

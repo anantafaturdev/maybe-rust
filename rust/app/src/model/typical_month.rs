@@ -58,8 +58,8 @@ impl Months {
     }
 
     /// Without its subcategories. Months in which it has nothing do not count.
-    pub fn of(&self, category: Id, is_income: bool) -> Typical {
-        let belongs = |m: &&Month| m.is_income == is_income && m.category == Some(category);
+    pub fn of(&self, category: Option<Id>, is_income: bool) -> Typical {
+        let belongs = |m: &&Month| m.is_income == is_income && m.category == category;
         typical(self.0.iter().filter(belongs))
     }
 }

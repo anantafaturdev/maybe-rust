@@ -7,6 +7,8 @@ mod accounts;
 mod gmail;
 #[path = "web/imports.rs"]
 mod imports;
+#[path = "web/storage.rs"]
+mod storage;
 #[path = "web/transactions.rs"]
 mod transactions;
 

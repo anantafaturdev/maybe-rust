@@ -19,6 +19,8 @@ pub struct New<'a> {
     pub filename: &'a str,
     pub content_type: &'a str,
     pub size: u64,
+    /// Where the file is, as `Storage::service` says.
+    pub service: &'a str,
 }
 
 pub fn find(db: &Connection, record_type: &str, record: Id, name: &str) -> Result<Option<Blob>> {
@@ -52,8 +54,15 @@ pub fn attach(
     let size = i64::try_from(new.size).unwrap_or(i64::MAX);
     let blob: Id = db.query_row(
         "INSERT INTO active_storage_blobs (key, filename, content_type, service_name, byte_size, created_at)
-         VALUES (?1, ?2, ?3, 'local', ?4, ?5) RETURNING id",
-        params![new.key, new.filename, new.content_type, size, now()],
+         VALUES (?1, ?2, ?3, ?6, ?4, ?5) RETURNING id",
+        params![
+            new.key,
+            new.filename,
+            new.content_type,
+            size,
+            now(),
+            new.service
+        ],
         |row| row.get(0),
     )?;
     db.execute(

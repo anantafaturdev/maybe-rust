@@ -103,8 +103,13 @@ pub fn serve(file: &Path, config: Config) -> Result<()> {
         .enable_all()
         .max_blocking_threads(WORKERS)
         .build()?;
-    let storage = config.storage.clone();
-    let storage = Storage::new(storage.unwrap_or_else(|| file.with_file_name("storage")));
+    let storage = match config.bucket.clone() {
+        Some(bucket) => Storage::Bucket(bucket),
+        None => {
+            let folder = config.storage.clone();
+            Storage::Folder(folder.unwrap_or_else(|| file.with_file_name("storage")))
+        }
+    };
     let rules = config.gmail.as_ref().and_then(|gmail| gmail.rules.clone());
     let rules = rules.unwrap_or_else(|| file.with_file_name("gmail.json"));
     runtime.block_on(run(db, secret, config, storage, rules))

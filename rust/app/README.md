@@ -57,6 +57,16 @@ Which emails mean what is in the file of rules. **It is personal, so keep it out
 
 The rules that are switched on in the app run afterwards. An email that no rule can read is noted and left alone.
 
+### Uploaded files and exports
+
+They are in the folder `storage` next to the database (`STORAGE_DIR`), or in a bucket, with the settings of the Rails app. Files are named as Rails names them, so an existing bucket can stay in use.
+
+| `ACTIVE_STORAGE_SERVICE` | Settings |
+|---|---|
+| `local` (default) | |
+| `amazon` | `S3_BUCKET`, `S3_ACCESS_KEY_ID`, `S3_SECRET_ACCESS_KEY`, `S3_REGION` (`us-east-1`). `S3_ENDPOINT` for another server that speaks S3 |
+| `cloudflare` | `CLOUDFLARE_ACCOUNT_ID`, `CLOUDFLARE_BUCKET`, `CLOUDFLARE_ACCESS_KEY_ID`, `CLOUDFLARE_SECRET_ACCESS_KEY` |
+
 ### Data
 
 Everything is in the volume `/data`: the database `app.sqlite3`, while the app runs also `app.sqlite3-wal` and `app.sqlite3-shm`, and `app.sqlite3.secret`, the key that signs sessions and links in emails. Without the key file the app makes a new one, and everybody has to sign in again.

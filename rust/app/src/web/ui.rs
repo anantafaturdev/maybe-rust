@@ -75,6 +75,8 @@ pub struct Pages {
     pub current: usize,
     /// Rows on a page.
     pub limit: usize,
+    /// Nobody can choose how many rows a page has.
+    pub is_fixed: bool,
     total: usize,
     /// The address of the first page, with a question mark and everything else that has to stay.
     address: String,
@@ -89,6 +91,7 @@ impl Pages {
             limit: limit
                 .filter(|limit| PAGE_SIZES.contains(limit))
                 .unwrap_or(10),
+            is_fixed: false,
             total: 0,
             address,
         }

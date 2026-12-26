@@ -19,7 +19,7 @@ use crate::error::Result;
 use crate::id::Id;
 use crate::model::account::{Account, KINDS};
 use crate::model::import::{
-    self, CREATE_NEW, Import, Mapping, NUMBER_FORMATS, SEPARATORS, STRATEGIES, Step, Type,
+    self, Import, Mapping, NUMBER_FORMATS, SEPARATORS, STRATEGIES, Step, Type,
 };
 use crate::model::{job, label, options};
 
@@ -140,20 +140,33 @@ struct Confirm<'a> {
     step: Step,
     number: usize,
     total: usize,
-    lines: Vec<Line>,
+    lines: Vec<Mapping>,
+    /// Value and text of everything that can be chosen, the same for each line.
+    choices: Vec<(String, String)>,
+    empty: &'static str,
+    pages: Pages,
     next: String,
     has_no_account: bool,
     has_unassigned: bool,
 }
 
-struct Line {
-    id: Id,
-    key: String,
-    count: usize,
-    is_invalid: bool,
-    /// Value, text and whether it is chosen.
-    choices: Vec<(String, String, bool)>,
-    empty: &'static str,
+impl Confirm<'_> {
+    fn can_create(&self, line: &Mapping) -> bool {
+        line.step != Step::AccountType && !line.key.is_empty()
+    }
+
+    fn is_new(&self, line: &Mapping) -> bool {
+        line.create_when_empty && line.mappable.is_none()
+    }
+
+    /// The value that is chosen, if it is one of `choices`.
+    fn chosen(&self, line: &Mapping) -> String {
+        match (line.step, line.mappable) {
+            (Step::AccountType, _) => line.value.clone(),
+            (_, Some(id)) => id.to_string(),
+            (_, None) => String::new(),
+        }
+    }
 }
 
 #[derive(Template)]
@@ -607,60 +620,33 @@ pub fn update_row(request: &mut Request, current: &Current) -> Result<Response> 
     })
 }
 
-fn line(db: &Connection, current: &Current, import: &Import, mapping: Mapping) -> Result<Line> {
-    let family = current.family.id;
-    let mut choices: Vec<(String, String, bool)> = Vec::new();
-    let new = (mapping.step != Step::AccountType && !mapping.key.is_empty()).then(|| {
-        (
-            CREATE_NEW.to_owned(),
-            format!("Add as new {}", mapping.step.noun()),
-            mapping.create_when_empty && mapping.mappable.is_none(),
-        )
-    });
-    choices.extend(new);
-    let chosen = |id: Id| mapping.mappable == Some(id);
-    match mapping.step {
-        Step::Category => choices.extend(
-            label::categories(db, family)?
-                .into_iter()
-                .map(|c| (c.id.to_string(), c.name, chosen(c.id))),
-        ),
-        Step::Tag => choices.extend(
-            label::tags(db, family)?
-                .into_iter()
-                .map(|t| (t.id.to_string(), t.name, chosen(t.id))),
-        ),
-        Step::Account => choices.extend(
-            Account::all_in(db, family)?
-                .into_iter()
-                .filter(|a| !a.is_linked)
-                .map(|a| (a.id.to_string(), a.name, chosen(a.id))),
-        ),
-        Step::AccountType => choices.extend(KINDS.iter().map(|kind| {
-            (
-                kind.name.to_owned(),
-                kind.one.to_owned(),
-                kind.name == mapping.value,
-            )
-        })),
-    }
-    // The kinds are named as in the Rails app.
-    if mapping.step == Step::AccountType {
-        for (value, text, _) in &mut choices {
-            *text = spaced(value);
+/// Assignments on a page, and how many choices all of them may have together, because each line has every choice.
+const LINES: usize = 50;
+const MOST_CHOICES: usize = 25_000;
+
+/// What the household has for this step.
+fn mappables(db: &Connection, family: Id, step: Step) -> Result<Vec<(String, String)>> {
+    let own = |choice: label::Choice| (choice.id.to_string(), choice.name);
+    Ok(match step {
+        Step::Category => {
+            let all = label::categories(db, family)?.into_iter();
+            all.map(|category| own(category.into())).collect()
         }
-    }
-    let empty = match mapping.step {
-        Step::Account | Step::AccountType => "Select an option",
-        Step::Category | Step::Tag => "Leave unassigned",
-    };
-    Ok(Line {
-        id: mapping.id,
-        count: mapping.count,
-        is_invalid: !mapping.is_valid(import),
-        key: mapping.key,
-        choices,
-        empty,
+        Step::Tag => {
+            let all = label::tags(db, family)?.into_iter();
+            all.map(|tag| own(tag.into())).collect()
+        }
+        Step::Account => {
+            let all = Account::all_in(db, family)?.into_iter();
+            all.filter(|account| !account.is_linked)
+                .map(|account| own(account.into()))
+                .collect()
+        }
+        // The kinds are named as in the Rails app.
+        Step::AccountType => KINDS
+            .iter()
+            .map(|kind| (kind.name.to_owned(), spaced(kind.name)))
+            .collect(),
     })
 }
 
@@ -692,16 +678,13 @@ pub fn confirm_page(request: &mut Request, current: &Current) -> Result<Response
         let Some(&step) = steps_of_import.get(number - 1) else {
             return redirect(&path(&import, ""));
         };
-        let (steps, lines, has_accounts) = request.app.db.read(|db| {
-            let mut lines = Vec::new();
-            for mapping in import.mappings(db)? {
-                if mapping.step == step {
-                    lines.push(line(db, current, &import, mapping)?);
-                }
-            }
+        let (steps, mut lines, choices, has_accounts) = request.app.db.read(|db| {
+            let mut lines = import.mappings(db)?;
+            lines.retain(|mapping| mapping.step == step);
             Ok((
                 steps(db, current, &import, "/confirm")?,
                 lines,
+                mappables(db, current.family.id, step)?,
                 Account::any(db, current.family.id)?,
             ))
         })?;
@@ -713,6 +696,21 @@ pub fn confirm_page(request: &mut Request, current: &Current) -> Result<Response
         let has_unassigned = step == Step::Account
             && import.account.is_none()
             && lines.iter().any(|line| line.key.is_empty());
+
+        let address = path(&import, &format!("/confirm?step={number}"));
+        let mut pages = Pages::new(request.text("page"), "", address);
+        pages.is_fixed = true;
+        pages.limit = (MOST_CHOICES / choices.len().max(1)).clamp(10, LINES);
+        pages.end_at(lines.len());
+        if pages.count() > 1 {
+            // Nobody should have to look for them on every page.
+            lines.sort_by_key(|line| line.is_valid(&import));
+        }
+        let lines = lines
+            .into_iter()
+            .skip(pages.skipped())
+            .take(pages.limit)
+            .collect();
         show(&Confirm {
             page: request.page(Some(current)),
             import: &import,
@@ -724,6 +722,12 @@ pub fn confirm_page(request: &mut Request, current: &Current) -> Result<Response
             has_no_account: has_unassigned && !has_accounts,
             has_unassigned,
             lines,
+            choices,
+            empty: match step {
+                Step::Account | Step::AccountType => "Select an option",
+                Step::Category | Step::Tag => "Leave unassigned",
+            },
+            pages,
         })
     })
 }
@@ -784,10 +788,7 @@ pub fn publish(request: &mut Request, current: &Current) -> Result<Response> {
             .db
             .read(|db| Ok((import.row_count(db)?, import.is_publishable(db, today)?)))?;
         if count > import.kind.max_rows() {
-            let max = import.kind.max_rows();
-            request.alert(&format!(
-                "Your import exceeds the maximum row count of {max}."
-            ));
+            request.alert(&import.too_many_rows().to_string());
             return redirect(&path(&import, ""));
         }
         if !publishable {

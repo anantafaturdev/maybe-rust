@@ -32,15 +32,18 @@
       <form class="grid grid-cols-3 gap-2 items-center px-5 py-3" data-controller="auto-submit-form" action="/imports/{{ import.id }}/mappings/{{ line.id }}" method="post">
         <input type="hidden" name="_method" value="patch">
         <span>{% if line.key.is_empty() %}(unassigned){% else %}{{ line.key }}{% endif %}</span>
-        <select class="rounded-md text-sm bg-container border {% if line.is_invalid %}border-red-500{% else %}border-secondary{% endif %}" name="import_mapping[{% if step.noun() == "account type" %}value{% else %}mappable_id{% endif %}]" aria-label="{{ line.key }}" data-auto-submit-form-target="auto"{% if import.status != "pending" %} disabled{% endif %}>
-          <option value="">{{ line.empty }}</option>
-          {% for (value, text, is_chosen) in line.choices.iter() %}<option value="{{ value }}"{% if *is_chosen %} selected{% endif %}>{{ text }}</option>
-          {% endfor %}</select>
+        <select class="rounded-md text-sm bg-container border {% if !line.is_valid(import) %}border-red-500{% else %}border-secondary{% endif %}" name="import_mapping[{% if step.noun() == "account type" %}value{% else %}mappable_id{% endif %}]" aria-label="{{ line.key }}" data-auto-submit-form-target="auto"{% if import.status != "pending" %} disabled{% endif %}>
+          <option value="">{{ empty }}</option>
+          {% if can_create(line) %}<option value="{{ crate::model::import::CREATE_NEW }}"{% if is_new(line) %} selected{% endif %}>Add as new {{ step.noun() }}</option>{% endif %}
+          {% let chosen = chosen(line) %}
+          {% for (value, text) in choices.iter() %}<option value="{{ value }}"{% if *value == chosen %} selected{% endif %}>{{ text }}</option>{% endfor %}
+        </select>
         <span class="justify-self-end">{{ line.count }}</span>
       </form>
       {% endfor %}
     </div>
   </div>
+  {% if pages.count() > 1 %}<div class="shadow-border-xs rounded-lg p-3 max-w-2xl mx-auto bg-container">{% include "layouts/pages.html" %}</div>{% endif %}
   <div class="flex justify-center">
     <a class="inline-flex items-center gap-1 rounded-lg px-3 py-2 text-sm font-medium text-inverse bg-inverse" href="{{ next }}">Next {{ crate::web::ui::icon("arrow-right", "w-4 h-4 text-current") }}</a>
   </div>

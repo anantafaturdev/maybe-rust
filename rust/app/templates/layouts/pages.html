@@ -15,7 +15,7 @@
     {% if pages.current < pages.count() %}<a class="{{ page_link }}" data-turbo-frame="_top" aria-label="Next page" href="{{ pages.link(pages.current + 1) }}">{{ crate::web::ui::icon("chevron-right", "w-5 h-5 fg-gray") }}</a>
     {% else %}<div class="inline-flex items-center p-2">{{ crate::web::ui::icon("chevron-right", "w-5 h-5 fg-gray") }}</div>{% endif %}
   </div>
-  <select name="per_page" aria-label="Entries per page" data-controller="selectable-link" class="py-1.5 pr-8 text-sm text-primary font-medium bg-container-inset border border-secondary rounded-lg focus:border-secondary focus:ring-secondary focus-visible:ring-secondary">
+  {% if !pages.is_fixed %}<select name="per_page" aria-label="Entries per page" data-controller="selectable-link" class="py-1.5 pr-8 text-sm text-primary font-medium bg-container-inset border border-secondary rounded-lg focus:border-secondary focus:ring-secondary focus-visible:ring-secondary">
     {% for size in crate::web::ui::PAGE_SIZES.iter() %}<option value="{{ size }}"{% if *size == pages.limit %} selected{% endif %}>{{ size }}</option>
-    {% endfor %}</select>
+    {% endfor %}</select>{% endif %}
 </nav>

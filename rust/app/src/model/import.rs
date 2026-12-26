@@ -19,6 +19,9 @@ use crate::money::{Amount, Rate};
 
 pub const MAX_ROWS: usize = 10_000;
 pub const MAX_ACCOUNT_ROWS: usize = 50;
+/// Different categories, tags or accounts in one file. More than that is a wrong column, such as the names, and every
+/// one of them would become a new category that stays when the import is undone.
+pub const MAX_VALUES: usize = 500;
 /// The choice "Add as new …" in the assignment of categories, tags and accounts.
 pub const CREATE_NEW: &str = "internal_new_resource";
 
@@ -699,9 +702,14 @@ impl Import {
             FIELDS.join(", ")
         ))?;
         let time = now();
+        let steps = self.steps();
+        let mut different: Vec<HashSet<String>> = vec![HashSet::new(); steps.len()];
         let mut count = 0;
         for record in csv.records() {
             let record = record?;
+            if count == self.kind.max_rows() {
+                return Err(self.too_many_rows());
+            }
             let cell = |place: Option<usize>| {
                 place
                     .and_then(|place| record.get(place))
@@ -728,15 +736,36 @@ impl Import {
                     _ => text.to_owned(),
                 }
             });
+            let row = Row {
+                id: self.id,
+                values: values.collect(),
+            };
+            for (step, different) in steps.iter().zip(&mut different) {
+                different.extend(step.keys(&row));
+                if different.len() > MAX_VALUES {
+                    return Err(format!(
+                        "The column for {} has more than {MAX_VALUES} different values. Please choose another one.",
+                        step.plural()
+                    )
+                    .into());
+                }
+            }
             let mut all: Vec<rusqlite::types::Value> = Vec::with_capacity(FIELDS.len() + 3);
             all.push(rusqlite::types::Value::Blob(id_bytes(self.id)?));
-            all.extend(values.map(rusqlite::types::Value::Text));
+            all.extend(row.values.into_iter().map(rusqlite::types::Value::Text));
             all.push(rusqlite::types::Value::Text(time.clone()));
             all.push(rusqlite::types::Value::Text(time.clone()));
             insert.execute(params_from_iter(all))?;
             count += 1;
         }
         Ok(count)
+    }
+
+    pub fn too_many_rows(&self) -> Error {
+        let max = self.kind.max_rows();
+        Error::Message(format!(
+            "Your import exceeds the maximum row count of {max}."
+        ))
     }
 
     fn row_sql(condition: &str) -> String {
@@ -1025,11 +1054,7 @@ impl Import {
     pub fn publish(&self, db: &Connection, family: &Family) -> Result<()> {
         let today = family.today();
         if self.row_count(db)? > self.kind.max_rows() {
-            return Err(format!(
-                "Your import exceeds the maximum row count of {}.",
-                self.kind.max_rows()
-            )
-            .into());
+            return Err(self.too_many_rows());
         }
         if !self.is_publishable(db, today)? {
             return Err("The import has rows or assignments that are not finished.".into());
@@ -1614,9 +1639,33 @@ mod tests {
         import.publish(&world.db, &world.family).unwrap();
         import.revert(&world.db).unwrap();
         text.push_str("2026-12-01,-1\n");
-        let import = world.import(Type::Transaction, Some(account), ',', &text, &COLUMNS);
-        let error = import.publish(&world.db, &world.family).unwrap_err();
+        import.upload(&world.db, &text, ',', Some(account)).unwrap();
+        let error = import.generate_rows(&world.db, &world.family).unwrap_err();
         assert!(error.to_string().contains("maximum row count of 10000"));
+    }
+
+    #[test]
+    fn a_column_with_too_many_different_values_is_refused() {
+        let world = world();
+        let account = world.account("Checking");
+        let file = |count: usize| {
+            let rows = (0..count).map(|n| format!("2026-12-01,-1,\"Tag {n}|Always\"\n"));
+            format!("Date,Amount,Tags\n{}", rows.collect::<String>())
+        };
+        // With "Always", this is the most.
+        let most = file(MAX_VALUES - 1);
+        let import = world.import(Type::Transaction, Some(account), ',', &most, &COLUMNS);
+        let tags = import.mappings(&world.db).unwrap();
+        assert_eq!(tags.iter().filter(|m| m.step == Step::Tag).count(), 500);
+        import
+            .upload(&world.db, &file(MAX_VALUES), ',', Some(account))
+            .unwrap();
+        let error = import.generate_rows(&world.db, &world.family).unwrap_err();
+        assert!(
+            error
+                .to_string()
+                .starts_with("The column for tags has more than 500")
+        );
     }
 
     #[test]

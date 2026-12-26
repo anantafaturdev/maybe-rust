@@ -1,5 +1,7 @@
 //! Where money came from and where it went in a period, by category.
 
+use std::collections::HashMap;
+
 use rusqlite::{Connection, params};
 use serde_json::{Value, json};
 
@@ -89,25 +91,27 @@ impl Cashflow {
             sums.push((id, is_income, amount.times(rate.unwrap_or(Rate::ONE))?));
         }
 
+        // What is in a subcategory counts for its main category.
+        let mut mains: HashMap<Option<Id>, Option<Id>> = HashMap::new();
+        for category in &categories {
+            mains.insert(category.id, category.parent.or(category.id));
+        }
+        let mut amounts: HashMap<(Option<Id>, bool), Amount> = HashMap::new();
+        for (id, is_income, amount) in &sums {
+            if let Some(main) = mains.get(id) {
+                let total = amounts.entry((*main, *is_income)).or_default();
+                *total = *total + *amount;
+            }
+        }
         let totals = |wanted: bool| {
-            let roots = categories.iter().filter(|c| c.parent.is_none());
-            let totals = roots.map(|root| {
-                let belongs = |id: &Option<Id>| {
-                    *id == root.id
-                        || (id.is_some()
-                            && root.id.is_some()
-                            && categories
-                                .iter()
-                                .any(|c| c.id == *id && c.parent == root.id))
-                };
-                let matching = sums
-                    .iter()
-                    .filter(|(id, is_income, _)| *is_income == wanted && belongs(id));
-                Total {
-                    name: root.name.clone(),
-                    color: root.color.clone(),
-                    amount: matching.map(|(.., amount)| *amount).sum(),
-                }
+            let mains = categories.iter().filter(|c| c.parent.is_none());
+            let totals = mains.filter_map(|main| {
+                let amount = *amounts.get(&(main.id, wanted))?;
+                Some(Total {
+                    name: main.name.clone(),
+                    color: main.color.clone(),
+                    amount,
+                })
             });
             totals.filter(|total| !total.amount.is_zero()).collect()
         };

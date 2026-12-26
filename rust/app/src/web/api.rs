@@ -99,7 +99,9 @@ fn identify(request: &Request) -> Result<Option<Caller>> {
             key,
         }))
     })?;
-    if let Some(caller) = &caller {
+    if let Some(caller) = &caller
+        && caller.key.is_use_unknown()
+    {
         db.write(|db| caller.key.used(db))?;
     }
     Ok(caller)

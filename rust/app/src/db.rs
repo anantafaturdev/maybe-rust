@@ -26,6 +26,7 @@ impl Database {
         new_private_file(path)?;
         let mut writer = connect(path, OpenFlags::SQLITE_OPEN_READ_WRITE)?;
         use_write_ahead_log(&writer)?;
+        do_not_wait_for_the_disk(&writer)?;
         let transaction = writer.transaction()?;
         transaction.execute_batch(SCHEMA)?;
         transaction.execute_batch(APP_SCHEMA)?;
@@ -36,6 +37,7 @@ impl Database {
     pub fn open(path: &Path) -> Result<Self> {
         let writer = connect(path, OpenFlags::SQLITE_OPEN_READ_WRITE)
             .map_err(|error| error.at(path.display()))?;
+        do_not_wait_for_the_disk(&writer)?;
         Self::with_readers(path, writer)
     }
 
@@ -44,7 +46,7 @@ impl Database {
         use_write_ahead_log(&self.writer)
     }
 
-    /// Adds the tables that this version of the app has and the file does not.
+    /// Adds the tables and indexes that this version of the app has and the file does not.
     pub fn add_app_tables(&self) -> Result<()> {
         self.writer.execute_batch(APP_SCHEMA)?;
         Ok(())
@@ -124,6 +126,17 @@ fn use_write_ahead_log(writer: &Connection) -> Result<()> {
     } else {
         Err("this file cannot use a write-ahead log".into())
     }
+}
+
+/// With a write-ahead log, SQLite then waits for the disk only when it moves the log into the main file, and not each
+/// time that something is saved. That makes saving faster, also for those who wait for it.
+///
+/// The price: if the power fails or the whole machine crashes, what was saved in the last moments can be gone,
+/// although the app said that it was saved. The file itself cannot be damaged by it, a change is still there completely
+/// or not at all, and nothing is lost when only the app or its container stops. Set it to FULL to wait every time.
+fn do_not_wait_for_the_disk(writer: &Connection) -> Result<()> {
+    writer.pragma_update(None, "synchronous", "NORMAL")?;
+    Ok(())
 }
 
 /// The connections, for use by several threads.

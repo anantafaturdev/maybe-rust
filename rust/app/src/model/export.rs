@@ -16,6 +16,9 @@ use super::{job, now};
 use crate::error::{Error, Result};
 use crate::id::Id;
 
+/// How many finished exports a household keeps.
+const KEPT: u32 = 5;
+
 /// What tells that two jobs are for the same export.
 pub fn job_key(export: Id) -> String {
     format!("export {export}")
@@ -61,6 +64,19 @@ impl Export {
             "SELECT id, status, created_at FROM family_exports WHERE family_id = ? ORDER BY created_at DESC LIMIT 10",
         )?;
         let rows = statement.query_map([family], Self::from_row)?;
+        Ok(rows.collect::<rusqlite::Result<_>>()?)
+    }
+
+    /// Forgets all but the last few that are finished, because each has everything that the ones before have. Returns
+    /// which ones, for their files.
+    pub fn take_outdated(db: &Connection, family: Id) -> Result<Vec<Id>> {
+        let mut statement = db.prepare(
+            "DELETE FROM family_exports WHERE id IN (
+                 SELECT id FROM family_exports WHERE family_id = ?1 AND status IN ('completed', 'failed')
+                 ORDER BY created_at DESC, rowid DESC LIMIT -1 OFFSET ?2)
+             RETURNING id",
+        )?;
+        let rows = statement.query_map(params![family, KEPT], |row| row.get(0))?;
         Ok(rows.collect::<rusqlite::Result<_>>()?)
     }
 

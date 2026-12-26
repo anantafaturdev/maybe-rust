@@ -4,6 +4,7 @@ use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::sync::{Arc, Condvar, Mutex, PoisonError};
 use std::time::Duration;
 
+use rusqlite::Connection;
 use serde_json::json;
 
 use super::App;
@@ -48,6 +49,7 @@ const SCHEDULES: [Schedule; 4] = [
 ];
 
 const RETRY_AFTER: Duration = Duration::from_secs(60);
+const SAVE_AGAIN_AFTER: Duration = Duration::from_secs(5);
 
 /// Wakes the worker when there is something new to do.
 #[derive(Default)]
@@ -109,8 +111,8 @@ fn work(app: &App, is_chat: bool) -> Result<()> {
     };
     let result = catch_unwind(AssertUnwindSafe(|| run(app, &next)))
         .unwrap_or_else(|_| Err(Error::from("the job crashed")));
-    match result {
-        Ok(()) => app.db.write(|db| job::done(db, next.id))?,
+    let ended = match result {
+        Ok(()) => save(app, |db| job::done(db, next.id)),
         Err(error) => {
             // Without the payload, which can contain a link with a token.
             eprintln!("job {} failed: {error}", next.kind);
@@ -118,14 +120,23 @@ fn work(app: &App, is_chat: bool) -> Result<()> {
             // Scheduled jobs come again anyway.
             let is_scheduled = SCHEDULES.iter().any(|known| known.kind == next.kind);
             let retry = (!is_scheduled).then_some(RETRY_AFTER);
-            app.db.write(|db| job::failed(db, &next, &message, retry))?;
+            save(app, |db| job::failed(db, &next, &message, retry))
         }
-    }
+    };
     // The open pages of the household load again.
     if let Some(family) = next.family {
         app.live.changed(family);
     }
-    Ok(())
+    ended
+}
+
+/// Notes how a job ended. Tries it twice, because a job that seems to be running is only done again after a restart.
+fn save(app: &App, work: impl Fn(&Connection) -> Result<()>) -> Result<()> {
+    app.db.write(&work).or_else(|error| {
+        eprintln!("the end of a job was not saved, trying again: {error}");
+        std::thread::sleep(SAVE_AGAIN_AFTER);
+        app.db.write(&work)
+    })
 }
 
 fn run(app: &App, next: &Job) -> Result<()> {
@@ -142,7 +153,10 @@ fn run(app: &App, next: &Job) -> Result<()> {
         "auto_categorize" => enrich_job::run(app, next, Subject::Categories),
         "auto_detect_merchants" => enrich_job::run(app, next, Subject::Merchants),
         job::CHAT => chat_job::run(app, next),
-        "clean_syncs" => app.db.write(syncs::clean).map(|_| ()),
+        "clean_syncs" => app.db.write(|db| {
+            syncs::clean(db)?;
+            import::forget_old_files(db)
+        }),
         "bitcoin_prices" => prices_job::run(app, "Crypto"),
         "etf_prices" => prices_job::run(app, "Etf"),
         other => Err(format!("there is no job called {other}").into()),

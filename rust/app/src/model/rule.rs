@@ -236,9 +236,11 @@ enum Check {
     Never,
 }
 
+/// A transaction, with what rules look at.
 struct Candidate {
     transaction: Id,
     entry: Id,
+    date: Date,
     name: String,
     amount: Amount,
     merchant: Option<Id>,
@@ -395,7 +397,8 @@ impl Rule {
         Ok(id)
     }
 
-    fn matching(&self, db: &Connection, family: Id) -> Result<Vec<Candidate>> {
+    /// The ones that this rule is for.
+    fn matching<'a>(&self, among: &'a mut [Candidate]) -> Vec<&'a mut Candidate> {
         // Whether one is enough, and the tests.
         let checks: Vec<(bool, Vec<Check>)> = self
             .conditions
@@ -406,45 +409,36 @@ impl Rule {
                 (any, condition.tests().iter().map(Test::check).collect())
             })
             .collect();
-        let mut statement = db.prepare(
-            "SELECT t.id, e.id, e.name, e.amount, t.merchant_id FROM accounts a
-             JOIN entries e ON e.account_id = a.id AND e.entryable_type = 'Transaction'
-             JOIN transactions t ON t.id = e.entryable_id
-             WHERE a.family_id = ?1 AND a.status IN ('draft', 'active') AND (?2 IS NULL OR e.date >= ?2)",
-        )?;
-        let since = self.since.map(|date| date.to_string());
-        let mut rows = statement.query(params![family, since])?;
-        let mut found = Vec::new();
-        while let Some(row) = rows.next()? {
-            let candidate = Candidate {
-                transaction: row.get(0)?,
-                entry: row.get(1)?,
-                name: row.get(2)?,
-                amount: row.get(3)?,
-                merchant: row.get(4)?,
-            };
-            let is_match = checks.iter().all(|(any, checks)| {
-                if *any {
-                    checks.iter().any(|check| check.is_true(&candidate))
-                } else {
-                    checks.iter().all(|check| check.is_true(&candidate))
-                }
-            });
-            if is_match {
-                found.push(candidate);
-            }
-        }
-        Ok(found)
+        let is_match = |candidate: &Candidate| {
+            self.since.is_none_or(|since| candidate.date >= since)
+                && checks.iter().all(|(any, checks)| {
+                    if *any {
+                        checks.iter().any(|check| check.is_true(candidate))
+                    } else {
+                        checks.iter().all(|check| check.is_true(candidate))
+                    }
+                })
+        };
+        among
+            .iter_mut()
+            .filter(|candidate| is_match(candidate))
+            .collect()
     }
 
     /// How many transactions it would change, or leave alone because they are like that already.
     pub fn count(&self, db: &Connection, family: Id) -> Result<usize> {
-        Ok(self.matching(db, family)?.len())
+        let mut candidates = candidates(db, family, self.since)?;
+        Ok(self.matching(&mut candidates).len())
     }
 
     /// Changes the transactions that match now. What a person decided stays.
     pub fn apply(&self, db: &Connection, family: Id) -> Result<()> {
-        let found = self.matching(db, family)?;
+        self.apply_to(db, family, &mut candidates(db, family, self.since)?)
+    }
+
+    /// Also changes the candidates, because the next rule may look at what this one did.
+    fn apply_to(&self, db: &Connection, family: Id, among: &mut [Candidate]) -> Result<()> {
+        let mut found = self.matching(among);
         for Action { change, value } in &self.actions {
             let id = value.parse::<Id>().ok();
             let is_ours = |table| {
@@ -467,17 +461,21 @@ impl Rule {
                 enrich::queue(db, family, subject, &open)?;
                 continue;
             }
-            for candidate in &found {
+            for candidate in &mut found {
                 let (transaction, entry) = (candidate.transaction, candidate.entry);
                 match (change, id) {
                     (Change::Category, Some(id)) => {
                         set(db, "transactions", transaction, "category_id", &id, value)?;
                     }
                     (Change::Merchant, Some(id)) => {
-                        set(db, "transactions", transaction, "merchant_id", &id, value)?;
+                        if set(db, "transactions", transaction, "merchant_id", &id, value)? {
+                            candidate.merchant = Some(id);
+                        }
                     }
                     (Change::Tag, Some(id)) => set_only_tag(db, transaction, id)?,
-                    (Change::Name, _) => set(db, "entries", entry, "name", value, value)?,
+                    (Change::Name, _) if set(db, "entries", entry, "name", value, value)? => {
+                        candidate.name.clone_from(value);
+                    }
                     _ => {}
                 }
             }
@@ -486,7 +484,28 @@ impl Rule {
     }
 }
 
-/// Changes a column unless a person decided about it, and writes down that a rule did it.
+/// The transactions of a household that rules can change, from this day on.
+fn candidates(db: &Connection, family: Id, since: Option<Date>) -> Result<Vec<Candidate>> {
+    let mut statement = db.prepare(
+        "SELECT t.id, e.id, e.date, e.name, e.amount, t.merchant_id FROM accounts a
+         JOIN entries e ON e.account_id = a.id AND e.entryable_type = 'Transaction'
+         JOIN transactions t ON t.id = e.entryable_id
+         WHERE a.family_id = ?1 AND a.status IN ('draft', 'active') AND (?2 IS NULL OR e.date >= ?2)",
+    )?;
+    let rows = statement.query_map(params![family, since.map(|date| date.to_string())], |row| {
+        Ok(Candidate {
+            transaction: row.get(0)?,
+            entry: row.get(1)?,
+            date: to_date(row, 2)?,
+            name: row.get(3)?,
+            amount: row.get(4)?,
+            merchant: row.get(5)?,
+        })
+    })?;
+    Ok(rows.collect::<rusqlite::Result<_>>()?)
+}
+
+/// Changes a column unless a person decided about it, and writes down that a rule did it. Returns whether it changed.
 fn set(
     db: &Connection,
     table: &'static str,
@@ -494,15 +513,19 @@ fn set(
     column: &'static str,
     value: &dyn rusqlite::ToSql,
     text: &str,
-) -> Result<()> {
+) -> Result<bool> {
     let sql = format!(
         "UPDATE {table} SET {column} = ?2, updated_at = ?3 WHERE id = ?1 AND {column} IS NOT ?2
          AND json_extract(coalesce(locked_attributes, '{{}}'), '$.{column}') IS NULL"
     );
-    if db.execute(&sql, params![id, value, now()])? > 0 {
+    let is_changed = db
+        .prepare_cached(&sql)?
+        .execute(params![id, value, now()])?
+        > 0;
+    if is_changed {
         log(db, table, id, column, &serde_json::json!(text))?;
     }
-    Ok(())
+    Ok(is_changed)
 }
 
 fn set_only_tag(db: &Connection, transaction: Id, tag: Id) -> Result<()> {
@@ -510,7 +533,9 @@ fn set_only_tag(db: &Connection, transaction: Id, tag: Id) -> Result<()> {
         "SELECT json_extract(coalesce(locked_attributes, '{}'), '$.tag_ids') IS NOT NULL
                      FROM transactions WHERE id = ?";
     if label::tags_of(db, transaction)? == [tag]
-        || db.query_row(is_locked, [transaction], |row| row.get(0))?
+        || db
+            .prepare_cached(is_locked)?
+            .query_row([transaction], |row| row.get(0))?
     {
         return Ok(());
     }
@@ -538,13 +563,13 @@ fn log(
     } else {
         "Transaction"
     };
-    db.execute(
+    db.prepare_cached(
         "INSERT INTO data_enrichments (enrichable_type, enrichable_id, source, attribute_name, value, metadata, created_at, updated_at)
          VALUES (?1, ?2, 'rule', ?3, ?4, '{}', ?5, ?5)
          ON CONFLICT (enrichable_id, enrichable_type, source, attribute_name)
          DO UPDATE SET value = excluded.value, metadata = excluded.metadata, updated_at = excluded.updated_at",
-        params![kind, id, column, value.to_string(), now()],
-    )?;
+    )?
+    .execute(params![kind, id, column, value.to_string(), now()])?;
     Ok(())
 }
 
@@ -689,10 +714,96 @@ pub fn delete_all(db: &Connection, family: Id) -> Result<()> {
 
 /// What a sync does. Rules that are switched off do not run.
 pub fn apply_active(db: &Connection, family: Id) -> Result<()> {
-    for saved in list(db, family, false, false)? {
-        if saved.is_active {
-            saved.rule.apply(db, family)?;
-        }
+    let mut rules = list(db, family, false, false)?;
+    rules.retain(|saved| saved.is_active);
+    if rules.is_empty() {
+        return Ok(());
+    }
+    // One without a day wants all of them.
+    let since = rules.iter().map(|saved| saved.rule.since).min().flatten();
+    let mut candidates = candidates(db, family, since)?;
+    for saved in rules {
+        saved.rule.apply_to(db, family, &mut candidates)?;
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn number(id: u8) -> Id {
+        format!("00000000-0000-0000-0000-{id:012x}")
+            .parse()
+            .unwrap()
+    }
+
+    fn rule(name: &str, test: (Field, &str), action: (Change, &str)) -> Rule {
+        Rule {
+            name: Some(name.into()),
+            since: None,
+            conditions: vec![Condition::Test(Test {
+                field: test.0,
+                operator: "=".into(),
+                value: test.1.into(),
+            })],
+            actions: vec![Action {
+                change: action.0,
+                value: action.1.into(),
+            }],
+        }
+    }
+
+    /// Rules run by name, and each looks at what the ones before it left.
+    #[test]
+    fn a_rule_sees_what_the_one_before_changed() {
+        let db = Connection::open_in_memory().unwrap();
+        db.execute_batch(include_str!("../schema.sql")).unwrap();
+        db.execute_batch(include_str!("../app_schema.sql")).unwrap();
+        db.execute_batch(
+            "INSERT INTO families (id, created_at, updated_at) VALUES (unhex(printf('%032x', 1)), '', '');
+             INSERT INTO accounts (id, family_id, name, accountable_type, balance, currency, created_at, updated_at)
+             VALUES (unhex(printf('%032x', 2)), unhex(printf('%032x', 1)), 'Cash', 'Depository', 0, 'USD', '', '');
+             INSERT INTO merchants (id, family_id, type, name, created_at, updated_at)
+             VALUES (unhex(printf('%032x', 3)), unhex(printf('%032x', 1)), 'FamilyMerchant', 'Shop', '', '');
+             INSERT INTO categories (id, family_id, name, created_at, updated_at)
+             VALUES (unhex(printf('%032x', 4)), unhex(printf('%032x', 1)), 'Food', '', '');
+             INSERT INTO transactions (id, created_at, updated_at)
+             VALUES (unhex(printf('%032x', 10)), '', ''), (unhex(printf('%032x', 11)), '', '');
+             INSERT INTO entries (account_id, entryable_type, entryable_id, amount, currency, date, name, created_at, updated_at)
+             VALUES (unhex(printf('%032x', 2)), 'Transaction', unhex(printf('%032x', 10)), 10000, 'USD', '2026-12-01', 'raw', '', ''),
+                    (unhex(printf('%032x', 2)), 'Transaction', unhex(printf('%032x', 11)), 10000, 'USD', '2026-01-01', 'raw', '', '');",
+        )
+        .unwrap();
+        let family = number(1);
+        let (shop, food) = (number(3).to_string(), number(4).to_string());
+        let mut first = rule("1", (Field::Name, "raw"), (Change::Name, "Market"));
+        // Only the newer one of the two.
+        first.since = Some(jiff::civil::date(2026, 6, 1));
+        for rule in [
+            first,
+            rule("2", (Field::Name, "Market"), (Change::Merchant, &shop)),
+            rule("3", (Field::Merchant, &shop), (Change::Category, &food)),
+        ] {
+            let id = rule.save(&db, family, None).unwrap();
+            set_active(&db, id, true).unwrap();
+        }
+        apply_active(&db, family).unwrap();
+        let changed = |condition: &str| -> i64 {
+            let sql = format!(
+                "SELECT count(*) FROM transactions t JOIN entries e ON e.entryable_id = t.id WHERE {condition}"
+            );
+            db.query_row(&sql, [], |row| row.get(0)).unwrap()
+        };
+        assert_eq!(
+            changed(
+                "e.name = 'Market' AND e.date > '2026-06' AND merchant_id NOTNULL AND category_id NOTNULL"
+            ),
+            1
+        );
+        assert_eq!(
+            changed("e.name = 'raw' AND merchant_id IS NULL AND category_id IS NULL"),
+            1
+        );
+    }
 }

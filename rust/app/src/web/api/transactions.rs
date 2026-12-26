@@ -11,7 +11,7 @@ use super::super::transactions::{STILL_USED, is_still_used};
 use super::{Caller, answer, handle, iso, not_found, page_of, pagination, problem, within};
 use crate::error::Result;
 use crate::id::Id;
-use crate::model::account::Account;
+use crate::model::account::{self, Account};
 use crate::model::entry::{self, Entry, Kind};
 use crate::model::family::Family;
 use crate::model::transaction::Changes;
@@ -170,48 +170,43 @@ fn find(db: &Connection, request: &Request, family: Id) -> Result<Option<Entry>>
 /// A transaction as the API shows it.
 fn shown(db: &Connection, family: &Family, entry: &Entry) -> Result<Value> {
     let money = |amount: Amount, code: &str| amount.format(&Currency::new(code, &family.locale));
-    let account = |id: Id| -> Result<Value> {
-        let account = Account::find(db, family.id, id)?.ok_or("an account is gone")?;
-        Ok(json!({
-            "id": account.id.to_string(),
-            "name": account.name,
-            "account_type": account.kind.key,
-        }))
+    let shown_account = |id: Id, name: String, kind: &str| -> rusqlite::Result<Value> {
+        let kind = account::Kind::by_name(kind).map(|kind| kind.key);
+        Ok(json!({ "id": id.to_string(), "name": name, "account_type": kind }))
     };
-    let (created_at, updated_at, category, merchant): (String, String, Option<Id>, Option<Id>) = db
-        .query_row(
-            "SELECT created_at, updated_at, category_id, merchant_id FROM transactions WHERE id = ?",
-            [entry.detail],
-            |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?)),
-        )?;
-    let category = db
-        .query_row(
-            "SELECT id, name, classification, color, lucide_icon FROM categories WHERE id = ?",
-            params![category],
-            |row| {
-                Ok(json!({
-                    "id": row.get::<_, Id>(0)?.to_string(),
-                    "name": row.get::<_, String>(1)?,
-                    "classification": row.get::<_, String>(2)?,
-                    "color": row.get::<_, Option<String>>(3)?,
-                    "icon": row.get::<_, Option<String>>(4)?,
-                }))
-            },
-        )
-        .optional()?;
-    let merchant = db
-        .query_row(
-            "SELECT id, name FROM merchants WHERE id = ?",
-            params![merchant],
-            |row| {
-                Ok(json!({
-                    "id": row.get::<_, Id>(0)?.to_string(),
-                    "name": row.get::<_, String>(1)?,
-                }))
-            },
-        )
-        .optional()?;
-    let mut statement = db.prepare(
+    let mut statement = db.prepare_cached(
+        "SELECT t.created_at, t.updated_at, c.id, c.name, c.classification, c.color, c.lucide_icon, m.id, m.name,
+                a.id, a.name, a.accountable_type
+         FROM transactions t JOIN accounts a ON a.id = ?2
+         LEFT JOIN categories c ON c.id = t.category_id LEFT JOIN merchants m ON m.id = t.merchant_id
+         WHERE t.id = ?1",
+    )?;
+    let (created_at, updated_at, category, merchant, account) =
+        statement.query_row(params![entry.detail, entry.account], |row| {
+            let category = match row.get::<_, Option<Id>>(2)? {
+                None => Value::Null,
+                Some(id) => json!({
+                    "id": id.to_string(),
+                    "name": row.get::<_, String>(3)?,
+                    "classification": row.get::<_, String>(4)?,
+                    "color": row.get::<_, Option<String>>(5)?,
+                    "icon": row.get::<_, Option<String>>(6)?,
+                }),
+            };
+            let merchant = match row.get::<_, Option<Id>>(7)? {
+                None => Value::Null,
+                Some(id) => json!({ "id": id.to_string(), "name": row.get::<_, String>(8)? }),
+            };
+            let kind: String = row.get(11)?;
+            Ok((
+                row.get::<_, String>(0)?,
+                row.get::<_, String>(1)?,
+                category,
+                merchant,
+                shown_account(row.get(9)?, row.get(10)?, &kind)?,
+            ))
+        })?;
+    let mut statement = db.prepare_cached(
         "SELECT t.id, t.name, t.color FROM taggings g JOIN tags t ON t.id = g.tag_id
          WHERE g.taggable_type = 'Transaction' AND g.taggable_id = ? ORDER BY g.created_at, g.rowid",
     )?;
@@ -250,7 +245,11 @@ fn shown(db: &Connection, family: &Family, entry: &Entry) -> Result<Value> {
                 "id": transfer.id.to_string(),
                 "amount": money(inflow.1.abs(), &inflow.2),
                 "currency": inflow.2,
-                "other_account": account(other)?,
+                "other_account": db.query_row(
+                    "SELECT name, accountable_type FROM accounts WHERE id = ?",
+                    [other],
+                    |row| shown_account(other, row.get(0)?, &row.get::<_, String>(1)?),
+                )?,
             })
         }
         _ => Value::Null,
@@ -263,7 +262,7 @@ fn shown(db: &Connection, family: &Family, entry: &Entry) -> Result<Value> {
         "name": entry.name,
         "notes": Some(&entry.notes).filter(|notes| !notes.is_empty()),
         "classification": if entry.amount < Amount::ZERO { "income" } else { "expense" },
-        "account": account(entry.account)?,
+        "account": account,
         "category": category,
         "merchant": merchant,
         "tags": tags,

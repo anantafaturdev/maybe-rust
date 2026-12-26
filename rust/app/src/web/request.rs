@@ -333,6 +333,9 @@ pub enum Handler {
     Password(fn(&mut Request) -> Result<Response>),
     /// Others are sent to the sign-in page, and new users to the first-time setup.
     SignedIn(fn(&mut Request, &Current) -> Result<Response>),
+    /// The same, for what may ask another server: for a price, or for a file in a bucket. Only a few are done at a
+    /// time, and the others wait without a thread, so that a slow server does not stop the other pages.
+    Outside(fn(&mut Request, &Current) -> Result<Response>),
 }
 
 /// Who is signed in.
@@ -394,7 +397,8 @@ pub fn on(filter: MethodFilter, handler: Handler) -> MethodRouter<Arc<App>> {
             };
             let turn = match handler {
                 Handler::Password(_) => request.app.passwords.clone().acquire_owned().await.ok(),
-                _ => None,
+                Handler::Outside(_) => request.app.outside.clone().acquire_owned().await.ok(),
+                Handler::Public(_) | Handler::SignedIn(_) => None,
             };
             tokio::task::spawn_blocking(move || {
                 let _turn = turn;
@@ -452,7 +456,7 @@ impl Request {
     fn run(&mut self, handler: Handler) -> Result<Response> {
         let handler = match handler {
             Handler::Public(handler) | Handler::Password(handler) => return handler(self),
-            Handler::SignedIn(handler) => handler,
+            Handler::SignedIn(handler) | Handler::Outside(handler) => handler,
         };
         let session = self.signed_cookie(SESSION_COOKIE, Purpose::Session);
         let app = self.app.clone();

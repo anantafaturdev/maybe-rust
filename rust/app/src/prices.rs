@@ -2,14 +2,13 @@
 //! because both sites are free and refuse too many questions.
 
 use std::collections::HashMap;
-use std::sync::{Arc, Mutex, PoisonError};
+use std::sync::{Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
 use serde_json::Value;
-use ureq::Agent;
-use ureq::tls::{RootCerts, TlsConfig};
 
 use crate::config::Config;
+use crate::http;
 use crate::money::{Amount, Rate};
 
 const BITCOIN: &str = "bitcoin";
@@ -98,23 +97,13 @@ impl Prices {
             .ok_or_else(|| format!("No price in API response for {symbol}"))
     }
 
-    /// The status and the text. The client only exists while it is used, because its certificates take memory.
+    /// The status and the text.
     fn get(&self, url: &str) -> Result<(u16, String), ureq::Error> {
-        // The same as for email. ureq has no other choice built in. The reason for the warning are attackers with a
-        // quantum computer, who may know what a bitcoin costs.
-        #[expect(deprecated)]
-        let ring = Arc::new(rustls::crypto::ring::default_provider());
-        let tls = TlsConfig::builder()
-            .root_certs(RootCerts::WebPki)
-            .unversioned_rustls_crypto_provider(ring)
-            .build();
-        let agent: Agent = Agent::config_builder()
+        let agent = http::client(Duration::from_secs(12))
             .timeout_connect(Some(Duration::from_secs(5)))
-            .timeout_global(Some(Duration::from_secs(12)))
-            .http_status_as_error(false)
-            .tls_config(tls)
+            .max_redirects(5)
             .build()
-            .into();
+            .new_agent();
         let mut answer = agent
             .get(url)
             .header("Accept", "application/json")

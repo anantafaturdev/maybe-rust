@@ -329,7 +329,7 @@ pub fn create(db: &Connection, family: Id, today: Date, new: &New<'_>) -> Result
 
 /// Remembers that a person decided about these columns, so that nothing automatic changes them.
 pub fn lock(db: &Connection, table: &'static str, id: Id, columns: &[&str]) -> Result<()> {
-    let mut statement = db.prepare(&format!(
+    let mut statement = db.prepare_cached(&format!(
         "UPDATE {table} SET locked_attributes = json_set(coalesce(locked_attributes, '{{}}'), '$.' || ?2,
              strftime('%Y-%m-%dT%H:%M:%fZ', 'now')) WHERE id = ?1"
     ))?;

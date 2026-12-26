@@ -2,7 +2,7 @@
 //! the files of the Rails app can be copied over, or left in their bucket, as they are.
 
 use std::fs::{self, DirBuilder, File, OpenOptions};
-use std::io;
+use std::io::{self, Read};
 use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt};
 use std::path::{Path, PathBuf};
 
@@ -15,6 +15,12 @@ mod s3;
 pub enum Storage {
     Folder(PathBuf),
     Bucket(Bucket),
+}
+
+/// A file that is read a part at a time, because an export can be large.
+pub struct Stored {
+    pub length: Option<u64>,
+    pub content: Box<dyn Read + Send>,
 }
 
 /// A new name for a file.
@@ -83,11 +89,16 @@ impl Storage {
         Ok(())
     }
 
-    pub fn read(&self, key: &str) -> Result<Vec<u8>> {
+    pub fn open(&self, key: &str) -> Result<Stored> {
         match self {
             Self::Folder(root) => {
                 let path = path(root, key)?;
-                fs::read(&path).map_err(|error| Error::from(error).at(path.display()))
+                let file =
+                    File::open(&path).map_err(|error| Error::from(error).at(path.display()))?;
+                Ok(Stored {
+                    length: Some(file.metadata()?.len()),
+                    content: Box::new(file),
+                })
             }
             Self::Bucket(bucket) => {
                 check(key)?;
@@ -123,9 +134,12 @@ mod tests {
         let key = new_key().unwrap();
         assert_eq!(key.len(), 28);
         storage.put(&key, &source).unwrap();
-        assert_eq!(storage.read(&key).unwrap(), b"content");
+        let mut stored = storage.open(&key).unwrap();
+        let mut content = String::new();
+        stored.content.read_to_string(&mut content).unwrap();
+        assert_eq!((stored.length, content.as_str()), (Some(7), "content"));
         storage.delete_all(std::slice::from_ref(&key));
-        assert!(storage.read(&key).is_err());
+        assert!(storage.open(&key).is_err());
         for bad in ["", "ab", "../../etc/passwd", "ab/cd/efgh"] {
             assert!(storage.put(bad, &source).is_err(), "{bad}");
         }

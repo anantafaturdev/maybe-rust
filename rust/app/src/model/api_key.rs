@@ -1,10 +1,13 @@
 //! Keys for programs that use the API. Only a hash is kept, so a key is shown once, when it is made.
 
+use std::time::Duration;
+
 use rusqlite::{Connection, OptionalExtension, params};
 use sha2::{Digest, Sha256};
 
 use super::now;
 use crate::auth::{random, to_hex};
+use crate::clock;
 use crate::error::Result;
 use crate::id::Id;
 
@@ -79,6 +82,15 @@ impl ApiKey {
             params![user, now()],
         )?;
         Ok(revoked > 0)
+    }
+
+    /// Whether it has to be noted that the key is used. Once a minute is enough, so that most requests that
+    /// only read do not wait for those who save something.
+    pub fn is_use_unknown(&self) -> bool {
+        let minute_ago = clock::timestamp(clock::now() - Duration::from_secs(60));
+        self.last_used_at
+            .as_ref()
+            .is_none_or(|used| *used < minute_ago)
     }
 
     pub fn used(&self, db: &Connection) -> Result<()> {

@@ -1,4 +1,5 @@
--- Tables that only this app has. The Rails app has them in Redis. Run on every start, so only "IF NOT EXISTS".
+-- What only this app has. Run on every start, so only "IF NOT EXISTS" and "IF EXISTS". The Rails app has these tables
+-- in Redis.
 -- Their names start with app_, so that the import does not look for them in Postgres.
 CREATE TABLE IF NOT EXISTS app_jobs (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -18,3 +19,9 @@ CREATE TABLE IF NOT EXISTS app_schedules (
   name TEXT PRIMARY KEY,
   slot INTEGER NOT NULL
 ) STRICT;
+
+-- From a transaction, trade or valuation to its entry. Every one has exactly one.
+CREATE UNIQUE INDEX IF NOT EXISTS app_entries_on_entryable ON entries (entryable_id, entryable_type);
+-- Other indexes start with the same column, so these only cost time and space.
+DROP INDEX IF EXISTS index_entries_on_account_id;
+DROP INDEX IF EXISTS index_balances_on_account_id;

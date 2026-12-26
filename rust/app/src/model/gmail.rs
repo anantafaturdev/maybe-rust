@@ -207,6 +207,12 @@ impl Mail {
     }
 }
 
+/// The identity in the header lines of an email, the same as in `Mail`.
+pub fn message_id(header: &[u8]) -> Option<String> {
+    let message = mail_parser::MessageParser::default().parse(header)?;
+    message.message_id().map(str::to_owned)
+}
+
 /// The plain text of an email, or else its HTML without the tags.
 fn body(message: &mail_parser::Message<'_>) -> String {
     let parts = || message.parts.iter().filter(|part| !part.is_message());

@@ -96,6 +96,13 @@ impl Run<'_> {
         );
         let mut problem = None;
         for number in self.mailbox.search(&criteria)? {
+            // The email itself can be large, and most of those of the last days were here before.
+            let identity = self.mailbox.fetch_identity(number)?;
+            if let Some(id) = identity.as_deref().and_then(gmail::message_id)
+                && self.app.db.read(|db| gmail::is_known(db, &id))?
+            {
+                continue;
+            }
             let Some(raw) = self.mailbox.fetch(number)? else {
                 continue;
             };

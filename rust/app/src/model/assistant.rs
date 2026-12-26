@@ -85,7 +85,6 @@ pub fn tools(db: &Connection, family: &Family) -> Result<Vec<Value>> {
                 "accounts": several("Filter transactions by account name", &accounts),
                 "categories": several("Filter transactions by category name", &categories),
                 "merchants": several("Filter transactions by merchant name", &names("merchants")?),
-                "tags": several("Filter transactions by tag name", &names("tags")?),
             }),
             // Not page_size: the app decides it, and a required parameter that is not listed confuses some models.
             &["order", "page"],
@@ -377,7 +376,6 @@ fn transactions(db: &Connection, family: &Family, arguments: &Value) -> Result<V
         ("q[accounts][]", "accounts"),
         ("q[categories][]", "categories"),
         ("q[merchants][]", "merchants"),
-        ("q[tags][]", "tags"),
     ]
     .into_iter()
     .map(|(field, name)| (field, texts(name)))
@@ -397,9 +395,7 @@ fn transactions(db: &Connection, family: &Family, arguments: &Value) -> Result<V
     let ids = transaction::page_by_date(db, family.id, &filter, is_oldest_first, skip, PAGE)?;
 
     let mut statement = db.prepare(
-        "SELECT e.date, e.amount, coalesce(e.currency, ''), coalesce(a.name, ''), c.name, m.name, t.kind,
-                (SELECT json_group_array(g.name) FROM taggings x JOIN tags g ON g.id = x.tag_id
-                 WHERE x.taggable_type = 'Transaction' AND x.taggable_id = t.id)
+        "SELECT e.date, e.amount, coalesce(e.currency, ''), coalesce(a.name, ''), c.name, m.name, t.kind
          FROM entries e JOIN accounts a ON a.id = e.account_id JOIN transactions t ON t.id = e.entryable_id
          LEFT JOIN categories c ON c.id = t.category_id LEFT JOIN merchants m ON m.id = t.merchant_id
          WHERE e.id = ?",
@@ -410,7 +406,6 @@ fn transactions(db: &Connection, family: &Family, arguments: &Value) -> Result<V
             let date: String = row.get(0)?;
             let amount: Amount = row.get(1)?;
             let code: String = row.get(2)?;
-            let tags: String = row.get(7)?;
             let currency = Currency::new(&code, &family.locale);
             Ok(json!({
                 "date": date,
@@ -421,7 +416,6 @@ fn transactions(db: &Connection, family: &Family, arguments: &Value) -> Result<V
                 "account": row.get::<_, String>(3)?,
                 "category": row.get::<_, Option<String>>(4)?,
                 "merchant": row.get::<_, Option<String>>(5)?,
-                "tags": serde_json::from_str::<Value>(&tags).unwrap_or_else(|_| json!([])),
                 "is_transfer": transaction::is_transfer(&row.get::<_, String>(6)?),
             }))
         })?);

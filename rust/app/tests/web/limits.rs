@@ -216,8 +216,11 @@ fn large_forms_of_strangers_are_not_kept() {
 
     // Whoever is signed in can only send a large form where it has a file.
     let mut browser = server.signed_in("admin@one.test");
-    let body = format!("tag[name]={}", "a".repeat(100_000));
-    assert_eq!(browser.send("POST", "/tags", "", &body).status, 413);
+    let body = format!("family_merchant[name]={}", "a".repeat(100_000));
+    assert_eq!(
+        browser.send("POST", "/family_merchants", "", &body).status,
+        413
+    );
 }
 
 #[test]

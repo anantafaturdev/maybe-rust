@@ -533,7 +533,7 @@ impl Request {
         let path = back.split(['?', '#']).next().unwrap_or("");
         let is_page = match path.split('/').collect::<Vec<_>>().as_slice() {
             ["", "" | "accounts" | "transactions" | "budgets" | "rules"] => true,
-            ["", "categories" | "tags" | "family_merchants"] => true,
+            ["", "categories" | "family_merchants"] => true,
             ["", "budgets", month] | ["", "budgets", month, "budget_categories"] => {
                 crate::model::budget::month_named(month).is_some()
             }

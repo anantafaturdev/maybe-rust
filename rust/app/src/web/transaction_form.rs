@@ -25,9 +25,8 @@ const BREADCRUMBS: &[&str] = &["Home", "Transactions"];
 const NATURES: [(&str, &str); 2] = [("outflow", "Expense"), ("inflow", "Income")];
 /// The form for new transactions is always in rupiah, in every household and also for an account in another currency.
 /// This is on purpose, and the field says so. It is one of the custom changes of the live Rails app.
-/// Amounts in other currencies come from imports, trades and the API.
+/// Amounts in other currencies come from imports.
 const FORM_CURRENCY: &str = "IDR";
-const TAGS: &str = "entry[tag_ids][]";
 const OLD_DATE: &str = "Enter a date within the last 30 years";
 
 #[derive(Template)]
@@ -39,7 +38,6 @@ struct NewDialog<'a> {
     account: Option<Account>,
     accounts: Vec<Choice>,
     categories: Vec<Choice>,
-    tags: Vec<Choice>,
     today: Date,
     problem: &'a str,
 }
@@ -66,8 +64,6 @@ struct Drawer<'a> {
     categories: Vec<Choice>,
     merchant: Vec<Id>,
     merchants: Vec<Choice>,
-    chosen_tags: Vec<Id>,
-    tags: Vec<Choice>,
     problem: &'a str,
 }
 
@@ -196,7 +192,6 @@ fn show_new(request: &Request, current: &Current, problem: &str) -> Result<Respo
                 .flatten(),
             accounts: choices(accounts),
             categories: choices(categories),
-            tags: choices(label::tags(db, family)?),
             today: current.family.today(),
             problem,
         })
@@ -267,7 +262,6 @@ pub fn create(request: &mut Request, current: &Current) -> Result<Response> {
             .param("entry[notes]")
             .filter(|notes| !notes.is_empty()),
         category: request.text("entry[category_id]").parse().ok().map(Some),
-        tags: Some(ids(request, TAGS)).filter(|tags| !tags.is_empty()),
         ..Changes::default()
     };
     request.app.db.write(|db| {
@@ -326,8 +320,6 @@ fn show_drawer(request: &mut Request, current: &Current, problem: &str) -> Resul
             categories: choices(label::categories(db, family.id)?),
             merchant: merchant.iter().copied().collect(),
             merchants: choices(label::merchants(db, family.id, *merchant)?),
-            chosen_tags: label::tags_of(db, entry.detail)?,
-            tags: choices(label::tags(db, family.id)?),
             problem,
             entry: &entry,
         };
@@ -390,7 +382,6 @@ fn changes<'a>(
         // Neither empty nor an id: nobody chose that.
         category: chosen(request, "entry[category_id]"),
         merchant: chosen(request, "entry[merchant_id]"),
-        tags: request.param(TAGS).map(|_| ids(request, TAGS)),
         ..Changes::default()
     };
     if let Some(name) = request.param("entry[name]") {

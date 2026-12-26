@@ -20,7 +20,6 @@
   </section>
   {% call dialogs::section("Details") %}
   <div class="space-y-2">
-    {% let chosen_3 = self.chosen("entry[tag_ids][]") %}{% call ui::choices("entry_tag_ids", "entry[tag_ids][]", "Tags", tags, chosen_3.as_slice()) %}{% endcall %}
     {% call ui::notes_field("entry_notes", "entry[notes]", "Notes", "Enter a note", self.typed("notes")) %}{% endcall %}
   </div>
   {% endcall %}

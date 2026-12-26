@@ -30,13 +30,12 @@ pub const STILL_USED: &str =
     "Cannot delete this because other data still uses it. Nothing was deleted.";
 
 /// Names, texts and icons of the parts of the filter menu.
-const TABS: [(&str, &str, &str); 7] = [
+const TABS: [(&str, &str, &str); 6] = [
     ("account", "Account", "layers"),
     ("date", "Date", "calendar"),
     ("type", "Type", "tag"),
     ("amount", "Amount", "hash"),
     ("category", "Category", "shapes"),
-    ("tag", "Tag", "tags"),
     ("merchant", "Merchant", "store"),
 ];
 const TYPES: [(&str, &str); 3] = [
@@ -64,7 +63,6 @@ struct Index<'a> {
     accounts: &'a [Account],
     categories: Vec<label::Category>,
     merchants: Vec<Label>,
-    tags: Vec<Label>,
 }
 
 struct Day<'a> {
@@ -102,7 +100,6 @@ struct BulkEdit {
     today: Date,
     categories: Vec<Choice>,
     merchants: Vec<Choice>,
-    tags: Vec<Choice>,
 }
 
 impl BulkEdit {
@@ -204,7 +201,6 @@ impl Index<'_> {
                 }
                 "q[accounts][]" => ("layers", value.to_owned()),
                 "q[categories][]" => ("shapes", value.to_owned()),
-                "q[tags][]" => ("tags", value.to_owned()),
                 _ => ("store", value.to_owned()),
             };
             let rest = self.filter.without(name, value);
@@ -268,7 +264,6 @@ pub fn index(request: &mut Request, current: &Current) -> Result<Response> {
             accounts: &accounts,
             categories: label::categories(db, family.id)?,
             merchants: label::used_merchants(db, family.id)?,
-            tags: label::tags(db, family.id)?,
             pages,
         };
         Ok((ui::show(&page)?, query.finish()))
@@ -354,7 +349,6 @@ pub fn edit_many(request: &mut Request, current: &Current) -> Result<Response> {
             today: current.family.today(),
             categories: choices(label::categories(db, family)?),
             merchants: choices(label::merchants(db, family, None)?),
-            tags: choices(label::tags(db, family)?),
         })
     })?;
     let path = &["Home", "Transactions"];
@@ -406,7 +400,6 @@ pub fn update_many(request: &mut Request, current: &Current) -> Result<Response>
         notes: filled("bulk_update[notes]"),
         category: id("bulk_update[category_id]").map(Some),
         merchant: id("bulk_update[merchant_id]").map(Some),
-        tags: Some(ids(request, "bulk_update[tag_ids][]")).filter(|tags| !tags.is_empty()),
         ..Changes::default()
     };
     let chosen = ids(request, "bulk_update[entry_ids][]");

@@ -52,20 +52,19 @@ struct Form {
     problem: &'static str,
 }
 
-/// Also for a tag, which is why it says so little about categories.
 #[derive(Template)]
 #[template(path = "organise/delete.html")]
-pub struct Delete {
-    pub title: &'static str,
-    pub explanation: String,
-    pub action: String,
+struct Delete {
+    title: &'static str,
+    explanation: String,
+    action: String,
     /// The texts of the button, without and with a replacement.
-    pub leave: String,
-    pub replace: String,
-    pub field: &'static str,
-    pub label: &'static str,
-    pub prompt: &'static str,
-    pub replacements: Vec<Choice>,
+    leave: String,
+    replace: String,
+    field: &'static str,
+    label: &'static str,
+    prompt: &'static str,
+    replacements: Vec<Choice>,
 }
 
 impl Delete {

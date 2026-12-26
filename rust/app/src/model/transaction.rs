@@ -38,10 +38,9 @@ const ACCOUNTS: &str = "q[accounts][]";
 const ACCOUNT_IDS: &str = "q[account_ids][]";
 const CATEGORIES: &str = "q[categories][]";
 const MERCHANTS: &str = "q[merchants][]";
-const TAGS: &str = "q[tags][]";
 
 const SINGLE: [&str; 5] = [SEARCH, START, END, AMOUNT, OPERATOR];
-const SEVERAL: [&str; 6] = [TYPES, ACCOUNTS, ACCOUNT_IDS, CATEGORIES, MERCHANTS, TAGS];
+const SEVERAL: [&str; 5] = [TYPES, ACCOUNTS, ACCOUNT_IDS, CATEGORIES, MERCHANTS];
 
 impl Filter {
     /// Takes over what is known and not empty.
@@ -189,12 +188,6 @@ impl Filter {
                 "EXISTS (SELECT 1 FROM merchants m WHERE m.id = t.merchant_id AND m.name IN (?))";
             parts.push(any_of(named, merchants));
         }
-        let tags = self.all(TAGS);
-        if !tags.is_empty() {
-            let named = "EXISTS (SELECT 1 FROM taggings x JOIN tags g ON g.id = x.tag_id
-                         WHERE x.taggable_type = 'Transaction' AND x.taggable_id = t.id AND g.name IN (?))";
-            parts.push(any_of(named, tags));
-        }
         let ids = self.all(ACCOUNT_IDS);
         if !ids.is_empty() {
             parts.push(format!("a.id IN ({})", vec!["?"; ids.len()].join(", ")));
@@ -323,7 +316,6 @@ pub struct Changes<'a> {
     /// The inner `None` removes it.
     pub category: Option<Option<Id>>,
     pub merchant: Option<Option<Id>>,
-    pub tags: Option<Vec<Id>>,
     /// Counts in the totals, but not in averages.
     pub one_time: Option<bool>,
 }
@@ -334,7 +326,7 @@ impl Changes<'_> {
         self.date.is_some() || self.amount.is_some() || self.currency.is_some()
     }
 
-    /// Changes a transaction, and remembers what a person decided. Categories, merchants and tags of another
+    /// Changes a transaction, and remembers what a person decided. Categories and merchants of another
     /// household are ignored, like the amount and the date of a transaction that a bank sent. The two halves of a
     /// transfer keep their amounts.
     pub fn save(&self, db: &Connection, family: Id, entry: &Entry) -> Result<()> {
@@ -395,9 +387,6 @@ impl Changes<'_> {
         {
             save.transaction("kind", if one_time { "one_time" } else { "standard" })?;
         }
-        if let Some(tags) = &self.tags {
-            set_tags(db, family, entry.detail, tags)?;
-        }
         Ok(())
     }
 }
@@ -438,28 +427,6 @@ pub fn is_own(db: &Connection, table: &'static str, family: Id, id: Option<Id>) 
         .query_row(&sql, params![id, family], |row| row.get(0))
         .optional()?;
     Ok(found.is_some())
-}
-
-fn set_tags(db: &Connection, family: Id, transaction: Id, tags: &[Id]) -> Result<()> {
-    let old = super::label::tags_of(db, transaction)?;
-    let mut changed = 0;
-    for tag in old.iter().filter(|tag| !tags.contains(tag)) {
-        changed += db.execute(
-            "DELETE FROM taggings WHERE taggable_type = 'Transaction' AND taggable_id = ? AND tag_id = ?",
-            params![transaction, tag],
-        )?;
-    }
-    for tag in tags.iter().filter(|tag| !old.contains(tag)) {
-        changed += db.execute(
-            "INSERT INTO taggings (tag_id, taggable_type, taggable_id, created_at, updated_at)
-             SELECT id, 'Transaction', ?2, ?4, ?4 FROM tags WHERE id = ?1 AND family_id = ?3",
-            params![tag, transaction, family, now()],
-        )?;
-    }
-    if changed > 0 {
-        lock(db, "transactions", transaction, &["tag_ids"])?;
-    }
-    Ok(())
 }
 
 /// Whether a rule already sets this category.

@@ -35,7 +35,6 @@ pub mod session;
 pub mod setting;
 pub mod sync;
 pub mod syncs;
-pub mod tag;
 pub mod trade;
 pub mod transaction;
 pub mod transfer;

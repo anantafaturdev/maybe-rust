@@ -61,10 +61,9 @@ fn sorted(mut answer: Value) -> Value {
         }
     }
     if let Some(Value::Array(rows)) = answer.pointer_mut("/transactions") {
-        for row in rows.iter_mut() {
-            if let Some(Value::Array(tags)) = row.get_mut("tags") {
-                tags.sort_by_key(Value::to_string);
-            }
+        for row in rows.iter_mut().filter_map(Value::as_object_mut) {
+            // The app has no tags.
+            row.remove("tags");
         }
         rows.sort_by_key(Value::to_string);
     }

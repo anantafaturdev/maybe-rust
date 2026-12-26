@@ -72,7 +72,7 @@
       <div data-id="activity" data-DS--tabs-target="panel"{% if tab != "activity" %} class="hidden"{% endif %}>{{ feed|safe }}</div>
       {% if account.kind.has_trades() %}
       <div data-id="holdings" data-DS--tabs-target="panel"{% if tab != "holdings" %} class="hidden"{% endif %}>
-        <turbo-frame id="holdings_account_{{ account.id }}" loading="lazy" src="/holdings?account_id={{ account.id }}"><div class="bg-container p-5 shadow-border-xs rounded-xl flex justify-center"><p class="text-secondary animate-pulse text-sm">Loading entries...</p></div></turbo-frame>
+        <turbo-frame id="holdings_account_{{ account.id }}" src="/holdings?account_id={{ account.id }}"><div class="bg-container p-5 shadow-border-xs rounded-xl flex justify-center"><p class="text-secondary animate-pulse text-sm">Loading entries...</p></div></turbo-frame>
       </div>
       {% else %}
       <div data-id="overview" data-DS--tabs-target="panel"{% if tab != "overview" %} class="hidden"{% endif %}>

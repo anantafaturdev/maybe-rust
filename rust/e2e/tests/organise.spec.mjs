@@ -33,31 +33,6 @@ test("categories: add, no duplicates, subcategory, replace on delete", async ({ 
   await expect(row(page, "Chess board")).toContainText("Travel");
 });
 
-test("tags: add, rename, replace on delete", async ({ usd: page }) => {
-  await page.goto("/tags");
-  await page.getByRole("link", { name: "New tag" }).first().click();
-  await dialog(page).locator("input[name='tag[name]']").fill("Gift");
-  await submit(page);
-  await expect(page.locator("main")).toContainText("Gift");
-  await menu(page, "Gift", "Edit");
-  await dialog(page).locator("input[name='tag[name]']").fill("Present");
-  await submit(page);
-  await expect(page.locator("main")).toContainText("Present");
-
-  const tagged = async (tag) => {
-    await page.goto("/transactions?" + new URLSearchParams({ "q[tags][]": tag }));
-    return Number((await page.locator("#total-transactions").innerText()).replaceAll(",", ""));
-  };
-  const before = await tagged("Reimbursable");
-  expect(before).toBeGreaterThan(0);
-  await page.goto("/tags");
-  await menu(page, "Reimbursable", "Delete");
-  await dialog(page).locator("select").selectOption({ label: "Present" });
-  await dialog(page).getByRole("button", { name: "and assign new tag" }).click();
-  await expect(page.locator("main")).not.toContainText("Reimbursable");
-  expect(await tagged("Present")).toBe(before);
-});
-
 test("merchants: add, rename, delete", async ({ usd: page }) => {
   await page.goto("/family_merchants");
   await page.getByRole("link", { name: "New merchant" }).click();

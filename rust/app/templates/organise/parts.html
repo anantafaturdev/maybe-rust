@@ -1,9 +1,9 @@
-{# What the pages of categories, tags, merchants and rules share. #}
+{# What the pages of categories, merchants and rules share. #}
 {% macro color_avatar(name, color) %}
 <span data-color-avatar-target="avatar" class="w-8 h-8 shrink-0 flex items-center justify-center rounded-full border uppercase" style="background-color: color-mix(in srgb, {{ color }} 5%, white); border-color: color-mix(in srgb, {{ color }} 10%, white); color: {{ color }}">{{ name.chars().next().unwrap_or('?') }}</span>
 {% endmacro %}
 
-{# Radio buttons for the color of a tag or merchant. `field` is the name that the server reads. #}
+{# Radio buttons for the color of a merchant. `field` is the name that the server reads. #}
 {% macro color_radios(field, chosen) %}
 <div class="flex gap-2 items-center justify-center flex-wrap">
   {% for color in crate::model::category::COLORS %}

@@ -20,13 +20,13 @@ mod layout;
 mod limits;
 mod live;
 mod markdown;
+mod merchants;
 mod onboarding;
 mod prices_job;
 mod properties;
 mod request;
 mod rules;
 mod settings;
-mod tags;
 mod trades;
 mod transaction_form;
 mod transactions;
@@ -479,7 +479,7 @@ fn transaction_routes() -> Router<Arc<App>> {
         )
 }
 
-/// Budgets, categories, tags, merchants and rules.
+/// Budgets, categories, merchants and rules.
 fn organising_routes() -> Router<Arc<App>> {
     Router::new()
         .route("/budgets", on(GET, SignedIn(budgets::index)))
@@ -526,37 +526,17 @@ fn organising_routes() -> Router<Arc<App>> {
             on(POST, SignedIn(categories::replace)),
         )
         .route(
-            "/tags",
-            on(GET, SignedIn(tags::index)).merge(on(POST, SignedIn(tags::create))),
-        )
-        .route("/tags/new", on(GET, SignedIn(tags::new)))
-        .route("/tags/destroy_all", on(DELETE, SignedIn(tags::delete_all)))
-        .route(
-            "/tags/{id}",
-            on(PATCH, SignedIn(tags::update)).merge(on(DELETE, SignedIn(tags::delete))),
-        )
-        .route("/tags/{id}/edit", on(GET, SignedIn(tags::edit)))
-        .route(
-            "/tags/{id}/deletions/new",
-            on(GET, SignedIn(tags::deletion_page)),
-        )
-        .route("/tags/{id}/deletions", on(POST, SignedIn(tags::replace)))
-        .route(
             "/family_merchants",
-            on(GET, SignedIn(tags::merchants)).merge(on(POST, SignedIn(tags::create_merchant))),
+            on(GET, SignedIn(merchants::index)).merge(on(POST, SignedIn(merchants::create))),
         )
-        .route(
-            "/family_merchants/new",
-            on(GET, SignedIn(tags::new_merchant)),
-        )
+        .route("/family_merchants/new", on(GET, SignedIn(merchants::new)))
         .route(
             "/family_merchants/{id}",
-            on(PATCH, SignedIn(tags::update_merchant))
-                .merge(on(DELETE, SignedIn(tags::delete_merchant))),
+            on(PATCH, SignedIn(merchants::update)).merge(on(DELETE, SignedIn(merchants::delete))),
         )
         .route(
             "/family_merchants/{id}/edit",
-            on(GET, SignedIn(tags::edit_merchant)),
+            on(GET, SignedIn(merchants::edit)),
         )
         .route(
             "/rules",

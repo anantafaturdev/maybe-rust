@@ -1,4 +1,4 @@
-{# The form of a tag or a merchant: a name and a color. #}
+{# The form of a merchant: a name and a color. #}
 {% import "ui.html" as ui %}
 {% import "dialogs.html" as dialogs %}
 {% import "organise/parts.html" as parts %}
@@ -8,8 +8,8 @@
     {% if id.is_some() %}<input type="hidden" name="_method" value="patch">{% endif %}
     {% call ui::error(problem) %}{% endcall %}
     <div class="w-fit m-auto">{% call parts::color_avatar(name, color) %}{% endcall %}</div>
-    {% call parts::color_radios(format!("{}[color]", self.kind.field()), color.as_str()) %}{% endcall %}
-    {% call ui::field(format!("{}_name", self.kind.field()), format!("{}[name]", self.kind.field()), "text", "Name", self.name, true, "autofocus autocomplete=\"off\" data-color-avatar-target=\"name\"") %}{% endcall %}
+    {% call parts::color_radios("family_merchant[color]", color.as_str()) %}{% endcall %}
+    {% call ui::field("family_merchant_name", "family_merchant[name]", "text", "Name", self.name, true, "autofocus autocomplete=\"off\" data-color-avatar-target=\"name\"") %}{% endcall %}
     {% call ui::submit(self.button()) %}{% endcall %}
   </form>
 </div>

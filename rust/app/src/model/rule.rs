@@ -90,7 +90,6 @@ pub enum Condition {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Change {
     Category,
-    Tag,
     Merchant,
     Name,
     /// These two ask the AI later, in a job.
@@ -99,9 +98,8 @@ pub enum Change {
 }
 
 impl Change {
-    pub const ALL: [Self; 6] = [
+    pub const ALL: [Self; 5] = [
         Self::Category,
-        Self::Tag,
         Self::Merchant,
         Self::Name,
         Self::AiCategory,
@@ -115,7 +113,6 @@ impl Change {
     pub fn key(self) -> &'static str {
         match self {
             Self::Category => "set_transaction_category",
-            Self::Tag => "set_transaction_tags",
             Self::Merchant => "set_transaction_merchant",
             Self::Name => "set_transaction_name",
             Self::AiCategory => "auto_categorize",
@@ -126,7 +123,6 @@ impl Change {
     pub fn label(self) -> &'static str {
         match self {
             Self::Category => "Set transaction category",
-            Self::Tag => "Set transaction tags",
             Self::Merchant => "Set transaction merchant",
             Self::Name => "Set transaction name",
             Self::AiCategory => "Auto-categorize transactions with AI ($$)",
@@ -150,7 +146,7 @@ impl Change {
     /// The kind of form field for its value. "function" has none.
     pub fn input(self) -> &'static str {
         match self {
-            Self::Category | Self::Tag | Self::Merchant => "select",
+            Self::Category | Self::Merchant => "select",
             Self::Name => "text",
             Self::AiCategory | Self::AiMerchant => "function",
         }
@@ -184,7 +180,6 @@ pub struct Saved {
 /// What can be chosen in conditions and actions.
 pub struct Options {
     pub categories: Vec<Choice>,
-    pub tags: Vec<Choice>,
     pub merchants: Vec<Choice>,
     /// Those that transactions have, also if they came from a bank.
     pub used_merchants: Vec<Choice>,
@@ -196,7 +191,6 @@ impl Options {
         let categories = label::categories(db, family)?;
         Ok(Self {
             categories: categories.into_iter().map(Choice::from).collect(),
-            tags: choices(label::tags(db, family)?),
             merchants: choices(label::merchants(db, family, None)?),
             used_merchants: choices(label::used_merchants(db, family)?),
         })
@@ -212,7 +206,6 @@ impl Options {
     pub fn of_change(&self, change: impl Borrow<Change>) -> &[Choice] {
         match change.borrow() {
             Change::Category => &self.categories,
-            Change::Tag => &self.tags,
             Change::Merchant => &self.merchants,
             Change::Name | Change::AiCategory | Change::AiMerchant => &[],
         }
@@ -447,7 +440,6 @@ impl Rule {
             // Something that was deleted since cannot be set.
             let is_possible = match change {
                 Change::Category => is_ours("categories")?,
-                Change::Tag => is_ours("tags")?,
                 Change::Merchant => is_ours("merchants")?,
                 Change::Name => !value.trim().is_empty(),
                 Change::AiCategory | Change::AiMerchant => true,
@@ -472,7 +464,6 @@ impl Rule {
                             candidate.merchant = Some(id);
                         }
                     }
-                    (Change::Tag, Some(id)) => set_only_tag(db, transaction, id)?,
                     (Change::Name, _) if set(db, "entries", entry, "name", value, value)? => {
                         candidate.name.clone_from(value);
                     }
@@ -526,29 +517,6 @@ fn set(
         log(db, table, id, column, &serde_json::json!(text))?;
     }
     Ok(is_changed)
-}
-
-fn set_only_tag(db: &Connection, transaction: Id, tag: Id) -> Result<()> {
-    let is_locked =
-        "SELECT json_extract(coalesce(locked_attributes, '{}'), '$.tag_ids') IS NOT NULL
-                     FROM transactions WHERE id = ?";
-    if label::tags_of(db, transaction)? == [tag]
-        || db
-            .prepare_cached(is_locked)?
-            .query_row([transaction], |row| row.get(0))?
-    {
-        return Ok(());
-    }
-    db.execute(
-        "DELETE FROM taggings WHERE taggable_type = 'Transaction' AND taggable_id = ?",
-        [transaction],
-    )?;
-    db.execute(
-        "INSERT INTO taggings (tag_id, taggable_type, taggable_id, created_at, updated_at) VALUES (?1, 'Transaction', ?2, ?3, ?3)",
-        params![tag, transaction, now()],
-    )?;
-    let value = serde_json::json!([tag.to_string()]);
-    log(db, "transactions", transaction, "tag_ids", &value)
 }
 
 fn log(
@@ -625,8 +593,10 @@ pub fn find(db: &Connection, family: Id, id: Id) -> Result<Option<Saved>> {
             conditions.push(Condition::Test(to_test(&kind, operator, value)?));
         }
     }
+    // Rules of the Rails app could also set tags, which this app does not have.
     let mut statement = db.prepare(
-        "SELECT action_type, coalesce(value, '') FROM rule_actions WHERE rule_id = ? ORDER BY created_at, rowid",
+        "SELECT action_type, coalesce(value, '') FROM rule_actions
+         WHERE rule_id = ? AND action_type <> 'set_transaction_tags' ORDER BY created_at, rowid",
     )?;
     let rows = statement.query_map([id], |row| {
         Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?))

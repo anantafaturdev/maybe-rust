@@ -39,7 +39,6 @@ get_transactions({
   end_date: "{today}",
   categories: ["Restaurants"],
   merchants: ["McDonald's"],
-  tags: ["Food"],
   amount: "100",
   amount_operator: "less"
 })

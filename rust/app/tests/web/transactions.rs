@@ -6,12 +6,8 @@ const STREAM: &str =
     "Accept: text/vnd.turbo-stream.html, text/html\r\nOrigin: http://maybe.test\r\n";
 const FRAME: &str = "Turbo-Frame: modal\r\n";
 
-/// More for the first household: a tag, a merchant, an income category, and a merchant that came from a bank.
+/// More for the first household: a merchant, an income category, and a merchant that came from a bank.
 const LABELS: &str = "
-    INSERT INTO tags (id, family_id, name, created_at, updated_at) VALUES
-      (unhex(printf('%032x', 60)), unhex(printf('%032x', 1)), 'Trip', '', ''),
-      (unhex(printf('%032x', 61)), unhex(printf('%032x', 1)), 'Work', '', ''),
-      (unhex(printf('%032x', 62)), unhex(printf('%032x', 2)), 'Their tag', '', '');
     INSERT INTO merchants (id, family_id, name, type, created_at, updated_at) VALUES
       (unhex(printf('%032x', 63)), unhex(printf('%032x', 1)), 'Corner Shop', 'FamilyMerchant', '', ''),
       (unhex(printf('%032x', 64)), unhex(printf('%032x', 2)), 'Their Shop', 'FamilyMerchant', '', '');
@@ -94,7 +90,6 @@ fn the_list_has_filters_and_remembers_them() {
             vec!["Lunch &#60;b&#62;", "Refund"],
         ),
         ("q[categories][]=Debt", vec![]),
-        ("q[tags][]=Trip", vec![]),
         ("q[merchants][]=Corner+Shop", vec![]),
         ("q[account_ids][]=nonsense", vec![]),
     ] {
@@ -141,7 +136,7 @@ fn new_transactions() {
         "stays open"
     );
 
-    let (account, category, tag, foreign_tag) = (id(20), id(50), id(60), id(62));
+    let (account, category) = (id(20), id(50));
     let form = |amount, date, account| {
         [
             ("entry[nature]", "outflow"),
@@ -150,9 +145,6 @@ fn new_transactions() {
             ("entry[amount]", amount),
             ("entry[date]", date),
             ("entry[category_id]", category.as_str()),
-            ("entry[tag_ids][]", ""),
-            ("entry[tag_ids][]", tag.as_str()),
-            ("entry[tag_ids][]", foreign_tag.as_str()),
             ("entry[notes]", ""),
         ]
     };
@@ -201,7 +193,6 @@ fn new_transactions() {
         server.value(&format!("SELECT amount {new}")),
         12_500_005_000
     );
-    assert_eq!(server.value("SELECT count(*) FROM taggings"), 1);
     // Without scripts it is a normal form.
     let mut income = form("24.400", "2026-01-06", &account);
     income[0].1 = "inflow";
@@ -276,28 +267,11 @@ fn details_are_changed_one_by_one() {
         );
     }
 
-    let (tag, other_tag, foreign_tag) = (id(60), id(61), id(62));
     let (shop, foreign_shop, foreign_category) = (id(63), id(64), id(51));
     let mut change = |form: &[(&str, &str)]| {
         let form: Vec<_> = [("_method", "patch")].iter().chain(form).copied().collect();
         assert_eq!(send(&mut browser, &lunch, "", &form).status, 200);
     };
-    let tags = "SELECT count(*) FROM taggings";
-    change(&[
-        ("entry[tag_ids][]", ""),
-        ("entry[tag_ids][]", &tag),
-        ("entry[tag_ids][]", &other_tag),
-    ]);
-    assert_eq!(server.value(tags), 2);
-    change(&[
-        ("entry[tag_ids][]", ""),
-        ("entry[tag_ids][]", &tag),
-        ("entry[tag_ids][]", &foreign_tag),
-    ]);
-    assert_eq!(server.value(tags), 1);
-    change(&[("entry[tag_ids][]", "")]);
-    assert_eq!(server.value(tags), 0);
-
     let merchant = "SELECT count(*) FROM transactions WHERE merchant_id IS NOT NULL";
     change(&[
         ("entry[merchant_id]", &foreign_shop),
@@ -437,7 +411,6 @@ fn many_are_changed_and_deleted_at_once() {
         ("bulk_update[date]", ""),
         ("bulk_update[category_id]", &category),
         ("bulk_update[merchant_id]", ""),
-        ("bulk_update[tag_ids][]", ""),
         ("bulk_update[notes]", "Together"),
     ];
     assert!(
@@ -605,4 +578,28 @@ fn transactions_of_others_do_not_exist() {
         1
     );
     assert_eq!(stranger.get("/transactions/nonsense").status, 404);
+}
+
+/// Rules of the Rails app can set tags, and this app has none. The other actions of such a rule still work.
+#[test]
+fn a_rule_that_sets_a_tag_does_not_stop_the_others() {
+    let server = start(
+        "rule-tags",
+        "INSERT INTO rules (id, family_id, resource_type, name, active, created_at, updated_at)
+         VALUES (unhex(printf('%032x', 70)), unhex(printf('%032x', 1)), 'transaction', 'Old', 1, '', '');
+         INSERT INTO rule_conditions (rule_id, condition_type, operator, value, created_at, updated_at)
+         VALUES (unhex(printf('%032x', 70)), 'transaction_name', 'like', 'Lunch', '', '');
+         INSERT INTO rule_actions (rule_id, action_type, value, created_at, updated_at) VALUES
+           (unhex(printf('%032x', 70)), 'set_transaction_tags', 'x', '', ''),
+           (unhex(printf('%032x', 70)), 'set_transaction_name', 'Eaten', '', '');",
+    );
+    let mut browser = server.signed_in("admin@one.test");
+    assert!(browser.get("/rules").body.contains("Set transaction name"));
+    let apply = path("/rules", 70, "/apply");
+    assert_eq!(browser.post(&apply, &[]).status, 303);
+    assert_eq!(
+        server.value("SELECT count(*) FROM entries WHERE name = 'Eaten'"),
+        1
+    );
+    assert_eq!(browser.get("/tags").status, 404);
 }

@@ -9,7 +9,6 @@
     <div class="space-y-2">
       {% call ui::choice("bulk_update_category_id", "bulk_update[category_id]", "Category", categories, self.none(), "Select a category") %}{% endcall %}
       {% call ui::choice("bulk_update_merchant_id", "bulk_update[merchant_id]", "Merchant", merchants, self.none(), "Select a merchant") %}{% endcall %}
-      {% call ui::choices("bulk_update_tag_ids", "bulk_update[tag_ids][]", "Tags", tags, self.none()) %}{% endcall %}
       {% call ui::notes_field("bulk_update_notes", "bulk_update[notes]", "Notes", "Enter a note that will be applied to selected transactions", "") %}{% endcall %}
     </div>
     {% endcall %}

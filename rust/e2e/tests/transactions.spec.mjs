@@ -28,7 +28,6 @@ test("add income, edit every detail, then delete it", async ({ usd: page }) => {
   });
   await drawer.getByText("Details", { exact: true }).click();
   await change(() => drawer.getByLabel("Merchant").selectOption({ label: "Book Barn" }));
-  await change(() => drawer.getByLabel("Tags").selectOption(["Work", "Family"].map((label) => ({ label }))));
   await change(async () => {
     await drawer.getByLabel("Notes").fill("Paid in cash");
     await drawer.getByLabel("Notes").blur();
@@ -40,7 +39,6 @@ test("add income, edit every detail, then delete it", async ({ usd: page }) => {
   await drawer.getByText("Details", { exact: true }).click();
   await expect(drawer.getByLabel("Notes")).toHaveValue("Paid in cash");
   await expect(drawer.getByLabel("Merchant").locator("option:checked")).toHaveText("Book Barn");
-  await expect(drawer.getByLabel("Tags").locator("option:checked")).toHaveText(["Family", "Work"]);
 
   await drawer.getByText("Settings", { exact: true }).click();
   await drawer.getByRole("button", { name: "Delete" }).click();
@@ -73,7 +71,7 @@ test("filters: combine, remove one, remembered on the next visit", async ({ usd:
   await expect(page.locator("#total-transactions")).not.toHaveText(both);
 });
 
-test("filter on date, type, amount, tag and merchant", async ({ usd: page }) => {
+test("filter on date, type, amount and merchant", async ({ usd: page }) => {
   const count = async (query) => {
     await find(page, query);
     return Number((await page.locator("#total-transactions").innerText()).replaceAll(",", ""));
@@ -85,7 +83,6 @@ test("filter on date, type, amount, tag and merchant", async ({ usd: page }) => 
   const zero = await count({ "q[amount]": "0", "q[amount_operator]": "equal" });
   expect(parts.reduce((a, b) => a + b)).toBe(all + zero);
   expect(await count({ "q[amount]": "9.99", "q[amount_operator]": "equal" })).toBeGreaterThan(0);
-  expect(await count({ "q[tags][]": "Vacation" })).toBeGreaterThan(0);
   expect(await count({ "q[merchants][]": "Book Barn" })).toBeGreaterThan(0);
   expect(await count({ "q[search]": "Café Zoë" })).toBe(1);
   await expect(row(page, "Café Zoë ☕ 100% _organic_")).toBeVisible();

@@ -1,4 +1,4 @@
-//! What can be attached to a transaction: a category, a merchant, and any number of tags.
+//! What can be attached to a transaction: a category and a merchant. Tags are only there for imports of files.
 
 use rusqlite::{Connection, Row, params};
 
@@ -114,14 +114,5 @@ pub fn used_merchants(db: &Connection, family: Id) -> Result<Vec<Label>> {
          ORDER BY name COLLATE NOCASE, id",
     )?;
     let rows = statement.query_map([family], label)?;
-    Ok(rows.collect::<rusqlite::Result<_>>()?)
-}
-
-/// The ids of the tags of a transaction.
-pub fn tags_of(db: &Connection, transaction: Id) -> Result<Vec<Id>> {
-    let mut statement = db.prepare(
-        "SELECT tag_id FROM taggings WHERE taggable_type = 'Transaction' AND taggable_id = ?",
-    )?;
-    let rows = statement.query_map([transaction], |row| row.get(0))?;
     Ok(rows.collect::<rusqlite::Result<_>>()?)
 }

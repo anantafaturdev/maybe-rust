@@ -26,7 +26,6 @@
   {% if !is_transfer %}
   {% call ui::field("entry_account", "", "text", "Account", account.name, false, "disabled") %}{% endcall %}
   {% call ui::choice("entry_merchant_id", "entry[merchant_id]", "Merchant", merchants, merchant.as_slice(), "None", false, "data-auto-submit-form-target='auto'") %}{% endcall %}
-  {% call ui::choices("entry_tag_ids", "entry[tag_ids][]", "Tags", tags, chosen_tags.as_slice(), "data-auto-submit-form-target='auto'") %}{% endcall %}
   {% endif %}
   {% call ui::notes_field("entry_notes", "entry[notes]", "Notes", "Enter a note", entry.notes) %}{% endcall %}
 </form>

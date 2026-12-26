@@ -227,7 +227,7 @@ The live install has no API keys, Plaid tokens, OAuth tokens or uploaded files t
 
 ### Phase 2: Money logic
 - [ ] Money, currencies and exchange rates
-- [ ] Forward and reverse balance calculation
+- [x] Forward and reverse balance calculation
 - [ ] Forward and reverse holdings calculation
 - [ ] Bitcoin and ETF values
 - [ ] Balance sheet, income statement, chart data

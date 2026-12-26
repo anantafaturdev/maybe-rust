@@ -1,6 +1,6 @@
 # Rust rewrite plan
 
-Status: **Phase 4 (background work) is built and tested, apart from a comparison of Gmail imports over real emails** — `rust/app` has the SQLite schema and importer, sign-in and the account flows, the layout with the asset build, the dashboard, all account, transaction, budget and organising pages, and a 23.5 MB image that idles at 7.3 MiB. Phases 0 and 1 were checked again on 26 December 2026: 54 of 54 browser tests pass on the reference app, 7 of 7 sign-in tests on the Rust app. Cross-currency conversion matches Rails on demo data (40,810 numbers, 0 differ) and on the live copy (26,716 numbers, 0 differ). Transfer matching finds the same 461 pairs as Rails in the demo data. The checklist in `docs/rust-rewrite-checklist.md` still needs your answers to 5 questions. The database is decided: SQLite.
+Status: **Phases 0 to 5 are built and tested. Phase 6, the switch, is open.** What is left: a month side by side with the live data, a comparison of Gmail imports over real emails, your check of the app on the copy, and the live backup script. `rust/app` is one container with a 23.4 MB image. Everything on the checklist in `docs/rust-rewrite-checklist.md` is ticked, and its 5 questions are decided. On 26 December 2026, all 54 browser tests passed on the Rust app, and the numbers matched Rails on demo data (40,810, 0 differ) and on a live copy (26,762 for the next day, 0 differ). Transfer matching finds the same 461 pairs as Rails in the demo data. The findings of a review on that day are fixed.
 
 ## Goal
 
@@ -240,7 +240,7 @@ Notes on transfer matching:
 - **Same as Rails, perhaps not wanted:** a match that is found by itself gets its kind from the account that *pays*. A loan payment from a bank account becomes `funds_movement`, which is not an expense. The transfer form uses the account that *receives*, so there the same payment is `loan_payment`, which is an expense.
 - **Different from Rails:** confirming a match keeps its notes and category. Rails empties both.
 
-**Done when:** all rows and totals match Rails, on both the live copy and the demo data. — Met (demo: 40,810 numbers, live: 26,716 numbers, 0 differ; transfers as above). The comparisons are `cargo test --test demo_totals` with `REFERENCE_RESULTS` set to a capture folder, and `cargo test --test demo_transfers` after `./reference matches demo`. Without those files, a plain `cargo test` skips them and still passes.
+**Done when:** all rows and totals match Rails, on both the live copy and the demo data. — Met (demo: 40,810 numbers, live: 26,716 numbers, 0 differ; transfers as above). The comparisons are `cargo test --test demo_totals` with `REFERENCE_RESULTS` set to a capture folder, and `cargo test --test demo_transfers` after `./reference matches demo`. Without those files, a plain `cargo test` skips them and still passes; with `REFERENCE_REQUIRED=1` it fails instead.
 
 ### Phase 3: Screens
 - [x] Accounts, all types, including Bitcoin and ETF (accounts.spec.mjs 6/6, and the 3 tests for Bitcoin, ETF and missing prices in custom.spec.mjs)

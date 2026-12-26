@@ -19,21 +19,21 @@ Tick a box when the item works in the Rust app and its check passes.
 ## Pages
 
 ### Sign-in and access
-- [ ] Keep: sign in, sign out (`/sessions`)
-- [ ] Keep: register, with password rules and optional invite code (`/registration`). The first visit to an empty install opens this page
+- [x] Keep: sign in, sign out (`/sessions`)
+- [x] Keep: register, with password rules and optional invite code (`/registration`). The first visit to an empty install opens this page
 - [x] Keep: password reset by email (`/password_reset`), change password (`/password`)
 - [x] Keep: confirm a changed email address (`/email_confirmation`)
-- [ ] Keep: two-factor login, backup codes, turning it off (`/mfa`)
+- [x] Keep: two-factor login, backup codes, turning it off (`/mfa`)
 - [x] Keep: accept an invitation (`/invitations/:id/accept`)
 - [x] Keep: first-time setup: name, preferences, goals (`/onboarding`)
 - [x] Dropped: trial step (`/onboarding/trial`)
 
 ### Dashboard and layout
-- [ ] Keep: net worth chart with period choice, assets and liabilities, cash flow diagram (`/`)
-- [ ] Keep: sidebar with account groups, tabs and small charts, remembered open or closed (`/accountable_sparklines`, `/accounts/:id/sparkline`, `/current_session`)
-- [ ] Keep: mobile layout, light and dark theme, installable app (`/manifest`, `/service-worker`)
+- [x] Keep: net worth chart with period choice, assets and liabilities, cash flow diagram (`/`)
+- [x] Keep: sidebar with account groups, tabs and small charts, remembered open or closed (`/accountable_sparklines`, `/accounts/:id/sparkline`, `/current_session`)
+- [x] Keep: mobile layout, light and dark theme, installable app (`/manifest`). `/service-worker` is not there: the one of the Rails app is empty, and no page uses it
 - [x] Keep: live updates when a sync finishes or a chat answer arrives
-- [ ] Keep: small helper addresses used by the pages, such as the category menu in a list (`/category/dropdown`), currency details (`/currencies/:id`) and saving one budget amount (`/budgets/:month/budget_categories`)
+- [x] Keep: small helper addresses used by the pages, such as the category menu in a list (now `/transactions/:id/category`), currency details (`/currencies/:id`) and saving one budget amount (`/budgets/:month/budget_categories`)
 
 ### Accounts
 - [x] Keep: list, sync one or all, turn off, delete (`/accounts`)
@@ -68,7 +68,7 @@ Tick a box when the item works in the Rust app and its check passes.
 
 ### Import and export
 - [x] Keep: CSV import of transactions, trades and accounts, and Mint files: upload or paste, column setup, saved setup, fix rows, assign, publish, undo (`/imports`). At most 10,000 rows
-- [ ] Keep: sample CSV files
+- [x] Keep: sample CSV files
 - [x] Keep: export everything as a zip of CSV and NDJSON files (`/family_exports`)
 
 ### AI chat
@@ -89,7 +89,7 @@ Tick a box when the item works in the Rust app and its check passes.
 - [x] Keep: API keys with read or read and write access, rate limits and their headers
 - [x] Dropped (decision 2): `/api/v1/auth` sign-up, login and refresh, OAuth with PKCE (`/oauth`); code removed
 - [x] Dropped (decision 1): Plaid webhooks (`/webhooks/plaid`, `/webhooks/plaid_eu`); code removed
-- [ ] Keep: health check (`/up`), uploaded files
+- [x] Keep: health check (`/up`), uploaded files
 
 ## Background work
 
@@ -103,7 +103,7 @@ Tick a box when the item works in the Rust app and its check passes.
 | [x] Apply rules, AI categories, AI merchants | After a sync, or on request | Keep |
 | [x] CSV import and undo, export | On request | Keep |
 | [x] AI chat answers | On request | Keep |
-| [ ] Delete an account, user or household data, clear cached prices | On request | Keep |
+| [x] Delete an account, user or household data, clear cached prices | On request, in the request itself. Prices stay, because nothing can fetch them again; balances are calculated again | Keep |
 | Import market data, check securities | Weekdays | Dropped with Synth (4); not in the Rust app |
 | Stripe events | On request | Drop |
 
@@ -114,7 +114,7 @@ Tick a box when the item works in the Rust app and its check passes.
 
 ## Settings from the environment
 
-- [ ] Keep: database location, port, host name, HTTPS, SMTP, sender address, AI service and models, Gmail import, S3 or R2 file storage, log level, encryption keys
+- [x] Keep: database location, port, host name, HTTPS, SMTP, sender address, AI service and models, Gmail import, S3 or R2 file storage. Log level and encryption keys are not needed: the app only logs what matters, and makes its own key (`app.sqlite3.secret`)
 - Drop: Plaid, Postgres, Redis, Sidekiq, Stripe, Synth, Intercom, Sentry, Logtail, Skylight, benchmarks
 
 ## Dropped

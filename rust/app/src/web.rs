@@ -18,6 +18,7 @@ mod gmail_job;
 mod imports;
 mod invitations;
 mod layout;
+mod limits;
 mod live;
 mod markdown;
 mod onboarding;
@@ -83,6 +84,8 @@ struct App {
     /// Wakes the thread that answers in the chat.
     chat_bell: worker::Bell,
     live: live::Live,
+    /// How often programs asked.
+    limits: limits::Limits,
 }
 
 /// Runs until the process is asked to stop. Creates the database file if there is none.
@@ -155,6 +158,7 @@ async fn run(
         bell: worker::Bell::default(),
         chat_bell: worker::Bell::default(),
         live: live::Live::default(),
+        limits: limits::Limits::default(),
         config,
     });
     let listener = TcpListener::bind(address)
@@ -495,6 +499,42 @@ fn routes() -> Router<Arc<App>> {
             on(DELETE, SignedIn(settings::clear_cache)),
         )
         .route("/api/v1/accounts", on(GET, Public(api::accounts)))
+        .route("/api/v1/usage", on(GET, Public(api::usage)))
+        .route(
+            "/api/v1/transactions",
+            on(GET, Public(api::transactions)).merge(on(POST, Public(api::create))),
+        )
+        .route(
+            "/api/v1/transactions/{id}",
+            on(GET, Public(api::show))
+                .merge(on(PUT.or(PATCH), Public(api::update)))
+                .merge(on(DELETE, Public(api::delete))),
+        )
+        .route(
+            "/api/v1/chats",
+            on(GET, Public(api::chats::index)).merge(on(POST, Public(api::chats::create))),
+        )
+        .route(
+            "/api/v1/chats/{id}",
+            on(GET, Public(api::chats::show))
+                .merge(on(PUT.or(PATCH), Public(api::chats::update)))
+                .merge(on(DELETE, Public(api::chats::delete))),
+        )
+        .route(
+            "/api/v1/chats/{chat_id}/messages",
+            on(POST, Public(api::chats::say)),
+        )
+        .route(
+            "/api/v1/chats/{chat_id}/messages/retry",
+            on(POST, Public(api::chats::retry)),
+        )
+        .route(
+            "/api/{*rest}",
+            on(
+                GET.or(POST).or(PUT).or(PATCH).or(DELETE),
+                Public(api::unknown),
+            ),
+        )
         .route(
             "/settings/profile",
             on(GET, SignedIn(settings::profile))

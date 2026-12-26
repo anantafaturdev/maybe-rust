@@ -163,6 +163,15 @@ pub fn add(
     })
 }
 
+/// Gives an answer that was just added another id.
+pub fn renumber(db: &Connection, message: Id, id: Id) -> Result<()> {
+    db.execute(
+        "UPDATE messages SET id = ?2 WHERE id = ?1",
+        params![message, id],
+    )?;
+    Ok(())
+}
+
 pub fn write(db: &Connection, message: Id, content: &str, is_complete: bool) -> Result<()> {
     let status = if is_complete { "complete" } else { "pending" };
     db.execute(

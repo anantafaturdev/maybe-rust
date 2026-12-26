@@ -23,6 +23,7 @@ use axum::http::{HeaderMap, HeaderValue, Method, StatusCode};
 use axum::middleware::Next;
 use axum::response::{IntoResponse, Response};
 use axum::routing::{MethodFilter, MethodRouter};
+use serde_json::Value;
 
 use super::App;
 use super::ui::Page;
@@ -85,13 +86,21 @@ impl Drop for Upload {
     }
 }
 
+/// The body of a request of a program.
+#[derive(Clone)]
+pub struct Json(Arc<Value>);
+
 /// Runs before the address is looked up. Stops forms that another site sends in the name of the user, and
 /// reads the hidden `_method` field, because browsers cannot send PATCH, PUT and DELETE from a form.
 pub async fn prepare(mut request: HttpRequest, next: Next) -> Response {
     if request.method().is_safe() {
         return next.run(request).await;
     }
-    if !is_own_site(request.headers()) {
+    // Programs prove who they are with a header or with what they send, never with a cookie, so it does not
+    // matter which site they come from.
+    let path = request.uri().path();
+    let is_program = path.starts_with("/api/") || ["/oauth/token", "/oauth/revoke"].contains(&path);
+    if !is_program && !is_own_site(request.headers()) {
         return (
             StatusCode::FORBIDDEN,
             "This form was sent from another site.",
@@ -104,6 +113,26 @@ pub async fn prepare(mut request: HttpRequest, next: Next) -> Response {
         .and_then(|value| value.to_str().ok())
         .unwrap_or("")
         .to_owned();
+    if is_program && content_type.starts_with("application/json") {
+        let body = std::mem::take(request.body_mut());
+        let Ok(bytes) = to_bytes(body, MAX_FORM).await else {
+            return StatusCode::PAYLOAD_TOO_LARGE.into_response();
+        };
+        // Some programs name the type also when they send nothing.
+        if bytes.is_empty() {
+            return next.run(request).await;
+        }
+        let Ok(value) = serde_json::from_slice(&bytes) else {
+            return (
+                StatusCode::BAD_REQUEST,
+                [(CONTENT_TYPE, "application/json; charset=utf-8")],
+                r#"{"error":"bad_request","message":"The body is not JSON"}"#,
+            )
+                .into_response();
+        };
+        request.extensions_mut().insert(Json(Arc::new(value)));
+        return next.run(request).await;
+    }
     let form = if content_type.starts_with("application/x-www-form-urlencoded") {
         // The one form with a whole file in it.
         let path = request.uri().path();
@@ -259,6 +288,7 @@ pub struct Request {
     flash: Option<Flash>,
     next_flash: Option<Flash>,
     cookies: Vec<HeaderValue>,
+    json: Option<Json>,
 }
 
 /// A message that the next page shows.
@@ -273,6 +303,7 @@ pub fn on(filter: MethodFilter, handler: Handler) -> MethodRouter<Arc<App>> {
         move |State(app): State<Arc<App>>,
               ConnectInfo(address): ConnectInfo<SocketAddr>,
               form: Option<Extension<Form>>,
+              json: Option<Extension<Json>>,
               path_params: RawPathParams,
               request: HttpRequest<Body>| async move {
             let (parts, _) = request.into_parts();
@@ -293,6 +324,7 @@ pub fn on(filter: MethodFilter, handler: Handler) -> MethodRouter<Arc<App>> {
                 flash: None,
                 next_flash: None,
                 cookies: Vec::new(),
+                json: json.map(|Extension(json)| json),
             };
             tokio::task::spawn_blocking(move || request.answer(handler))
                 .await
@@ -400,6 +432,11 @@ impl Request {
     /// Like `param`, but empty if it is missing.
     pub fn text(&self, name: &str) -> &str {
         self.param(name).unwrap_or("")
+    }
+
+    /// What a program sent as JSON.
+    pub fn json(&self) -> Option<&Value> {
+        self.json.as_ref().map(|json| json.0.as_ref())
     }
 
     /// A file from a form.

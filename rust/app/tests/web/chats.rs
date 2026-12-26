@@ -314,3 +314,60 @@ fn open_pages_see_the_answer_while_it_is_written() {
         std::iter::from_fn(|| Some(frame(&mut socket))).find(|text| text.contains("$1,000"));
     assert!(whole.unwrap().contains("Your net worth is $1,000."));
 }
+
+#[test]
+fn a_program_chats_through_the_api() {
+    let (address, _asked) = fake_ai_server(recorded);
+    let keys = super::api::keys();
+    let server = start("chat-api", &keys, address);
+    let call = |method: &str, path: &str, key: &str, body: Value| {
+        super::api::call(&server, method, path, key, &body)
+    };
+    let new = json!({ "title": "From a program", "message": "Hello" });
+    let page = call("POST", "/chats", "write-key", new.clone());
+    assert_eq!(page.status, 403);
+    assert_eq!(super::api::json_of(&page)["error"], "feature_disabled");
+    server.execute(ON);
+    assert_eq!(call("POST", "/chats", "read-key", new.clone()).status, 403);
+    let page = call("POST", "/chats", "write-key", new);
+    assert_eq!(page.status, 201, "{}", page.body);
+    let chat = super::api::json_of(&page);
+    let path = format!("/chats/{}", chat["id"].as_str().unwrap());
+    settled(&server);
+
+    let shown = super::api::json_of(&call("GET", &path, "write-key", Value::Null));
+    assert_eq!(shown["messages"][0]["content"], "Hello");
+    assert_eq!(shown["messages"][1]["role"], "assistant");
+    assert_eq!(shown["pagination"]["total_count"], 2);
+    let list = super::api::json_of(&call("GET", "/chats", "write-key", Value::Null));
+    assert_eq!(list["chats"][0]["message_count"], 2);
+    // Only its owner sees it.
+    assert_eq!(call("GET", &path, "other-key", Value::Null).status, 404);
+    assert_eq!(call("DELETE", &path, "other-key", Value::Null).status, 404);
+
+    let messages = format!("{path}/messages");
+    let page = call("POST", &messages, "write-key", json!({ "content": " " }));
+    assert_eq!(page.status, 422);
+    let page = call(
+        "POST",
+        &messages,
+        "write-key",
+        json!({ "content": "More?" }),
+    );
+    assert_eq!(page.status, 201, "{}", page.body);
+    assert_eq!(super::api::json_of(&page)["ai_response_status"], "pending");
+    settled(&server);
+    let retry = format!("{messages}/retry");
+    let page = call("POST", &retry, "write-key", Value::Null);
+    assert_eq!(page.status, 202, "{}", page.body);
+    let answer = super::api::json_of(&page)["message_id"].clone();
+    settled(&server);
+    let shown = super::api::json_of(&call("GET", &path, "write-key", Value::Null));
+    assert_eq!(shown["messages"].as_array().unwrap().len(), 5);
+    assert_eq!(shown["messages"][4]["id"], answer);
+
+    let renamed = call("PATCH", &path, "write-key", json!({ "title": "Renamed" }));
+    assert_eq!(super::api::json_of(&renamed)["title"], "Renamed");
+    assert_eq!(call("DELETE", &path, "write-key", Value::Null).status, 204);
+    assert_eq!(server.value("SELECT count(*) FROM messages"), 0);
+}

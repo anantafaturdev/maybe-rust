@@ -3,6 +3,7 @@
 use rusqlite::{Connection, params};
 use serde_json::{Value, json};
 
+use super::exchange_rate::Missing;
 use super::family::Family;
 use super::period::Period;
 use crate::error::Result;
@@ -16,6 +17,8 @@ pub struct Cashflow {
     pub income: Vec<Total>,
     pub expense: Vec<Total>,
     pub currency: Currency,
+    /// Currencies of transactions that have no rate on their day.
+    pub missing: Missing,
 }
 
 /// A category with everything in its subcategories.
@@ -56,7 +59,8 @@ impl Cashflow {
 
         // Transfers between own accounts are neither income nor an expense. Money that comes in is negative.
         let mut statement = db.prepare(
-            "SELECT c.id, e.amount < 0, abs(sum(e.amount)), r.rate
+            "SELECT c.id, e.amount < 0, abs(sum(e.amount)), r.rate,
+                    CASE WHEN r.rate IS NULL AND e.currency <> ?4 THEN e.currency END
              FROM accounts a
              JOIN entries e ON e.account_id = a.id AND e.entryable_type = 'Transaction'
              JOIN transactions t ON t.id = e.entryable_id
@@ -64,9 +68,10 @@ impl Cashflow {
              LEFT JOIN exchange_rates r ON r.date = e.date AND r.from_currency = e.currency AND r.to_currency = ?4
              WHERE a.family_id = ?1 AND a.status IN ('draft', 'active') AND e.date BETWEEN ?2 AND ?3
                AND e.excluded = 0 AND t.kind NOT IN ('funds_movement', 'one_time', 'cc_payment')
-             GROUP BY 1, 2, 4",
+             GROUP BY 1, 2, 4, 5",
         )?;
         let mut sums: Vec<(Option<Id>, bool, Amount)> = Vec::new();
+        let mut missing = Missing::default();
         let mut rows = statement.query(params![
             family.id,
             period.start.to_string(),
@@ -76,6 +81,9 @@ impl Cashflow {
         while let Some(row) = rows.next()? {
             let (id, is_income): (Option<Id>, bool) = (row.get(0)?, row.get(1)?);
             let (amount, rate): (Amount, Option<Rate>) = (row.get(2)?, row.get(3)?);
+            if let Some(currency) = row.get::<_, Option<String>>(4)? {
+                missing.add(&currency);
+            }
             sums.push((id, is_income, amount.times(rate.unwrap_or(Rate::ONE))?));
         }
 
@@ -105,6 +113,7 @@ impl Cashflow {
             income: totals(true),
             expense: totals(false),
             currency: Currency::new(&family.currency, &family.locale),
+            missing,
         })
     }
 

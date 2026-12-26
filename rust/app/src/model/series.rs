@@ -6,14 +6,17 @@ use jiff::civil::Date;
 use rusqlite::{Connection, params};
 
 use super::account::Account;
+use super::exchange_rate::{self, Missing};
 use super::period::Period;
-use super::{exchange_rate, to_date};
+use super::to_date;
 use crate::error::Result;
 use crate::money::{Amount, Currency, Rate};
 
 pub struct Series {
     pub points: Vec<Point>,
     pub currency: Currency,
+    /// Currencies of accounts that have no rate on or before some day.
+    pub missing: Missing,
     /// For debts.
     is_less_better: bool,
 }
@@ -62,6 +65,7 @@ impl Series {
                  (SELECT max(date) FROM balances WHERE account_id = ?1 AND date <= ?2), ?2)
              ORDER BY date",
         )?;
+        let mut missing = Missing::default();
         for account in accounts {
             let rates = exchange_rate::during(
                 db,
@@ -71,7 +75,7 @@ impl Series {
                 period.end,
             )?;
             let mut rates = rates.into_iter().peekable();
-            let mut rate = Rate::ONE;
+            let mut rate = (account.currency == currency.code).then_some(Rate::ONE);
             let limits = params![account.id, period.start.to_string(), period.end.to_string()];
             let mut balances = statement
                 .query_map(limits, |row| {
@@ -83,13 +87,17 @@ impl Series {
             let mut balance = None;
             for point in &mut points {
                 while let Some((_, new)) = rates.next_if(|(date, _)| *date <= point.date) {
-                    rate = new;
+                    rate = Some(new);
                 }
                 while let Some((_, start, end)) = balances.next_if(|(date, ..)| *date <= point.date)
                 {
                     balance = Some((start, end));
                 }
                 if let Some((start, end)) = balance {
+                    if rate.is_none() && !(start.is_zero() && end.is_zero()) {
+                        missing.add(&account.currency);
+                    }
+                    let rate = rate.unwrap_or(Rate::ONE);
                     point.start = point.start + start.times(rate)?;
                     point.end = point.end + end.times(rate)?;
                 }
@@ -105,6 +113,7 @@ impl Series {
         Ok(Self {
             points,
             currency,
+            missing,
             is_less_better,
         })
     }

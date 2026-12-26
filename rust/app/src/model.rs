@@ -15,6 +15,7 @@ pub mod series;
 pub mod session;
 pub mod setting;
 pub mod sync;
+pub mod typical_month;
 pub mod user;
 
 use jiff::civil::Date;

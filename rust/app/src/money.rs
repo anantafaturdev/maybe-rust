@@ -15,6 +15,9 @@ const RATE: u32 = 18;
 /// Decimals of an amount, so that an amount times a rate is exact.
 const AMOUNT: u32 = STORED + RATE;
 
+/// The largest amount that somebody can type, like in the Rails app.
+const MAX_TYPED: i128 = 99_999_999_999_999;
+
 /// An amount of money without its currency. Up to 17,000 million millions.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord)]
 pub struct Amount(i128);
@@ -74,11 +77,87 @@ impl ToSql for Amount {
 
 impl Amount {
     pub const ZERO: Self = Self(0);
+    const ONE: Self = Self(10i128.pow(AMOUNT));
 
     pub fn times(self, rate: Rate) -> Result<Self> {
         let stored = self.0 / Rate::ONE.0;
         let result = stored.checked_mul(rate.0).map(Self);
         Ok(result.ok_or("an amount is too large for its exchange rate")?)
+    }
+
+    /// Reads what somebody typed or pasted into a form: `Rp 1.250.000,50`, `Rp32.200`, `32.200,-` or `1250000.50`.
+    /// This is the only place that does it, so that nothing reads an amount a second time in another way.
+    ///
+    /// Points and commas are both accepted, because phones and banks do not follow the currency. Three digits after
+    /// the only one are thousands, unless the currency itself has three decimals.
+    pub fn typed(text: &str, currency: &Currency) -> Option<Self> {
+        let text: String = text.chars().filter(|c| !c.is_whitespace()).collect();
+        let (is_negative, text) = without_minus(&text);
+        let text = currency.strip_from(text);
+        let (is_negative, text) = match without_minus(text) {
+            (true, _) if is_negative => return None,
+            (is_second, text) => (is_negative || is_second, text),
+        };
+        // "32.200,-" has no cents.
+        let text = text.strip_suffix('-').unwrap_or(text);
+        let text = text.strip_suffix(['.', ',']).unwrap_or(text);
+
+        let (whole, decimals) = match text
+            .rfind(['.', ','])
+            .and_then(|at| text.split_at_checked(at))
+        {
+            None => (text, ""),
+            Some((whole, rest)) => {
+                let (mark, decimals) = rest.split_at_checked(1)?;
+                let is_only = !whole.contains(['.', ',']);
+                let is_repeated = whole.contains(mark);
+                let has_three = currency.precision > 2 && currency.separator == mark;
+                let is_thousands = is_repeated || (is_only && decimals.len() == 3 && !has_three);
+                if is_thousands {
+                    (text, "")
+                } else {
+                    (whole, decimals)
+                }
+            }
+        };
+        let mut groups = whole.split(['.', ',']);
+        let first = groups.next()?;
+        let mut digits = first.to_owned();
+        for group in groups {
+            if group.len() != 3 || !(1..=3).contains(&first.len()) {
+                return None;
+            }
+            digits.push_str(group);
+        }
+        // One kind of mark between thousands, and another one before the decimals.
+        if whole.contains('.') && whole.contains(',') || (digits.is_empty() && decimals.is_empty())
+        {
+            return None;
+        }
+        if digits.is_empty() {
+            digits.push('0');
+        }
+        let amount = Self::ONE
+            .times(Rate::parse(&format!("{digits}.{decimals}"))?)
+            .ok()?;
+        if amount.0 > MAX_TYPED * Self::ONE.0 {
+            return None;
+        }
+        Some(if is_negative {
+            -amount.round()
+        } else {
+            amount.round()
+        })
+    }
+
+    /// An equal part of it, for averages.
+    pub fn divided_by(self, parts: usize) -> Self {
+        let parts = i128::try_from(parts).unwrap_or(i128::MAX);
+        Self(self.0.checked_div(parts).unwrap_or(0))
+    }
+
+    pub fn abs(self) -> Self {
+        Self(self.0.saturating_abs())
     }
 
     /// To the decimals that the database stores.
@@ -132,6 +211,13 @@ impl Amount {
         } else {
             text
         }
+    }
+}
+
+fn without_minus(text: &str) -> (bool, &str) {
+    match text.strip_prefix(['-', '\u{2212}']) {
+        Some(rest) => (true, rest),
+        None => (false, text),
     }
 }
 
@@ -191,6 +277,31 @@ pub struct Currency {
 }
 
 impl Currency {
+    /// Removes the symbol or the code from one end of a typed amount, and the point of an abbreviation such as "Rp.".
+    fn strip_from<'a>(&self, text: &'a str) -> &'a str {
+        // Spaces are already gone from the text.
+        let symbol = self.symbol.replace(char::is_whitespace, "");
+        for name in [symbol.as_str(), self.code.as_str(), "$"] {
+            // "$" alone is also typed for other dollars.
+            if name.is_empty() || (name == "$" && !symbol.ends_with('$')) {
+                continue;
+            }
+            if let Some((start, rest)) = text.split_at_checked(name.len())
+                && start.eq_ignore_ascii_case(name)
+            {
+                let is_word = name.ends_with(char::is_alphabetic);
+                return rest.strip_prefix('.').filter(|_| is_word).unwrap_or(rest);
+            }
+            if let Some(at) = text.len().checked_sub(name.len())
+                && let Some((rest, end)) = text.split_at_checked(at)
+                && end.eq_ignore_ascii_case(name)
+            {
+                return rest;
+            }
+        }
+        text
+    }
+
     pub fn new(code: &str, locale: &str) -> Self {
         let lines = include_str!("data/currency_formats.tsv").lines();
         let known = lines
@@ -256,6 +367,87 @@ mod tests {
         );
         let dutch = Currency::new("EUR", "nl");
         assert_eq!(stored(12_345_600).format(&dutch), "€ 1.234,56");
+    }
+
+    #[test]
+    fn typed_amounts() {
+        let read = |text: &str, code| {
+            let amount = Amount::typed(text, &Currency::new(code, "en"));
+            amount.map(|amount| amount.to_string())
+        };
+        for (text, wanted) in [
+            // The first one was once saved as 125,000,050.
+            ("Rp 1.250.000,50", "1250000.5"),
+            ("1250000.50", "1250000.5"),
+            ("Rp32.200", "32200.0"),
+            ("Rp. 32.200", "32200.0"),
+            ("rp\u{a0}32.200,-", "32200.0"),
+            ("32,200", "32200.0"),
+            ("IDR 5000", "5000.0"),
+            ("-Rp5.000", "-5000.0"),
+            ("Rp-5.000", "-5000.0"),
+            ("1,234,567.89", "1234567.89"),
+            ("1.234.567", "1234567.0"),
+            ("10,5", "10.5"),
+            ("0", "0.0"),
+            (",5", "0.5"),
+            ("1,00005", "1.0001"),
+            ("-1,00005", "-1.0001"),
+            ("1,00004999999999999999999999", "1.0"),
+            ("99999999999999", "99999999999999.0"),
+        ] {
+            assert_eq!(read(text, "IDR").as_deref(), Some(wanted), "{text}");
+        }
+        for text in [
+            "",
+            " ",
+            "Rp",
+            "-",
+            ".",
+            "abc",
+            "1e5",
+            "12abc",
+            "NaN",
+            "--5",
+            "-Rp-5",
+            "1.23.456",
+            "1.2345.678",
+            "1234.567.890",
+            "1.234,567.890",
+            "1,2,3",
+            "5 USD",
+            "100000000000000",
+            "99999999999999999999999999",
+        ] {
+            assert_eq!(read(text, "IDR"), None, "{text}");
+        }
+        assert_eq!(read("$1,234.56", "USD").as_deref(), Some("1234.56"));
+        assert_eq!(read("$.50", "USD").as_deref(), Some("0.5"));
+        assert_eq!(read("CA$5", "CAD"), read("$5", "CAD"));
+        assert_eq!(read("1.234,56 €", "EUR").as_deref(), Some("1234.56"));
+        // Dinars have three decimals.
+        assert_eq!(read("1.250", "KWD").as_deref(), Some("1.25"));
+        assert_eq!(read("1,250", "KWD").as_deref(), Some("1250.0"));
+    }
+
+    #[test]
+    fn what_is_shown_can_be_typed() {
+        let codes = include_str!("data/currency_formats.tsv").lines();
+        for code in codes.filter_map(|line| line.split('\t').next()) {
+            let currency = Currency::new(code, "en");
+            for amount in [12_345_670_000, -9_990_000, 10_000].map(stored) {
+                let text = amount.format(&currency);
+                assert_eq!(Amount::typed(&text, &currency), Some(amount), "{text}");
+            }
+        }
+    }
+
+    #[test]
+    fn parts() {
+        assert_eq!(stored(10).divided_by(4).round(), stored(3));
+        assert_eq!((-stored(10)).divided_by(4).round(), -stored(3));
+        assert_eq!(stored(10).divided_by(0), Amount::ZERO);
+        assert_eq!((-stored(10)).abs(), stored(10));
     }
 
     #[test]

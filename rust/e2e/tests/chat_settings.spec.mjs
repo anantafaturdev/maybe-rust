@@ -43,7 +43,7 @@ test.describe("AI chat", () => {
 });
 
 test("every settings page opens", async ({ usd: page }) => {
-  for (const path of ["/settings/profile", "/settings/preferences", "/settings/security", "/settings/hosting", "/accounts", "/imports", "/categories", "/rules", "/family_merchants"]) {
+  for (const path of ["/settings/profile", "/settings/preferences", "/settings/security", "/settings/hosting", "/accounts", "/categories", "/rules", "/family_merchants"]) {
     const response = await page.goto(path);
     expect(response.status(), path).toBe(200);
     await expect(page.getByRole("heading", { level: 1 }).first(), path).toBeVisible();

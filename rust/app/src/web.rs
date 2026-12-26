@@ -13,7 +13,6 @@ mod dashboard;
 mod enrich_job;
 mod files;
 mod gmail_job;
-mod imports;
 mod invitations;
 mod layout;
 mod limits;
@@ -207,7 +206,6 @@ fn routes() -> Router<Arc<App>> {
         .merge(account_routes())
         .merge(transaction_routes())
         .merge(organising_routes())
-        .merge(import_routes())
         .merge(chat_routes())
         .route(
             "/{*other}",
@@ -505,55 +503,6 @@ fn organising_routes() -> Router<Arc<App>> {
         .route("/rules/{id}/edit", on(GET, SignedIn(rules::edit)))
         .route("/rules/{id}/confirm", on(GET, SignedIn(rules::confirm)))
         .route("/rules/{id}/apply", on(POST, SignedIn(rules::apply)))
-}
-
-/// Importing files, step by step.
-fn import_routes() -> Router<Arc<App>> {
-    Router::new()
-        .route(
-            "/imports",
-            on(GET, SignedIn(imports::index)).merge(on(POST, SignedIn(imports::create))),
-        )
-        .route("/imports/new", on(GET, SignedIn(imports::new)))
-        .route(
-            "/imports/{id}",
-            on(GET, SignedIn(imports::show_import)).merge(on(DELETE, Outside(imports::delete))),
-        )
-        .route(
-            "/imports/{id}/upload",
-            on(GET, SignedIn(imports::upload_page)).merge(on(PATCH, SignedIn(imports::upload))),
-        )
-        .route(
-            "/imports/{id}/upload/sample_csv",
-            on(GET, SignedIn(imports::sample_csv)),
-        )
-        .route(
-            "/imports/{id}/configuration",
-            on(GET, SignedIn(imports::configuration_page))
-                .merge(on(PATCH, SignedIn(imports::configure))),
-        )
-        .route(
-            "/imports/{id}/apply_template",
-            on(PUT, SignedIn(imports::apply_template)),
-        )
-        .route("/imports/{id}/clean", on(GET, SignedIn(imports::clean)))
-        .route(
-            "/imports/{id}/rows/{row}",
-            on(GET, SignedIn(imports::show_row)).merge(on(PATCH, SignedIn(imports::update_row))),
-        )
-        .route(
-            "/imports/{id}/confirm",
-            on(GET, SignedIn(imports::confirm_page)),
-        )
-        .route(
-            "/imports/{id}/mappings/{mapping}",
-            on(PATCH, SignedIn(imports::update_mapping)),
-        )
-        .route(
-            "/imports/{id}/publish",
-            on(POST, SignedIn(imports::publish)),
-        )
-        .route("/imports/{id}/revert", on(PUT, SignedIn(imports::revert)))
 }
 
 /// The assistant.

@@ -414,7 +414,7 @@ fn balance_updates() {
     assert_eq!(browser.get(entry).status, 404);
 }
 
-/// Purchases and sales can still come from a file. They are shown and counted, but not changed in the app.
+/// Purchases and sales can be in data from the Rails app. They are shown and counted, but not changed in the app.
 #[test]
 fn imported_trades_are_only_shown() {
     let trade = "

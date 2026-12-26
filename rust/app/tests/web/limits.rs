@@ -143,7 +143,7 @@ fn pages_open_while_many_people_sign_in() {
     );
 }
 
-/// Somebody else who saves for a long time, such as an import, does not hold up those who only read.
+/// Somebody else who saves for a long time, such as a sync, does not hold up those who only read.
 #[test]
 fn reading_does_not_wait_for_saving() {
     let server = Server::start("limit-saving", PEOPLE);
@@ -199,10 +199,10 @@ fn large_forms_of_strangers_are_not_kept() {
             std::thread::spawn(move || {
                 let kind = if number % 2 == 0 { multipart } else { simple };
                 let body = format!(
-                    "--line\r\nContent-Disposition: form-data; name=\"import[raw_file_str]\"\r\n\r\n{}\r\n--line--\r\n",
+                    "--line\r\nContent-Disposition: form-data; name=\"user[first_name]\"\r\n\r\n{}\r\n--line--\r\n",
                     "a".repeat(8 * 1024 * 1024)
                 );
-                let path = format!("/imports/{ADMIN_ID}/upload");
+                let path = format!("/users/{ADMIN_ID}");
                 let status = browser.send_as("POST", &path, "", kind, &body).status;
                 assert_eq!(status, 413);
             })
@@ -221,28 +221,39 @@ fn large_forms_of_strangers_are_not_kept() {
         browser.send("POST", "/family_merchants", "", &body).status,
         413
     );
+    // There, only the file can be large.
+    let user = format!("/users/{ADMIN_ID}");
+    let text = "a".repeat(100_000);
+    let body = format!("user[first_name]={text}");
+    assert_eq!(browser.send("POST", &user, "", &body).status, 413);
+    let body = format!(
+        "--line\r\nContent-Disposition: form-data; name=\"user[first_name]\"\r\n\r\n{text}\r\n--line--\r\n"
+    );
+    let page = browser.send_as("POST", &user, "", multipart, &body);
+    assert_eq!(page.status, 413);
 }
 
 #[test]
-fn large_forms_wait_for_each_other() {
-    let server = Server::start("limit-uploads", &format!("{PEOPLE}{ACCOUNTS}"));
-    let mut browser = server.signed_in("admin@one.test");
-    let text = format!("Date,Amount\n{}", "2026-12-01,-1\n".repeat(200_000));
+fn large_pictures_are_not_kept_in_memory() {
+    let server = Server::start("limit-uploads", PEOPLE);
+    let browser = server.signed_in("admin@one.test");
+    let before = peak(&server);
     let uploads: Vec<_> = (0..4)
         .map(|_| {
-            let page = browser.post("/imports", &[("import[type]", "TransactionImport")]);
-            let (mut browser, text) = (browser.clone(), text.clone());
+            let mut browser = browser.clone();
             std::thread::spawn(move || {
-                browser.post(
-                    &page.location,
-                    &[("_method", "patch"), ("import[raw_file_str]", &text)],
-                )
+                super::storage::send_picture(&mut browser, 9 * 1024 * 1024).location
             })
         })
         .collect();
     for upload in uploads {
-        assert!(upload.join().unwrap().location.contains("/configuration"));
+        assert_eq!(upload.join().unwrap(), "/settings/profile");
     }
-    let peak = peak(&server);
-    assert!(peak < 90 * 1024, "{peak} KiB");
+    let more = peak(&server) - before;
+    assert!(more < 10 * 1024, "{more} KiB more");
+    assert_eq!(server.value("SELECT count(*) FROM active_storage_blobs"), 1);
+
+    let mut browser = browser;
+    let page = super::storage::send_picture(&mut browser, 10 * 1024 * 1024 + 1);
+    assert_eq!(page.status, 413);
 }

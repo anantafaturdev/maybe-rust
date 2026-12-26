@@ -1,4 +1,4 @@
-//! What can be attached to a transaction: a category and a merchant. Tags are only there for imports of files.
+//! What can be attached to a transaction: a category and a merchant.
 
 use rusqlite::{Connection, Row, params};
 
@@ -16,7 +16,7 @@ pub struct Category {
     pub is_income: bool,
 }
 
-/// A merchant or a tag.
+/// A merchant.
 pub struct Label {
     pub id: Id,
     pub name: String,
@@ -84,14 +84,6 @@ fn label(row: &Row<'_>) -> rusqlite::Result<Label> {
         name: row.get(1)?,
         color: row.get(2)?,
     })
-}
-
-pub fn tags(db: &Connection, family: Id) -> Result<Vec<Label>> {
-    let mut statement = db.prepare(
-        "SELECT id, coalesce(name, ''), color FROM tags WHERE family_id = ? ORDER BY name COLLATE NOCASE, id",
-    )?;
-    let rows = statement.query_map([family], label)?;
-    Ok(rows.collect::<rusqlite::Result<_>>()?)
 }
 
 /// The merchants that the household made, and `also`: one that came with a transaction.

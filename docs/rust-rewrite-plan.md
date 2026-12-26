@@ -1,6 +1,6 @@
 # Rust rewrite plan
 
-Status: **Phase 1 (Skeleton) is done** — `rust/app` has the SQLite schema and importer, sign-in and the account flows, the layout with the asset build, the dashboard, and a 20.6 MB image that idles at 6.4 MiB. Phase 2 (money logic) is next. The checklist in `docs/rust-rewrite-checklist.md` still needs your answers to 5 questions. The database is decided: SQLite.
+Status: **Phase 2 (money logic) in progress** — `rust/app` has the SQLite schema and importer, sign-in and the account flows, the layout with the asset build, the dashboard, and a 20.6 MB image that idles at 6.4 MiB. Phase 2 chunks 1-2 (forward/reverse balance calculation, forward/reverse holdings calculation) are committed and verified against Rails; remaining item: Money, currencies and exchange rates. The checklist in `docs/rust-rewrite-checklist.md` still needs your answers to 5 questions. The database is decided: SQLite.
 
 ## Goal
 

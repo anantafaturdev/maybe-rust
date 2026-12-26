@@ -1,0 +1,7 @@
+Welcome to Maybe!
+
+{{ inviter }} has invited you to join the {{ family }} family on Maybe!
+
+Accept Invitation: {{ link }}
+
+This invitation will expire in 3 days.

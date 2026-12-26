@@ -314,6 +314,7 @@ Notes on background work:
 - Open pages load again through a WebSocket at `/live` when a job of their household is done.
 - Imports are published and reverted by a job, each in one write, so a file is imported completely or not at all. An import or export whose job is given up is marked as failed.
 - The Gmail import runs as a scheduled job and is not retried. The next run, a quarter of an hour later, reads the same emails. See [`rust/app/README.md`](../rust/app/README.md) for its settings and the file of rules.
+- **Different from Rails:** an invitation is sent by email when a mail server is set. The Rails app does not send it when self-hosted.
 - **Different from Rails:** after a Gmail import only the rules that are switched on run, and nothing is categorized by AI until Phase 5.
 - **Different from Rails:** a quantity or price that is not a number is pointed out on the Clean page. An empty currency cell means the currency of the household. A trade import does not look up the exchange of a ticker. An export is downloaded from the app itself.
 

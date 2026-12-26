@@ -37,6 +37,22 @@ struct EmailConfirmationText<'a> {
     link: &'a str,
 }
 
+#[derive(Template)]
+#[template(path = "mail/invitation.html")]
+struct Invitation<'a> {
+    inviter: &'a str,
+    family: &'a str,
+    link: &'a str,
+}
+
+#[derive(Template)]
+#[template(path = "mail/invitation.txt")]
+struct InvitationText<'a> {
+    inviter: &'a str,
+    family: &'a str,
+    link: &'a str,
+}
+
 impl Mailer {
     pub fn new(config: &Config, runtime: Handle) -> Result<Self> {
         let address = config
@@ -67,6 +83,24 @@ impl Mailer {
         let message = self
             .message(to, "Maybe: Confirm your email change")?
             .multipart(parts);
+        self.send(message.map_err(unsendable)?);
+        Ok(())
+    }
+
+    pub fn invitation(&self, to: &str, inviter: &str, family: &str, link: &str) -> Result<()> {
+        let text = InvitationText {
+            inviter,
+            family,
+            link,
+        };
+        let html = Invitation {
+            inviter,
+            family,
+            link,
+        };
+        let parts = MultiPart::alternative_plain_html(text.render()?, html.render()?);
+        let subject = format!("{inviter} has invited you to join their household on Maybe!");
+        let message = self.message(to, &subject)?.multipart(parts);
         self.send(message.map_err(unsendable)?);
         Ok(())
     }

@@ -29,7 +29,7 @@ The names are those of the Rails app where it has the same setting.
 | `HTTPS` | `true` | Browsers reach the app over HTTPS. With `true`, signing in does not work over plain HTTP |
 | `PORT` | `3000` | Port inside the container |
 | `DATABASE_PATH` | `/data/app.sqlite3` | The database file |
-| `SMTP_ADDRESS` | | Mail server. Without it, no email is sent |
+| `SMTP_ADDRESS` | | Mail server for password resets, email changes and invitations. Without it, no email is sent, and the settings show the link of an invitation to pass on |
 | `SMTP_PORT` | `587`, or `465` with `SMTP_TLS_ENABLED` | |
 | `SMTP_USERNAME`, `SMTP_PASSWORD` | | Only used when both are set |
 | `SMTP_TLS_ENABLED` | `false` | Encrypted from the start. With `false`, encryption is used if the server offers it |

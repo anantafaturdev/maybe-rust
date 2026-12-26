@@ -1119,3 +1119,53 @@ fn calculates_what_is_missing_at_the_start() {
         assert_eq!(server.value(value), 60_000);
     }
 }
+
+#[test]
+fn an_invitation_is_sent_by_email() {
+    let server = Server::start("invite", PEOPLE);
+    let mut admin = server.signed_in("admin@one.test");
+    let invite = [
+        ("invitation[email]", "new@one.test"),
+        ("invitation[role]", "member"),
+    ];
+    admin.post("/invitations", &invite);
+    let mail = server.mails.recv_timeout(Duration::from_secs(10)).unwrap();
+    let mail = mail.replace("=\n", "").replace("=3D", "=");
+    assert!(mail.contains("To: new@one.test\n"), "{mail}");
+    assert!(
+        mail.contains("Subject: Ada has invited you to join their household on Maybe!"),
+        "{mail}"
+    );
+    assert!(mail.contains("join the One family"), "{mail}");
+    let accept = "http://maybe.test/invitations/";
+    let token = mail
+        .split(accept)
+        .nth(1)
+        .unwrap()
+        .split('/')
+        .next()
+        .unwrap();
+    let opened = server
+        .browser()
+        .get(&format!("/invitations/{token}/accept"));
+    assert_eq!(
+        opened.location,
+        format!("/registration/new?invitation={token}")
+    );
+    // Nobody is invited twice, and members cannot invite.
+    admin.post("/invitations", &invite);
+    let mut member = server.signed_in("member@one.test");
+    member.post(
+        "/invitations",
+        &[
+            ("invitation[email]", "other@one.test"),
+            ("invitation[role]", "member"),
+        ],
+    );
+    assert!(
+        server
+            .mails
+            .recv_timeout(Duration::from_millis(500))
+            .is_err()
+    );
+}

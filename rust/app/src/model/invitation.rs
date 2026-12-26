@@ -45,14 +45,15 @@ impl Invitation {
         Ok(rows.collect::<rusqlite::Result<_>>()?)
     }
 
-    /// False if this person was already invited to the household.
+    /// The token of the new invitation, or nothing if this person was already invited to the household.
     pub fn create(
         db: &Connection,
         family: Id,
         inviter: Id,
         email: &str,
         role: &str,
-    ) -> Result<bool> {
+    ) -> Result<Option<String>> {
+        let token = to_hex(&random::<32>()?);
         let created = db.execute(
             "INSERT INTO invitations (family_id, inviter_id, email, role, token, expires_at, created_at, updated_at)
              VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?7) ON CONFLICT (email, family_id) DO NOTHING",
@@ -61,12 +62,12 @@ impl Invitation {
                 inviter,
                 email,
                 role,
-                to_hex(&random::<32>()?),
+                token,
                 clock::timestamp(clock::now() + VALID_FOR),
                 now()
             ],
         )?;
-        Ok(created == 1)
+        Ok((created == 1).then_some(token))
     }
 
     /// The address that the invited person opens.

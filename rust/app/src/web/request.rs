@@ -36,6 +36,8 @@ use crate::model::user::User;
 const MAX_FORM: usize = 64 * 1024;
 /// Files that are uploaded, such as a picture or a CSV file, like in the Rails app.
 pub const MAX_FILE: u64 = 10 * 1024 * 1024;
+/// The one text field that holds a whole file.
+const PASTED_FILE: &str = "import[raw_file_str]";
 /// A whole form with a file.
 pub const MAX_UPLOAD: usize = 11 * 1024 * 1024;
 const SESSION_COOKIE: &str = "session_token";
@@ -84,8 +86,7 @@ impl Drop for Upload {
 }
 
 /// Runs before the address is looked up. Stops forms that another site sends in the name of the user, and
-/// reads the hidden `_method` field, because browsers cannot send PATCH and DELETE from a form. Scripts
-/// can, and also PUT.
+/// reads the hidden `_method` field, because browsers cannot send PATCH, PUT and DELETE from a form.
 pub async fn prepare(mut request: HttpRequest, next: Next) -> Response {
     if request.method().is_safe() {
         return next.run(request).await;
@@ -127,6 +128,7 @@ pub async fn prepare(mut request: HttpRequest, next: Next) -> Response {
         let is_post = request.method() == Method::POST;
         match last(&form.fields, "_method").filter(|_| is_post) {
             Some("patch") => *request.method_mut() = Method::PATCH,
+            Some("put") => *request.method_mut() = Method::PUT,
             Some("delete") => *request.method_mut() = Method::DELETE,
             _ => {}
         }
@@ -151,9 +153,16 @@ async fn read_multipart(request: HttpRequest) -> Result<Form, StatusCode> {
         let name = field.name().unwrap_or("").to_owned();
         let Some(filename) = field.file_name().map(str::to_owned) else {
             let mut bytes = Vec::new();
+            // A pasted CSV file is as long as an uploaded one may be.
+            let is_file = name == PASTED_FILE;
             while let Some(chunk) = field.chunk().await.map_err(bad)? {
-                text_size += chunk.len();
-                if text_size > MAX_FORM {
+                let size = if is_file {
+                    bytes.len() + chunk.len()
+                } else {
+                    text_size += chunk.len();
+                    text_size
+                };
+                if size as u64 > if is_file { MAX_FILE } else { MAX_FORM as u64 } {
                     return Err(StatusCode::PAYLOAD_TOO_LARGE);
                 }
                 bytes.extend_from_slice(&chunk);

@@ -44,12 +44,6 @@ struct Preferences<'a> {
 }
 
 #[derive(Template)]
-#[template(path = "settings/imports.html")]
-struct Imports<'a> {
-    page: Page<'a>,
-}
-
-#[derive(Template)]
 #[template(path = "settings/security.html")]
 struct Security<'a> {
     page: Page<'a>,
@@ -102,13 +96,6 @@ pub fn preferences(request: &mut Request, current: &Current) -> Result<Response>
         page: request.page(Some(current)),
         current,
         timezones: timezones(),
-    })
-}
-
-/// Only says that importing is not there yet.
-pub fn imports(request: &mut Request, current: &Current) -> Result<Response> {
-    show(&Imports {
-        page: request.page(Some(current)),
     })
 }
 

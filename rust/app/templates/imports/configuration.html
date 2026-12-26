@@ -1,0 +1,122 @@
+{% extends "layouts/import.html" %}
+{% import "ui.html" as ui %}
+
+{% macro column(name, label, none, required = false, action = "") %}
+<div class="form-field grow"><div class="form-field__body"><label class="form-field__label" for="import_{{ name }}">{{ label }}{% if required %}{% call ui::star() %}{% endcall %}{% endif %}</label><select class="form-field__input" name="import[{{ name }}]" id="import_{{ name }}" {% if required %}required{% endif %} {{ action|safe }}>
+  <option value="">{{ none }}</option>
+  {% for header in sample.headers.iter() %}<option value="{{ header }}"{% if is(name, header) %} selected{% endif %}>{{ header }}</option>
+  {% endfor %}</select></div></div>
+{% endmacro %}
+
+{% macro formats() %}
+<div class="flex items-center gap-4">
+  <div class="form-field grow"><div class="form-field__body"><label class="form-field__label" for="import_number_format">Format</label><select class="form-field__input" name="import[number_format]" id="import_number_format" required>
+    {% for format in number_formats.iter() %}<option value="{{ format }}"{% if is("number_format", format) %} selected{% endif %}>{{ format }}</option>
+    {% endfor %}</select></div></div>
+</div>
+{% endmacro %}
+
+{% macro date_fields() %}
+<div class="flex items-center gap-4">
+  {% call column("date_col_label", "Date", "Select column", true) %}{% endcall %}
+  <div class="form-field grow"><div class="form-field__body"><label class="form-field__label" for="import_date_format">Date format</label><select class="form-field__input" name="import[date_format]" id="import_date_format" required>
+    {% for (value, text) in crate::web::imports::date_formats() %}<option value="{{ value }}"{% if is("date_format", value) %} selected{% endif %}>{{ text }}</option>
+    {% endfor %}</select></div></div>
+</div>
+{% endmacro %}
+
+{% macro signage(label, positive, negative) %}
+<div class="form-field grow"><div class="form-field__body"><label class="form-field__label" for="import_signage_convention">{{ label }}</label><select class="form-field__input" name="import[signage_convention]" id="import_signage_convention">
+  <option value="inflows_positive"{% if is("signage_convention", "inflows_positive") %} selected{% endif %}>{{ positive }}</option>
+  <option value="inflows_negative"{% if is("signage_convention", "inflows_negative") %} selected{% endif %}>{{ negative }}</option>
+</select></div></div>
+{% endmacro %}
+
+{% block content %}
+{% if offer_template %}
+<div class="py-12">
+  <div class="shadow-border-xs rounded-lg p-4 max-w-lg mx-auto space-y-4">
+    <h3 class="text-sm font-medium flex items-center gap-2">{{ crate::web::ui::icon("sparkles", "w-5 h-5 text-success") }} Template configuration found</h3>
+    <p class="text-sm text-secondary">We found a configuration from a previous import for this account. Would you like to apply it to this import?</p>
+    <div class="flex gap-2 items-center">
+      <a class="rounded-lg px-3 py-2 text-sm font-medium text-primary border border-secondary" href="/imports/{{ import.id }}/configuration">Manually configure</a>
+      <form class="button_to" method="post" action="/imports/{{ import.id }}/apply_template"><input type="hidden" name="_method" value="put"><button class="rounded-lg px-3 py-2 text-sm font-medium text-inverse bg-inverse">Apply template</button></form>
+    </div>
+  </div>
+</div>
+{% else %}
+<div class="space-y-6">
+  <div class="text-center space-y-2">
+    <h1 class="text-3xl text-primary font-medium">Configure your import</h1>
+    <p class="text-secondary text-sm">Select the columns that correspond to each field in your CSV.</p>
+  </div>
+  <div class="mx-auto max-w-lg space-y-4">
+    {% if import.kind.name() == "MintImport" %}
+    <div class="flex items-center gap-4 border border-secondary rounded-lg bg-green-500/5 p-5">
+      {{ crate::web::ui::icon("circle-check", "w-5 h-5 text-success") }}
+      <p class="text-sm text-primary italic">We have pre-configured your Mint import for you. Please proceed to the next step.</p>
+    </div>
+    {% endif %}
+    <form class="space-y-4" action="/imports/{{ import.id }}/configuration" method="post"{% if import.kind.name() == "TransactionImport" %} data-controller="import" data-import-values-value="{{ values }}"{% endif %}>
+      <input type="hidden" name="_method" value="patch">
+      {% if import.kind.name() == "AccountImport" %}
+        {% call column("entity_type_col_label", "Entity Type", "Leave empty") %}{% endcall %}
+        {% call column("name_col_label", "Name", "Leave empty", true) %}{% endcall %}
+        {% call column("amount_col_label", "Balance", "Leave empty", true) %}{% endcall %}
+        {% call column("currency_col_label", "Currency", "Default") %}{% endcall %}
+        {% call formats() %}{% endcall %}
+      {% else if import.kind.name() == "TradeImport" %}
+        {% call date_fields() %}{% endcall %}
+        <div class="flex items-center gap-4">
+          {% call column("qty_col_label", "Quantity", "Select column", true) %}{% endcall %}
+          {% call signage("Signage", "Buys are positive qty", "Buys are negative qty") %}{% endcall %}
+        </div>
+        {% call column("currency_col_label", "Currency", "Default") %}{% endcall %}
+        {% call formats() %}{% endcall %}
+        {% call column("ticker_col_label", "Ticker", "Select column", true) %}{% endcall %}
+        {% call column("exchange_operating_mic_col_label", "Stock exchange code", "Leave empty") %}{% endcall %}
+        {% call column("price_col_label", "Price", "Select column", true) %}{% endcall %}
+        {% if !import.has_account() %}{% call column("account_col_label", "Account", "Leave empty") %}{% endcall %}{% endif %}
+        {% call column("name_col_label", "Name", "Leave empty") %}{% endcall %}
+      {% else %}
+        {% call date_fields() %}{% endcall %}
+        {% call column("amount_col_label", "Amount", "Select column", true) %}{% endcall %}
+        {% call column("currency_col_label", "Currency", "Default") %}{% endcall %}
+        {% call formats() %}{% endcall %}
+        {% if import.kind.name() == "MintImport" %}
+          {% call signage("Amount type", "Incomes are positive", "Incomes are negative") %}{% endcall %}
+        {% else %}
+          <div class="form-field"><div class="form-field__body"><label class="form-field__label" for="import_amount_type_strategy">Amount type strategy</label><select class="form-field__input" name="import[amount_type_strategy]" id="import_amount_type_strategy" data-action="import#changeStrategy" data-import-target="strategy">
+            {% for (value, text) in crate::web::imports::strategies() %}<option value="{{ value }}"{% if is("amount_type_strategy", value) %} selected{% endif %}>{{ text }}</option>
+            {% endfor %}</select></div></div>
+          <fieldset data-import-target="signed"{% if is("amount_type_strategy", "custom_column") %} class="hidden"{% endif %}>
+            {% call signage("Amount type", "Incomes are positive", "Incomes are negative") %}{% endcall %}
+          </fieldset>
+          <fieldset data-import-target="custom" class="space-y-2{% if !is("amount_type_strategy", "custom_column") %} hidden{% endif %}">
+            {% call column("entity_type_col_label", "Amount type column", "Select column", false, "data-action='import#changeColumn' data-import-target='column'") %}{% endcall %}
+            <div class="form-field"><div class="form-field__body"><label class="form-field__label" for="import_amount_type_inflow_value">Value that means income</label><select class="form-field__input" name="import[amount_type_inflow_value]" id="import_amount_type_inflow_value" data-import-target="inflow">
+              <option value="">Select value</option>
+              {% for value in self.inflow_values().iter() %}<option value="{{ value }}"{% if is("amount_type_inflow_value", value) %} selected{% endif %}>{{ value }}</option>
+              {% endfor %}</select></div></div>
+          </fieldset>
+        {% endif %}
+        {% if !import.has_account() %}{% call column("account_col_label", "Account (optional)", "Leave empty") %}{% endcall %}{% endif %}
+        {% call column("name_col_label", "Name (optional)", "Leave empty") %}{% endcall %}
+        {% call column("category_col_label", "Category (optional)", "Leave empty") %}{% endcall %}
+        {% call column("tags_col_label", "Tags (optional)", "Leave empty") %}{% endcall %}
+        {% call column("notes_col_label", "Notes (optional)", "Leave empty") %}{% endcall %}
+      {% endif %}
+      {% if import.status == "pending" %}{% call ui::submit("Apply configuration") %}{% endcall %}{% endif %}
+    </form>
+
+    <div class="bg-container-inset rounded-xl p-4 overflow-x-auto">
+      <h2 class="text-sm text-gray-500 font-medium mb-4">Sample data from your uploaded CSV</h2>
+      <table class="min-w-full text-sm bg-container rounded-lg shadow-border-xs">
+        <thead><tr>{% for header in sample.headers.iter() %}<th class="px-3 py-2 font-medium text-left whitespace-nowrap">{{ header }}</th>{% endfor %}</tr></thead>
+        <tbody>{% for row in sample.rows.iter() %}<tr>{% for cell in row.iter() %}<td class="px-3 py-2 whitespace-nowrap">{{ cell }}</td>{% endfor %}</tr>{% endfor %}</tbody>
+      </table>
+    </div>
+  </div>
+</div>
+{% endif %}
+{% endblock %}

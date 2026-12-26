@@ -1,0 +1,16 @@
+<div class="rounded-xl bg-container-inset p-1">
+  <h3 class="uppercase text-secondary text-xs font-medium px-3 py-1.5">Sources</h3>
+  <ul class="bg-container shadow-border-xs rounded-lg divide-y divide-alpha-black-100">
+    {% if let Some((id, title)) = choices.pending %}
+    <li><a class="flex items-center justify-between p-4" data-turbo="false" href="/imports/{{ id }}"><span class="flex items-center gap-2 text-sm text-primary">{{ crate::web::ui::icon("loader", "w-5 h-5 text-warning") }} Resume {{ title }}</span>{{ crate::web::ui::icon("chevron-right", "w-5 h-5 fg-gray") }}</a></li>
+    {% endif %}
+    {% for (kind, text, icon) in choices.kinds.iter() %}
+    <li>
+      <form class="button_to" method="post" action="/imports" data-turbo="false">
+        <input type="hidden" name="import[type]" value="{{ kind }}"><input type="hidden" name="import[account_id]" value="{{ choices.account }}">
+        <button class="flex items-center justify-between p-4 w-full cursor-pointer"><span class="flex items-center gap-2 text-sm text-primary">{{ crate::web::ui::icon(icon, "w-5 h-5 fg-gray") }} {{ text }}</span>{{ crate::web::ui::icon("chevron-right", "w-5 h-5 fg-gray") }}</button>
+      </form>
+    </li>
+    {% endfor %}
+  </ul>
+</div>

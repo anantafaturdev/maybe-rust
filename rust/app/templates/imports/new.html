@@ -1,0 +1,10 @@
+{% extends "layouts/app.html" %}
+{% block content %}
+<div class="max-w-md mx-auto space-y-4">
+  <div>
+    <h1 class="text-xl font-medium text-primary">New import</h1>
+    <p class="text-sm text-secondary">Choose where the data comes from.</p>
+  </div>
+  {% include "imports/choices.html" %}
+</div>
+{% endblock %}

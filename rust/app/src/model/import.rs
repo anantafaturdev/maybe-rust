@@ -1,6 +1,7 @@
 //! Importing a CSV file, in the steps of the Rails app: upload, say which column is what, fix the rows that are wrong,
 //! say what the accounts, categories and tags in the file are, and publish. Publishing can be undone.
 
+use std::collections::hash_map::Entry as Slot;
 use std::collections::{BTreeSet, HashMap, HashSet};
 
 use jiff::civil::Date;
@@ -1159,11 +1160,13 @@ impl Import {
                     .get(&(Step::Account.name(), row.get("account").to_owned()))
                     .ok_or("an account is not assigned")?,
             };
-            if !accounts.contains_key(&account) {
-                let found = Account::find(db, self.family, account)?.ok_or("the account is gone")?;
-                accounts.insert(account, found);
-            }
-            let account = accounts.get(&account).ok_or("the account is gone")?;
+            let account = match accounts.entry(account) {
+                Slot::Occupied(known) => known.into_mut(),
+                Slot::Vacant(empty) => {
+                    let found = Account::find(db, self.family, account)?;
+                    empty.insert(found.ok_or("the account is gone")?)
+                }
+            };
             let date = parse_date(row.get("date"), self.setting("date_format"))
                 .ok_or("a date cannot be read")?;
             if self.kind == Type::Trade {

@@ -10,6 +10,7 @@ mod assets;
 mod budgets;
 mod categories;
 mod dashboard;
+mod imports;
 mod invitations;
 mod layout;
 mod live;
@@ -131,6 +132,8 @@ async fn run(db: Pool, secret: Secret, config: Config, storage: Storage) -> Resu
         .await
         .map_err(|error| Error::from(error).at(address))?;
     let address = listener.local_addr()?;
+    // After the port is ours, so that a second start of the app does not do the jobs of the first.
+    worker::start(app.clone())?;
     println!("listening on {address}, as {}", app.config.base_url);
 
     // Forms can only send GET and POST. `prepare` turns a POST into the method that the form means, which must
@@ -140,7 +143,6 @@ async fn run(db: Pool, secret: Secret, config: Config, storage: Storage) -> Resu
         .layer(from_fn(request::prepare))
         .layer(DefaultBodyLimit::max(request::MAX_UPLOAD))
         .into_make_service_with_connect_info::<SocketAddr>();
-    worker::start(app.clone())?;
     axum::serve(listener, service)
         .with_graceful_shutdown(async move {
             stop_signal().await;
@@ -242,7 +244,50 @@ fn routes() -> Router<Arc<App>> {
             on(GET, SignedIn(tags::deletion_page)),
         )
         .route("/tags/{id}/deletions", on(POST, SignedIn(tags::replace)))
-        .route("/imports", on(GET, SignedIn(settings::imports)))
+        .route(
+            "/imports",
+            on(GET, SignedIn(imports::index)).merge(on(POST, SignedIn(imports::create))),
+        )
+        .route("/imports/new", on(GET, SignedIn(imports::new)))
+        .route(
+            "/imports/{id}",
+            on(GET, SignedIn(imports::show_import)).merge(on(DELETE, SignedIn(imports::delete))),
+        )
+        .route(
+            "/imports/{id}/upload",
+            on(GET, SignedIn(imports::upload_page)).merge(on(PATCH, SignedIn(imports::upload))),
+        )
+        .route(
+            "/imports/{id}/upload/sample_csv",
+            on(GET, SignedIn(imports::sample_csv)),
+        )
+        .route(
+            "/imports/{id}/configuration",
+            on(GET, SignedIn(imports::configuration_page))
+                .merge(on(PATCH, SignedIn(imports::configure))),
+        )
+        .route(
+            "/imports/{id}/apply_template",
+            on(PUT, SignedIn(imports::apply_template)),
+        )
+        .route("/imports/{id}/clean", on(GET, SignedIn(imports::clean)))
+        .route(
+            "/imports/{id}/rows/{row}",
+            on(GET, SignedIn(imports::show_row)).merge(on(PATCH, SignedIn(imports::update_row))),
+        )
+        .route(
+            "/imports/{id}/confirm",
+            on(GET, SignedIn(imports::confirm_page)),
+        )
+        .route(
+            "/imports/{id}/mappings/{mapping}",
+            on(PATCH, SignedIn(imports::update_mapping)),
+        )
+        .route(
+            "/imports/{id}/publish",
+            on(POST, SignedIn(imports::publish)),
+        )
+        .route("/imports/{id}/revert", on(PUT, SignedIn(imports::revert)))
         .route(
             "/family_merchants",
             on(GET, SignedIn(tags::merchants)).merge(on(POST, SignedIn(tags::create_merchant))),

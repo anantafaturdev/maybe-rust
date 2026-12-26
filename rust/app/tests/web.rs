@@ -3,6 +3,8 @@
 
 #[path = "web/accounts.rs"]
 mod accounts;
+#[path = "web/imports.rs"]
+mod imports;
 #[path = "web/transactions.rs"]
 mod transactions;
 
@@ -59,6 +61,11 @@ impl Server {
     fn stop(&mut self) {
         let _ = self.process.kill();
         let _ = self.process.wait();
+    }
+
+    fn execute(&self, sql: &str) {
+        let db = Database::open(&self.file).unwrap();
+        db.writer.execute_batch(sql).unwrap();
     }
 
     /// One value from the database.
@@ -230,6 +237,11 @@ impl Browser {
     }
 
     fn send(&mut self, method: &str, path: &str, headers: &str, body: &str) -> Page {
+        let kind = "application/x-www-form-urlencoded";
+        self.send_as(method, path, headers, kind, body)
+    }
+
+    fn send_as(&mut self, method: &str, path: &str, headers: &str, kind: &str, body: &str) -> Page {
         let cookies: Vec<_> = self
             .cookies
             .iter()
@@ -239,7 +251,7 @@ impl Browser {
         write!(
             stream,
             "{method} {path} HTTP/1.1\r\nHost: maybe.test\r\nConnection: close\r\nCookie: {}\r\n{headers}\
-             Content-Type: application/x-www-form-urlencoded\r\nContent-Length: {}\r\n\r\n{body}",
+             Content-Type: {kind}\r\nContent-Length: {}\r\n\r\n{body}",
             cookies.join("; "),
             body.len()
         )

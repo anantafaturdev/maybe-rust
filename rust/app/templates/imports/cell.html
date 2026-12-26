@@ -1,0 +1,14 @@
+{# One row of the Clean page: every cell is a form of its own in a frame of its own. #}
+{% macro row(import, row) %}
+<div style="grid-template-columns: repeat({{ row.cells.len() }}, minmax(150px, 1fr));" class="grid divide-x divide-alpha-black-200">
+  {% for (field, value, problem) in row.cells.iter() %}
+  <turbo-frame id="cell_{{ row.id }}_{{ field }}"{% if !problem.is_empty() %} title="{{ problem }}"{% endif %}>
+    <form data-controller="auto-submit-form" action="/imports/{{ import.id }}/rows/{{ row.id }}" method="post">
+      <input type="hidden" name="_method" value="patch">
+      <input type="text" name="import_row[{{ field }}]" value="{{ value }}" aria-label="{{ crate::model::import::title(field) }}" data-auto-submit-form-target="auto"{% if import.status != "pending" %} disabled{% endif %}
+        class="w-full px-5 py-3 text-sm bg-transparent border-none focus:outline-none{% if !problem.is_empty() %} text-destructive bg-red-tint-10{% else %} text-primary{% endif %}">
+    </form>
+  </turbo-frame>
+  {% endfor %}
+</div>
+{% endmacro %}

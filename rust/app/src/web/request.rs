@@ -24,7 +24,6 @@ use axum::http::{HeaderMap, HeaderValue, Method, StatusCode};
 use axum::middleware::Next;
 use axum::response::{IntoResponse, Response};
 use axum::routing::{MethodFilter, MethodRouter};
-use serde_json::Value;
 use tokio::sync::OwnedSemaphorePermit;
 
 use super::App;
@@ -93,10 +92,6 @@ impl Drop for Upload {
     }
 }
 
-/// The body of a request of a program.
-#[derive(Clone)]
-pub struct Json(Arc<Value>);
-
 /// Runs before the address is looked up. Stops forms that another site sends in the name of the user, and
 /// reads the hidden `_method` field, because browsers cannot send PATCH, PUT and DELETE from a form.
 ///
@@ -110,11 +105,7 @@ pub async fn prepare(
     if request.method().is_safe() {
         return next.run(request).await;
     }
-    // Programs prove who they are with a header or with what they send, never with a cookie, so it does not
-    // matter which site they come from.
-    let path = request.uri().path();
-    let is_program = path.starts_with("/api/");
-    if !is_program && !is_own_site(request.headers()) {
+    if !is_own_site(request.headers()) {
         return (
             StatusCode::FORBIDDEN,
             "This form was sent from another site.",
@@ -127,26 +118,6 @@ pub async fn prepare(
         .and_then(|value| value.to_str().ok())
         .unwrap_or("")
         .to_owned();
-    if is_program && content_type.starts_with("application/json") {
-        let body = std::mem::take(request.body_mut());
-        let Ok(bytes) = to_bytes(body, MAX_FORM).await else {
-            return StatusCode::PAYLOAD_TOO_LARGE.into_response();
-        };
-        // Some programs name the type also when they send nothing.
-        if bytes.is_empty() {
-            return next.run(request).await;
-        }
-        let Ok(value) = serde_json::from_slice(&bytes) else {
-            return (
-                StatusCode::BAD_REQUEST,
-                [(CONTENT_TYPE, "application/json; charset=utf-8")],
-                r#"{"error":"bad_request","message":"The body is not JSON"}"#,
-            )
-                .into_response();
-        };
-        request.extensions_mut().insert(Json(Arc::new(value)));
-        return next.run(request).await;
-    }
     let is_simple = content_type.starts_with("application/x-www-form-urlencoded");
     let form = if is_simple || content_type.starts_with("multipart/form-data") {
         let length = request.headers().get(CONTENT_LENGTH);
@@ -357,7 +328,6 @@ pub struct Request {
     flash: Option<Flash>,
     next_flash: Option<Flash>,
     cookies: Vec<HeaderValue>,
-    json: Option<Json>,
     _turn: Option<Arc<OwnedSemaphorePermit>>,
 }
 
@@ -392,7 +362,6 @@ pub fn on(filter: MethodFilter, handler: Handler) -> MethodRouter<Arc<App>> {
                 flash: None,
                 next_flash: None,
                 cookies: Vec::new(),
-                json: parts.extensions.remove(),
                 _turn: form.turn,
             };
             let turn = match handler {
@@ -511,20 +480,10 @@ impl Request {
         self.param(name).unwrap_or("")
     }
 
-    /// What a program sent as JSON.
-    pub fn json(&self) -> Option<&Value> {
-        self.json.as_ref().map(|json| json.0.as_ref())
-    }
-
     /// A file from a form.
     pub fn file(&self, name: &str) -> Option<&Upload> {
         let found = self.files.iter().find(|(known, _)| known == name);
         found.map(|(_, upload)| upload.as_ref())
-    }
-
-    /// A header of the request, if it is text.
-    pub fn header(&self, name: &str) -> Option<&str> {
-        self.headers.get(name)?.to_str().ok()
     }
 
     /// All values of a field that can be sent several times.

@@ -70,10 +70,6 @@ With an AI service, people can ask questions about their data in a chat, and rul
 
 The chat sends the question, the last 20 messages and whatever the model looks up in the data of the household: accounts, balances, income, expenses and transactions.
 
-### API
-
-Programs use `/api/v1`, with the same addresses and answers as the Rails app: accounts, transactions, usage, chats and messages. They send a key from Settings, API Key, in the `X-Api-Key` header.
-
 ### Uploaded files and exports
 
 They are in the folder `storage` next to the database, or in the one that `STORAGE_DIR` names. Files are named as Rails names them, so the folder of the Rails app can be copied over.

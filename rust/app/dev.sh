@@ -48,7 +48,6 @@ import_demo() {
   (umask 077 && mkdir -p "$DIR/data")
   rm -f "$DIR/data/$1".sqlite3*
   ./target/release/app import --container "$STACK-db" --database input_demo "$DIR/data/$1.sqlite3" | tail -1
-  python3 -I ../reference/demo_keys.py "$DIR/data/$1.sqlite3"
 }
 
 # The app uses the real time, so the browser does too.

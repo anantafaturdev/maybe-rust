@@ -265,11 +265,7 @@ pub fn forgot(request: &mut Request) -> Result<Response> {
     let is_allowed = app
         .limits
         .hit(&network, RESETS_PER_NETWORK, 60 * MINUTE, time)
-        .allowed
-        && app
-            .limits
-            .hit(&address, RESET_EMAILS, valid_for, time)
-            .allowed;
+        && app.limits.hit(&address, RESET_EMAILS, valid_for, time);
     if !is_allowed {
         eprintln!("email not sent: too many password resets were asked for");
     } else if let Some(user) = app.db.read(|db| User::find_by_email(db, email))? {

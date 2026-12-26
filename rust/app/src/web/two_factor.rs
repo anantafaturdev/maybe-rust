@@ -104,7 +104,7 @@ pub fn check_code(request: &mut Request) -> Result<Response> {
     let counter = format!("code {}", user.id);
     // Counted before it is looked at, so that nobody gets more tries by sending them all at once.
     let time = clock::unix(clock::now());
-    if !app.limits.hit(&counter, TRIES, TEN_MINUTES, time).allowed {
+    if !app.limits.hit(&counter, TRIES, TEN_MINUTES, time) {
         return access::refuse(
             request,
             "Too many wrong codes. Please try again in ten minutes.",

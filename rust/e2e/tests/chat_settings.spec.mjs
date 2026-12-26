@@ -43,7 +43,7 @@ test.describe("AI chat", () => {
 });
 
 test("every settings page opens", async ({ usd: page }) => {
-  for (const path of ["/settings/profile", "/settings/preferences", "/settings/security", "/settings/api_key", "/settings/hosting", "/accounts", "/imports", "/tags", "/categories", "/rules", "/family_merchants"]) {
+  for (const path of ["/settings/profile", "/settings/preferences", "/settings/security", "/settings/hosting", "/accounts", "/imports", "/tags", "/categories", "/rules", "/family_merchants"]) {
     const response = await page.goto(path);
     expect(response.status(), path).toBe(200);
     await expect(page.getByRole("heading", { level: 1 }).first(), path).toBeVisible();
@@ -84,23 +84,6 @@ test("profile picture can be added and removed", async ({ page }) => {
   await page.locator("[data-profile-image-preview-target=clearBtn]").click();
   await page.getByRole("button", { name: "Save" }).click();
   await expect(picture).toHaveCount(0);
-});
-
-test("API key: create, use, revoke", async ({ page }) => {
-  await register(page);
-  await page.goto("/settings/api_key");
-  await page.getByRole("link", { name: "Create API Key" }).click();
-  await page.getByLabel("API Key Name").fill("Test key");
-  await page.getByText("Read Only").click();
-  await page.getByRole("button", { name: "Create API Key" }).click();
-  const key = (await page.locator("#api-key-display").innerText()).trim();
-  const call = () => page.request.get("/api/v1/accounts", { headers: { "X-Api-Key": key } });
-  expect((await call()).status()).toBe(200);
-  await page.goto("/settings/api_key");
-  await page.getByRole("button", { name: "Revoke Key" }).click();
-  await confirm(page);
-  await expect(page.getByText("Create Your API Key")).toBeVisible();
-  expect((await call()).status()).toBe(401);
 });
 
 test("reset the household, then delete the account", async ({ page }) => {

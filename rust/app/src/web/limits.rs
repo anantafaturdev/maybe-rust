@@ -15,18 +15,10 @@ struct Count {
     used: u32,
 }
 
-pub struct Hit {
-    pub allowed: bool,
-    pub used: u32,
-    pub remaining: u32,
-    /// Seconds until the count starts again.
-    pub reset: u64,
-}
-
 impl Limits {
-    /// Counts one more for `key`, unless the limit is reached. Periods start at full multiples of their length,
+    /// Counts one more for `key`, or returns false if the limit is reached. Periods start at full multiples of their length,
     /// such as at the full hour, like in the Rails app.
-    pub fn hit(&self, key: &str, limit: u32, period: u64, now: u64) -> Hit {
+    pub fn hit(&self, key: &str, limit: u32, period: u64, now: u64) -> bool {
         let mut counts = self.0.lock().unwrap_or_else(PoisonError::into_inner);
         if counts.len() >= MANY {
             counts.retain(|_, count| count.until > now);
@@ -42,12 +34,7 @@ impl Limits {
         if allowed {
             count.used += 1;
         }
-        Hit {
-            allowed,
-            used: count.used,
-            remaining: limit - count.used.min(limit),
-            reset: until - now,
-        }
+        allowed
     }
 
     /// Starts again for `key`.
@@ -72,11 +59,9 @@ mod tests {
     fn a_limit_holds_until_the_period_is_over() {
         let limits = Limits::default();
         let hit = |now| limits.hit("a", 2, 60, now);
-        assert_eq!((hit(61).remaining, hit(62).remaining), (1, 0));
-        let third = hit(100);
-        assert_eq!((third.allowed, third.used, third.reset), (false, 2, 20));
-        assert!(limits.hit("b", 2, 60, 100).allowed);
-        assert!(hit(120).allowed);
+        assert_eq!([hit(61), hit(62), hit(100)], [true, true, false]);
+        assert!(limits.hit("b", 2, 60, 100));
+        assert!(hit(120));
         assert_eq!((limits.used("a", 121), limits.used("a", 180)), (1, 0));
         limits.forget("a");
         assert_eq!(limits.used("a", 121), 0);

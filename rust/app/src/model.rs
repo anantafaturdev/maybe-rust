@@ -3,7 +3,6 @@
 
 pub mod account;
 pub mod activity;
-pub mod api_key;
 pub mod assistant;
 pub mod attachment;
 pub mod balance;

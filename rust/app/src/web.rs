@@ -4,8 +4,6 @@
 mod access;
 mod account_form;
 mod accounts;
-mod api;
-mod api_keys;
 mod assets;
 mod budgets;
 mod categories;
@@ -90,7 +88,7 @@ struct App {
     /// Wakes the thread that answers in the chat.
     chat_bell: worker::Bell,
     live: live::Live,
-    /// How often programs asked, and how often passwords and codes were guessed.
+    /// How often passwords and codes were guessed.
     limits: limits::Limits,
     /// One password is checked at a time. See `Handler::Password`.
     passwords: Arc<Semaphore>,
@@ -214,7 +212,6 @@ fn routes() -> Router<Arc<App>> {
         .merge(organising_routes())
         .merge(import_routes())
         .merge(chat_routes())
-        .merge(api_routes())
         .route(
             "/{*other}",
             on(
@@ -309,13 +306,6 @@ fn settings_routes() -> Router<Arc<App>> {
             "/users/{id}/profile_image",
             on(GET, Outside(settings::profile_image)),
         )
-        .route(
-            "/settings/api_key",
-            on(GET, SignedIn(api_keys::show_key))
-                .merge(on(POST, SignedIn(api_keys::create)))
-                .merge(on(DELETE, SignedIn(api_keys::revoke))),
-        )
-        .route("/settings/api_key/new", on(GET, SignedIn(api_keys::new)))
         .route(
             "/settings/hosting/clear_cache",
             on(DELETE, SignedIn(settings::clear_cache)),
@@ -652,48 +642,6 @@ fn chat_routes() -> Router<Arc<App>> {
         .route("/chats/{id}/edit", on(GET, SignedIn(chats::edit)))
         .route("/chats/{id}/retry", on(POST, SignedIn(chats::retry)))
         .route("/chats/{id}/messages", on(POST, SignedIn(chats::say)))
-}
-
-/// For programs, with a key.
-fn api_routes() -> Router<Arc<App>> {
-    Router::new()
-        .route("/api/v1/accounts", on(GET, Public(api::accounts)))
-        .route("/api/v1/usage", on(GET, Public(api::usage)))
-        .route(
-            "/api/v1/transactions",
-            on(GET, Public(api::transactions)).merge(on(POST, Public(api::create))),
-        )
-        .route(
-            "/api/v1/transactions/{id}",
-            on(GET, Public(api::show))
-                .merge(on(PUT.or(PATCH), Public(api::update)))
-                .merge(on(DELETE, Public(api::delete))),
-        )
-        .route(
-            "/api/v1/chats",
-            on(GET, Public(api::chats::index)).merge(on(POST, Public(api::chats::create))),
-        )
-        .route(
-            "/api/v1/chats/{id}",
-            on(GET, Public(api::chats::show))
-                .merge(on(PUT.or(PATCH), Public(api::chats::update)))
-                .merge(on(DELETE, Public(api::chats::delete))),
-        )
-        .route(
-            "/api/v1/chats/{chat_id}/messages",
-            on(POST, Public(api::chats::say)),
-        )
-        .route(
-            "/api/v1/chats/{chat_id}/messages/retry",
-            on(POST, Public(api::chats::retry)),
-        )
-        .route(
-            "/api/{*rest}",
-            on(
-                GET.or(POST).or(PUT).or(PATCH).or(DELETE),
-                Public(api::unknown),
-            ),
-        )
 }
 
 async fn stop_signal() {

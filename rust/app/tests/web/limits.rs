@@ -143,6 +143,37 @@ fn pages_open_while_many_people_sign_in() {
     );
 }
 
+/// Somebody else who saves for a long time, such as an import, does not hold up those who only read.
+#[test]
+fn reading_does_not_wait_for_saving() {
+    let server = Server::start("limit-saving", PEOPLE);
+    let mut admin = server.signed_in("admin@one.test");
+
+    let database = Database::open(&server.file).unwrap();
+    database.writer.execute_batch("BEGIN IMMEDIATE").unwrap();
+    // More of them than read at the same time, and fewer than there are threads.
+    let waiting: Vec<_> = (0..5)
+        .map(|number| {
+            let mut admin = admin.clone();
+            let name = format!("M{number}");
+            std::thread::spawn(move || {
+                admin.post("/family_merchants", &[("family_merchant[name]", &name)])
+            })
+        })
+        .collect();
+    std::thread::sleep(Duration::from_millis(300));
+    let start = Instant::now();
+    assert_eq!(server.browser().get("/sessions/new").status, 200);
+    assert_eq!(admin.get("/settings/security").status, 200);
+    let time = start.elapsed();
+    assert!(time < Duration::from_secs(1), "{time:?}");
+    database.writer.execute_batch("ROLLBACK").unwrap();
+    for thread in waiting {
+        assert_eq!(thread.join().unwrap().status, 303);
+    }
+    assert_eq!(server.value("SELECT count(*) FROM merchants"), 5);
+}
+
 /// The most memory that the process ever had, in KiB.
 fn peak(server: &Server) -> u64 {
     let status = fs::read_to_string(format!("/proc/{}/status", server.process.id())).unwrap();

@@ -100,6 +100,9 @@ pub fn serve(file: &Path, config: Config) -> Result<()> {
     database
         .check_writable()
         .map_err(|error| error.at(file.display()))?;
+    database
+        .use_write_ahead_log()
+        .map_err(|error| error.at(file.display()))?;
     database.add_app_tables()?;
     let db = Pool::new(database);
     // Rails leaves an account without balances until something in it changes. The import copies it like that.

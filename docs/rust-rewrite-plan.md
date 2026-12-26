@@ -351,7 +351,7 @@ Notes on the API:
 - [ ] Side by side for one month: every night, convert the latest live data, let the Rust app recalculate it, and report every difference. Its Gmail import only logs what it would create, and must find the same transactions (the runner is written: `rust/reference/side-by-side.sh`; not scheduled or run on live yet)
 - [ ] You use the Rust app on the copy and confirm the checklist
 - [x] New compose file and upgrade guide (`rust/app/compose.yaml`, `docs/hosting/rust.md`, one container and a SQLite volume)
-- [ ] Backup: replace the Postgres dump in the backup script with a SQLite copy made by `VACUUM INTO`, and test a restore (`rust/app/backup.sh` and `rust/app/backup_test.sh` ready and tested: 69 tables, 74,958 rows; the live `/root/production/backup.sh` is not changed yet)
+- [ ] Backup: replace the Postgres dump in the backup script with a SQLite copy made by `VACUUM INTO`, and test a restore (`rust/app/backup.sh` uses `app backup` inside the container and also saves the key, `storage/` and `gmail.json`; `rust/app/backup_test.sh` restores a backup of a running container, with changes that are only in the write-ahead log; the live `/root/production/backup.sh` is not changed yet)
 - [ ] Switch: stop the Rails app, run the importer one last time, compare every value, start the Rust app
 - [x] Final memory comparison with Phase 0: Rust app (image `maybe-rust`, dev memory-check) 8.6 MiB process / 3.3 MiB container at idle and 11.4 MiB / 4.6 MiB after 600 requests, against a 20 MiB target; Phase 0 live stack was about 600 MiB idle (`./dev.sh memory-check` passed)
 - [ ] Remove the Rails code and the old database, after your approval

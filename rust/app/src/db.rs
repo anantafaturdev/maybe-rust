@@ -23,15 +23,9 @@ pub struct Database {
 impl Database {
     /// Creates a new file with empty tables, readable only by its owner.
     pub fn create(path: &Path) -> Result<Self> {
-        OpenOptions::new()
-            .write(true)
-            .create_new(true)
-            .mode(0o600)
-            .open(path)
-            .map_err(|error| Error::from(error).at(path.display()))?;
+        new_private_file(path)?;
         let mut writer = connect(path, OpenFlags::SQLITE_OPEN_READ_WRITE)?;
-        writer
-            .pragma_update_and_check(None, "journal_mode", "wal", |row| row.get::<_, String>(0))?;
+        use_write_ahead_log(&writer)?;
         let transaction = writer.transaction()?;
         transaction.execute_batch(SCHEMA)?;
         transaction.execute_batch(APP_SCHEMA)?;
@@ -43,6 +37,11 @@ impl Database {
         let writer = connect(path, OpenFlags::SQLITE_OPEN_READ_WRITE)
             .map_err(|error| error.at(path.display()))?;
         Self::with_readers(path, writer)
+    }
+
+    /// Lets others read while something is saved. The file remembers it, but a copy made by `backup` does not have it.
+    pub fn use_write_ahead_log(&self) -> Result<()> {
+        use_write_ahead_log(&self.writer)
     }
 
     /// Adds the tables that this version of the app has and the file does not.
@@ -77,6 +76,53 @@ impl Database {
         }
         self.writer.close().map_err(|(_, error)| error)?;
         Ok(())
+    }
+}
+
+/// Writes everything that is saved in `source` into the new file `target`, which only its owner can read. Works while
+/// the app uses the database, also for what is not in the main file yet. A plain copy of the main file misses that.
+pub fn backup(source: &Path, target: &Path) -> Result<()> {
+    let db = connect(source, OpenFlags::SQLITE_OPEN_READ_ONLY)
+        .map_err(|error| error.at(source.display()))?;
+    // SQLite writes into an existing file only if it is empty, and would let everybody read a new one.
+    new_private_file(target)?;
+    let made = (|| {
+        db.execute(
+            "VACUUM INTO ?",
+            [target
+                .to_str()
+                .ok_or("the name of the backup is not text")?],
+        )?;
+        let copy = connect(target, OpenFlags::SQLITE_OPEN_READ_ONLY)?;
+        let state: String = copy.query_row("PRAGMA integrity_check(1)", [], |row| row.get(0))?;
+        if state != "ok" {
+            return Err(Error::Message(format!("the backup is damaged: {state}")));
+        }
+        Ok(())
+    })();
+    if made.is_err() {
+        let _ = std::fs::remove_file(target);
+    }
+    made
+}
+
+fn new_private_file(path: &Path) -> Result<()> {
+    OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .mode(0o600)
+        .open(path)
+        .map(|_| ())
+        .map_err(|error| Error::from(error).at(path.display()))
+}
+
+fn use_write_ahead_log(writer: &Connection) -> Result<()> {
+    let mode: String =
+        writer.pragma_update_and_check(None, "journal_mode", "wal", |row| row.get(0))?;
+    if mode == "wal" {
+        Ok(())
+    } else {
+        Err("this file cannot use a write-ahead log".into())
     }
 }
 

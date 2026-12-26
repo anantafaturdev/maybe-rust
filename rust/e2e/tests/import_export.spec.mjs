@@ -92,7 +92,8 @@ test("import trades", async ({ page }) => {
   await publish(page, ["Assign your accounts"], choose(page, "Broker"));
   await page.goto("/accounts");
   await page.locator("main").getByRole("link", { name: "Broker" }).click();
-  await expect(page.locator("main")).toContainText("ACME");
+  await expect(page.locator("main").getByText("Imported item")).toHaveCount(2);
+  await expect(page.locator("main")).toContainText(/Holdings\s*\$78/); // 6 shares left, at the last price of 13
 });
 
 test("import accounts", async ({ page }) => {

@@ -3,10 +3,11 @@
 
 mod demo;
 
-use app::db::Database;
+use app::db::{Database, Pool};
 use app::id::Id;
 use app::import::import;
 use app::model::account::Account;
+use app::model::balance;
 use app::model::balance_sheet::BalanceSheet;
 use app::model::cashflow::Cashflow;
 use app::model::family::Family;
@@ -66,8 +67,14 @@ fn numbers_are_those_of_the_balances() {
     let Some(source) = demo::demo() else { return };
     let file = demo::new_file("dashboard.sqlite3");
     assert!(import(&source, &file).unwrap().passed());
-    let db = Database::open(&file).unwrap().writer;
     let today = TODAY.parse().unwrap();
+    // Without the balances that Rails calculated.
+    let db = Database::open(&file).unwrap();
+    db.writer.execute_batch("DELETE FROM balances").unwrap();
+    let db = Pool::new(db);
+    assert_eq!(balance::update_all(&db, today, true).unwrap().new, 31_368);
+    drop(db);
+    let db = Database::open(&file).unwrap().writer;
 
     for expected in &EXPECTED {
         let sql = "SELECT id FROM families WHERE name = ?";

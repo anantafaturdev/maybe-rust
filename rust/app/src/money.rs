@@ -4,7 +4,7 @@ use std::fmt;
 use std::iter::Sum;
 use std::ops::{Add, Neg, Sub};
 
-use rusqlite::types::{FromSql, FromSqlError, FromSqlResult, ValueRef};
+use rusqlite::types::{Assign, FromSql, FromSqlError, FromSqlResult, ToSql, ValueRef};
 
 use crate::error::Result;
 
@@ -55,6 +55,15 @@ impl FromSql for Rate {
 impl FromSql for Amount {
     fn column_result(value: ValueRef<'_>) -> FromSqlResult<Self> {
         Ok(Self(i128::from(value.as_i64()?) * Rate::ONE.0))
+    }
+}
+
+/// Rounded, as Postgres does when it stores a number with more decimals.
+impl ToSql for Amount {
+    fn to_sql(&self, place: Assign<'_>) -> rusqlite::Result<()> {
+        let units = i64::try_from(self.round().0 / Rate::ONE.0)
+            .map_err(|error| rusqlite::Error::ToSqlConversionFailure(error.into()))?;
+        units.to_sql(place)
     }
 }
 
@@ -242,6 +251,21 @@ mod tests {
         );
         let dutch = Currency::new("EUR", "nl");
         assert_eq!(stored(12_345_600).format(&dutch), "€ 1.234,56");
+    }
+
+    #[test]
+    fn amounts_are_stored_in_ten_thousandths() {
+        let db = rusqlite::Connection::open_in_memory().unwrap();
+        let store = |amount: Amount| db.query_row("SELECT ?", [amount], |row| row.get::<_, i64>(0));
+        for units in [0, 1, -1, 12_345_678, i64::MAX, i64::MIN] {
+            assert_eq!(store(stored(units)).unwrap(), units);
+        }
+        // 0.00015 and 0.00014, so half is rounded away from zero.
+        let rate = |text| Rate::parse(text).unwrap();
+        assert_eq!(store(stored(1).times(rate("1.5")).unwrap()).unwrap(), 2);
+        assert_eq!(store(stored(-1).times(rate("1.5")).unwrap()).unwrap(), -2);
+        assert_eq!(store(stored(1).times(rate("1.4")).unwrap()).unwrap(), 1);
+        assert!(store(stored(i64::MAX) + stored(1)).is_err());
     }
 
     #[test]

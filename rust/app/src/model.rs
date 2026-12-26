@@ -16,6 +16,7 @@ pub mod entry;
 pub mod exchange_rate;
 pub mod export;
 pub mod family;
+pub mod gmail;
 pub mod holding;
 pub mod household;
 pub mod import;

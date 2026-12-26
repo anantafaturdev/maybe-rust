@@ -1,0 +1,20 @@
+Message-ID: <shop@example.test>
+From: =?utf-8?Q?Shop?= <info@shop.example>
+To: me@example.test
+Subject: =?utf-8?B?WW91ciBwYXltZW50IGhhcyBiZWVuIGNvbmZpcm1lZA==?=
+Date: Wed, 16 Dec 2026 00:40:19 +0700
+MIME-Version: 1.0
+Content-Type: text/html; charset=utf-8
+Content-Transfer-Encoding: quoted-printable
+
+<html><body><table>
+<tr><td>Payment Method:</td><td>Credit/Debit Card</td></tr>
+<tr><td>Seller:</td><td>sunny &amp; co</td></tr>
+<tr><td>Payment Date:</td><td>16 Dec 2026 00:40:19</td></tr>
+<tr><td>Total Paid:</td><td>Rp 106,400</td></tr>
+</table>
+<p>ORDER DETAILS</p>
+<p>1. Face wash=20100ml</p>
+<p>2. Towel</p>
+<p>Subtotal</p>
+</body></html>

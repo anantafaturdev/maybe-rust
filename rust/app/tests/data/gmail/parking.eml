@@ -1,0 +1,10 @@
+Message-ID: <parking@example.test>
+From: noreply@bank.example
+To: me@example.test
+Subject: QR Payment Successful
+Date: Tue, 15 Dec 2026 09:00:00 +0700
+Content-Type: text/plain; charset=utf-8
+
+Time: 15-12-2026 09:00 (WIB)
+Merchant: Parking Stall 7
+Jumlah: Rp5.000,50

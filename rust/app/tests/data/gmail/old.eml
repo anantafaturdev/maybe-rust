@@ -1,0 +1,10 @@
+Message-ID: <old@example.test>
+From: noreply@bank.example
+To: me@example.test
+Subject: QR Payment Successful
+Date: Sun, 01 Nov 2026 07:00:00 +0700
+Content-Type: text/plain; charset=utf-8
+
+Time: 01-11-2026 07:00 (WIB)
+Merchant: LONG AGO
+Jumlah: Rp1.000

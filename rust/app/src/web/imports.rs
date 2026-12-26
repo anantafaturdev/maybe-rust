@@ -1,5 +1,6 @@
 //! The pages of a CSV import: upload, configure, clean, assign, publish, and the list of imports.
 
+use std::borrow::Cow;
 use std::fs;
 
 use askama::Template;
@@ -387,8 +388,8 @@ pub fn upload(request: &mut Request, current: &Current) -> Result<Response> {
             return redirect(&path(&import, ""));
         }
         let text = match request.file("import[csv_file]") {
-            Some(file) => String::from_utf8(fs::read(&file.path)?).unwrap_or_default(),
-            None => request.text("import[raw_file_str]").to_owned(),
+            Some(file) => Cow::from(String::from_utf8(fs::read(&file.path)?).unwrap_or_default()),
+            None => Cow::from(request.text("import[raw_file_str]")),
         };
         let separator = if request.text("import[col_sep]") == ";" {
             ';'
@@ -396,6 +397,7 @@ pub fn upload(request: &mut Request, current: &Current) -> Result<Response> {
             ','
         };
         if !import::is_usable(&text, separator) {
+            drop(text);
             return show_upload(request, current, &import, true);
         }
         let account = request.text("import[account_id]").parse::<Id>().ok();
@@ -406,6 +408,7 @@ pub fn upload(request: &mut Request, current: &Current) -> Result<Response> {
             };
             import.upload(db, &text, separator, account)
         })?;
+        drop(text);
         request.notice("CSV uploaded successfully.");
         redirect(&path(&import, "/configuration?template_hint=true"))
     })

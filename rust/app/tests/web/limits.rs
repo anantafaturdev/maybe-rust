@@ -142,3 +142,73 @@ fn pages_open_while_many_people_sign_in() {
         "the page took {page:?}, all sign-ins {all:?}"
     );
 }
+
+/// The most memory that the process ever had, in KiB.
+fn peak(server: &Server) -> u64 {
+    let status = fs::read_to_string(format!("/proc/{}/status", server.process.id())).unwrap();
+    let line = status
+        .lines()
+        .find(|line| line.starts_with("VmHWM"))
+        .unwrap();
+    line.split_whitespace().nth(1).unwrap().parse().unwrap()
+}
+
+#[test]
+fn large_forms_of_strangers_are_not_kept() {
+    let server = Server::start("limit-bodies", PEOPLE);
+    server.browser().get("/sessions/new");
+    let before = peak(&server);
+    let multipart = "multipart/form-data; boundary=line";
+    let simple = "application/x-www-form-urlencoded";
+    let strangers: Vec<_> = (0..8)
+        .map(|number| {
+            let mut browser = server.browser();
+            // Not signed by us.
+            browser.cookies.insert("session_token".into(), "30-00".into());
+            std::thread::spawn(move || {
+                let kind = if number % 2 == 0 { multipart } else { simple };
+                let body = format!(
+                    "--line\r\nContent-Disposition: form-data; name=\"import[raw_file_str]\"\r\n\r\n{}\r\n--line--\r\n",
+                    "a".repeat(8 * 1024 * 1024)
+                );
+                let path = format!("/imports/{ADMIN_ID}/upload");
+                let status = browser.send_as("POST", &path, "", kind, &body).status;
+                assert_eq!(status, 413);
+            })
+        })
+        .collect();
+    for stranger in strangers {
+        stranger.join().unwrap();
+    }
+    let more = peak(&server) - before;
+    assert!(more < 10 * 1024, "{more} KiB more");
+
+    // Whoever is signed in can only send a large form where it has a file.
+    let mut browser = server.signed_in("admin@one.test");
+    let body = format!("tag[name]={}", "a".repeat(100_000));
+    assert_eq!(browser.send("POST", "/tags", "", &body).status, 413);
+}
+
+#[test]
+fn large_forms_wait_for_each_other() {
+    let server = Server::start("limit-uploads", &format!("{PEOPLE}{ACCOUNTS}"));
+    let mut browser = server.signed_in("admin@one.test");
+    let text = format!("Date,Amount\n{}", "2026-12-01,-1\n".repeat(200_000));
+    let uploads: Vec<_> = (0..4)
+        .map(|_| {
+            let page = browser.post("/imports", &[("import[type]", "TransactionImport")]);
+            let (mut browser, text) = (browser.clone(), text.clone());
+            std::thread::spawn(move || {
+                browser.post(
+                    &page.location,
+                    &[("_method", "patch"), ("import[raw_file_str]", &text)],
+                )
+            })
+        })
+        .collect();
+    for upload in uploads {
+        assert!(upload.join().unwrap().location.contains("/configuration"));
+    }
+    let peak = peak(&server);
+    assert!(peak < 90 * 1024, "{peak} KiB");
+}

@@ -1,4 +1,4 @@
-//! How often a program may ask within a period. Counted in memory, so a restart starts again.
+//! How often somebody may ask, or guess, within a period. Counted in memory, so a restart starts again.
 
 use std::collections::HashMap;
 use std::sync::{Mutex, PoisonError};
@@ -50,6 +50,12 @@ impl Limits {
         }
     }
 
+    /// Starts again for `key`.
+    pub fn forget(&self, key: &str) {
+        let mut counts = self.0.lock().unwrap_or_else(PoisonError::into_inner);
+        counts.remove(key);
+    }
+
     /// What was counted, without counting.
     pub fn used(&self, key: &str, now: u64) -> u32 {
         let counts = self.0.lock().unwrap_or_else(PoisonError::into_inner);
@@ -72,5 +78,7 @@ mod tests {
         assert!(limits.hit("b", 2, 60, 100).allowed);
         assert!(hit(120).allowed);
         assert_eq!((limits.used("a", 121), limits.used("a", 180)), (1, 0));
+        limits.forget("a");
+        assert_eq!(limits.used("a", 121), 0);
     }
 }

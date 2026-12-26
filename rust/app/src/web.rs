@@ -50,6 +50,7 @@ use axum::routing::MethodFilter;
 use tokio::net::TcpListener;
 use tokio::runtime::{Builder, Handle};
 use tokio::signal::unix::{SignalKind, signal};
+use tokio::sync::Semaphore;
 
 use crate::ai::Ai;
 use crate::auth::token::Secret;
@@ -84,8 +85,10 @@ struct App {
     /// Wakes the thread that answers in the chat.
     chat_bell: worker::Bell,
     live: live::Live,
-    /// How often programs asked.
+    /// How often programs asked, and how often passwords and codes were guessed.
     limits: limits::Limits,
+    /// One password is checked at a time. See `Handler::Password`.
+    passwords: Arc<Semaphore>,
 }
 
 /// Runs until the process is asked to stop. Creates the database file if there is none.
@@ -162,6 +165,7 @@ async fn run(
         chat_bell: worker::Bell::default(),
         live: live::Live::default(),
         limits: limits::Limits::default(),
+        passwords: Arc::new(Semaphore::new(1)),
         config,
     });
     let listener = TcpListener::bind(address)
@@ -189,7 +193,7 @@ async fn run(
 }
 
 fn routes() -> Router<Arc<App>> {
-    use Handler::{Public, SignedIn};
+    use Handler::{Password, Public, SignedIn};
     const GET: MethodFilter = MethodFilter::GET;
     const POST: MethodFilter = MethodFilter::POST;
     const PUT: MethodFilter = MethodFilter::PUT;
@@ -453,15 +457,15 @@ fn routes() -> Router<Arc<App>> {
         )
         .route("/current_session", on(PUT, SignedIn(layout::save_tab)))
         .route("/sessions/new", on(GET, Public(access::sign_in_page)))
-        .route("/sessions", on(POST, Public(access::sign_in)))
+        .route("/sessions", on(POST, Password(access::sign_in)))
         .route("/sessions/{id}", on(DELETE, SignedIn(access::sign_out)))
         .route("/registration/new", on(GET, Public(access::sign_up_page)))
-        .route("/registration", on(POST, Public(access::sign_up)))
+        .route("/registration", on(POST, Password(access::sign_up)))
         .route("/password_reset/new", on(GET, Public(access::forgot_page)))
         .route("/password_reset/edit", on(GET, Public(access::reset_page)))
         .route(
             "/password_reset",
-            on(POST, Public(access::forgot)).merge(on(PATCH, Public(access::reset))),
+            on(POST, Public(access::forgot)).merge(on(PATCH, Password(access::reset))),
         )
         .route(
             "/email_confirmation/new",

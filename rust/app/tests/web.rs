@@ -15,6 +15,8 @@ mod chats;
 mod gmail;
 #[path = "web/imports.rs"]
 mod imports;
+#[path = "web/limits.rs"]
+mod limits;
 #[path = "web/storage.rs"]
 mod storage;
 #[path = "web/transactions.rs"]

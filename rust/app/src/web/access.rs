@@ -9,6 +9,7 @@ use axum::response::Response;
 use super::request::{Current, Request, redirect};
 use super::ui::{Page, sentence, show, show_problems, show_with};
 use crate::auth::{password, token::Purpose};
+use crate::clock;
 use crate::error::Result;
 use crate::id::Id;
 use crate::model::family::Family;
@@ -18,6 +19,14 @@ use crate::model::{session, setting};
 
 const RESET_LINK_VALID_FOR: Duration = Duration::from_secs(15 * 60);
 const CONFIRMATION_VALID_FOR: Duration = Duration::from_secs(24 * 60 * 60);
+/// Wrong passwords in a minute, from one network and for one email address. The second also stops somebody who guesses
+/// from many networks. While that goes on, the owner of the address cannot sign in either, but stays signed in where
+/// they are.
+const WRONG_PASSWORDS: u32 = 10;
+const MINUTE: u64 = 60;
+/// Emails with a reset link to one address while a link is valid, and asked for by one network in an hour.
+const RESET_EMAILS: u32 = 3;
+const RESETS_PER_NETWORK: u32 = 20;
 const TAKEN: &str = "Email has already been taken";
 
 #[derive(Template)]
@@ -69,9 +78,24 @@ pub fn sign_in_page(request: &mut Request) -> Result<Response> {
     show(&SignIn { page, email: "" })
 }
 
+/// Runs for one request at a time, so that nobody gets more guesses by sending them all at once.
 pub fn sign_in(request: &mut Request) -> Result<Response> {
+    let app = request.app.clone();
     let email = request.text("email");
-    let user = request.app.db.read(|db| User::find_by_email(db, email))?;
+    let time = clock::unix(clock::now());
+    // Not the address itself, because it can be long and is private.
+    let counters = [
+        format!("sign in {}", request.network()),
+        format!(
+            "sign in as {}",
+            app.secret.fingerprint(&user::normalize_email(email))
+        ),
+    ];
+    let is_blocked = |key: &String| app.limits.used(key, time) >= WRONG_PASSWORDS;
+    if counters.iter().any(is_blocked) {
+        return refuse(request, "Too many attempts. Please try again in a minute.");
+    }
+    let user = app.db.read(|db| User::find_by_email(db, email))?;
     let hash = user.as_ref().and_then(|user| user.password_hash.as_deref());
     let is_right = password::verify(request.text("password"), hash);
     match user.filter(|_| is_right) {
@@ -81,6 +105,9 @@ pub fn sign_in(request: &mut Request) -> Result<Response> {
         }
         Some(user) => start_session(request, user.id),
         None => {
+            for key in &counters {
+                app.limits.hit(key, WRONG_PASSWORDS, MINUTE, time);
+            }
             request.alert_now("Invalid email or password.");
             show_problems(&SignIn {
                 page: request.page(None),
@@ -88,6 +115,18 @@ pub fn sign_in(request: &mut Request) -> Result<Response> {
             })
         }
     }
+}
+
+/// The sign-in page again, for somebody who guessed too often.
+pub fn refuse(request: &mut Request, why: &str) -> Result<Response> {
+    request.alert_now(why);
+    show_with(
+        StatusCode::TOO_MANY_REQUESTS,
+        &SignIn {
+            page: request.page(None),
+            email: request.text("email"),
+        },
+    )
 }
 
 /// The last step of every way to sign in.
@@ -214,7 +253,26 @@ pub fn forgot_page(request: &mut Request) -> Result<Response> {
 pub fn forgot(request: &mut Request) -> Result<Response> {
     let app = &request.app;
     let email = request.text("email");
-    if let Some(user) = app.db.read(|db| User::find_by_email(db, email))? {
+    let time = clock::unix(clock::now());
+    let network = format!("reset {}", request.network());
+    let address = format!(
+        "reset for {}",
+        app.secret.fingerprint(&user::normalize_email(email))
+    );
+    let valid_for = RESET_LINK_VALID_FOR.as_secs();
+    // Counted also when nobody has this address. Whoever asks too often is not told, because the last email is
+    // still there.
+    let is_allowed = app
+        .limits
+        .hit(&network, RESETS_PER_NETWORK, 60 * MINUTE, time)
+        .allowed
+        && app
+            .limits
+            .hit(&address, RESET_EMAILS, valid_for, time)
+            .allowed;
+    if !is_allowed {
+        eprintln!("email not sent: too many password resets were asked for");
+    } else if let Some(user) = app.db.read(|db| User::find_by_email(db, email))? {
         let purpose = Purpose::PasswordReset;
         let token = link_token(request, purpose, &user, RESET_LINK_VALID_FOR);
         let link = format!("{}/password_reset/edit?token={token}", app.config.base_url);

@@ -3,6 +3,7 @@
 //   https://api.coingecko.com, https://query1.finance.yahoo.com   prices
 //   http://fakes:8080/v1/chat/completions                         AI chat (streaming)
 //   http://fakes:8080/v1/responses                                AI categories and merchants
+//   http://fakes:8080/link/token/create and the like               Plaid, for the Rust app
 //   fakes:2525                                                    receives email
 //   http://fakes:8080/_test/...                                   lets tests read what arrived
 import { readFileSync } from "node:fs";
@@ -99,6 +100,13 @@ function responses(body, res) {
   });
 }
 
+// Plaid answers as recorded for the tests of the Rust app.
+function plaid(pathname, res) {
+  if (pathname === "/item/remove") return json(res, {});
+  const name = pathname.slice(1).replaceAll("/", "_");
+  return json(res, JSON.parse(readFileSync(`/fakes/plaid/${name}.json`, "utf8")));
+}
+
 async function handle(req, res) {
   const { pathname } = new URL(req.url, "http://fakes");
 
@@ -114,6 +122,8 @@ async function handle(req, res) {
     failing.add(pathname.split("/").at(-1));
     return json(res, [...failing]);
   }
+
+  if (req.method === "POST" && /^\/(link|item|institutions|accounts|transactions|investments|liabilities)\//.test(pathname)) return plaid(pathname, res);
 
   if (req.method === "POST" && pathname.startsWith("/v1/")) {
     const body = JSON.parse(await readBody(req));

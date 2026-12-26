@@ -3,6 +3,8 @@
 
 #[path = "web/accounts.rs"]
 mod accounts;
+#[path = "web/transactions.rs"]
+mod transactions;
 
 use std::collections::BTreeMap;
 use std::fs;

@@ -1,8 +1,8 @@
 {% import "ui.html" as ui %}
 {# Dialogs in the middle of the page and at its right side. Each is the content of the frame with the same name. #}
-{% macro modal(title, reload = false) %}
+{% macro modal(title, reload = false, keep_open = false) %}
 <turbo-frame id="modal">
-  <dialog class="w-full h-full bg-transparent theme-dark:backdrop:bg-alpha-black-900 backdrop:bg-overlay lg:p-1" data-controller="DS--dialog hotkey" data-DS--dialog-auto-open-value="true" data-DS--dialog-reload-on-close-value="{{ reload }}" data-action="mousedown->DS--dialog#clickOutside" data-hotkey="esc:DS--dialog#close">
+  <dialog class="w-full h-full bg-transparent theme-dark:backdrop:bg-alpha-black-900 backdrop:bg-overlay lg:p-1" data-controller="DS--dialog hotkey" data-DS--dialog-auto-open-value="true" data-DS--dialog-reload-on-close-value="{{ reload }}"{% if !keep_open %} data-action="mousedown->DS--dialog#clickOutside"{% endif %} data-hotkey="esc:DS--dialog#close">
     <div class="flex h-full w-full items-center justify-center">
       <div class="flex flex-col bg-container rounded-xl shadow-border-xs mx-3 lg:mx-0 w-full overflow-hidden max-h-full lg:max-w-[550px]" data-DS--dialog-target="content">
         <div class="grow overflow-y-auto py-4 space-y-4 flex flex-col">
@@ -19,8 +19,8 @@
 {% endmacro %}
 
 {# The content starts with a header. #}
-{% macro drawer() %}
-<turbo-frame id="drawer">
+{% macro drawer(frame = "drawer") %}
+<turbo-frame id="{{ frame }}">
   <dialog class="w-full h-full bg-transparent theme-dark:backdrop:bg-alpha-black-900 backdrop:bg-overlay lg:p-3" data-controller="DS--dialog hotkey" data-DS--dialog-auto-open-value="true" data-DS--dialog-reload-on-close-value="false" data-action="mousedown->DS--dialog#clickOutside" data-hotkey="esc:DS--dialog#close">
     <div class="flex h-full w-full items-end justify-end">
       <div class="flex flex-col bg-container rounded-xl shadow-border-xs mx-3 lg:mx-0 w-full overflow-hidden lg:w-[550px] h-full" data-DS--dialog-target="content">

@@ -1,0 +1,45 @@
+{% import "ui.html" as ui %}
+{% import "dialogs.html" as dialogs %}
+{% import "transactions/parts.html" as parts %}
+{% let path = format!("/transactions/{}", self.entry.id) %}
+{% let disabled = self.disabled() %}
+{% call dialogs::drawer() %}
+{% include "transactions/header.html" %}
+{% call ui::error(problem) %}{% endcall %}
+{% call dialogs::section("Overview", true) %}
+<form class="space-y-2" action="{{ path }}" method="post" data-controller="auto-submit-form">
+  <input type="hidden" name="_method" value="patch">
+  {% call ui::field("entry_name", "entry[name]", "text", "Name", entry.name, true, "data-auto-submit-form-target='auto'") %}{% endcall %}
+  {% call ui::field("entry_date", "entry[date]", "date", "Date", entry.date, true, format!("max='{}' data-auto-submit-form-target='auto' {disabled}", self.today)) %}{% endcall %}
+  {% if !is_transfer %}
+  <div class="flex items-center gap-2">
+    <div class="w-1/3">{% call ui::select("entry_nature", "entry[nature]", "Type", NATURES, &self.nature(), format!("data-auto-submit-form-target='auto' {disabled}")) %}{% endcall %}</div>
+    <div class="w-2/3">{% call ui::money_field("entry_amount", "entry[amount]", "entry[currency]", "Amount", self.amount(), currency, true, entry.is_linked, format!("data-auto-submit-form-target='auto' {disabled}"), "100", "data-auto-submit-form-target='auto'") %}{% endcall %}</div>
+  </div>
+  {% call ui::choice("entry_category_id", "entry[category_id]", "Category", categories, category.as_slice(), "Uncategorized", false, "data-auto-submit-form-target='auto'") %}{% endcall %}
+  {% endif %}
+</form>
+{% endcall %}
+{% call dialogs::section("Details") %}
+<form class="space-y-2" action="{{ path }}" method="post" data-controller="auto-submit-form">
+  <input type="hidden" name="_method" value="patch">
+  {% if !is_transfer %}
+  {% call ui::field("entry_account", "", "text", "Account", account.name, false, "disabled") %}{% endcall %}
+  {% call ui::choice("entry_merchant_id", "entry[merchant_id]", "Merchant", merchants, merchant.as_slice(), "None", false, "data-auto-submit-form-target='auto'") %}{% endcall %}
+  {% call ui::choices("entry_tag_ids", "entry[tag_ids][]", "Tags", tags, chosen_tags.as_slice(), "data-auto-submit-form-target='auto'") %}{% endcall %}
+  {% endif %}
+  {% call ui::notes_field("entry_notes", "entry[notes]", "Notes", "Enter a note", entry.notes) %}{% endcall %}
+</form>
+{% endcall %}
+{% call dialogs::section("Settings") %}
+{% call parts::setting(path, "entry_excluded", "entry[excluded]", "Exclude", "Excluded transactions will be removed from budgeting calculations and reports.", entry.excluded) %}{% endcall %}
+{% if !is_transfer %}
+{% call parts::setting(path, "entry_one_time", "entry[one_time]", self.one_time(), "One-time transactions will be excluded from certain budgeting calculations and reports to help you see what's really important.", is_one_time) %}{% endcall %}
+<div class="flex items-center justify-between gap-4 p-3">
+  <div class="text-sm space-y-1"><h4 class="text-primary">Transfer or Debt Payment?</h4><p class="text-secondary">Transfers and payments are special types of transactions that indicate money movement between 2 accounts.</p></div>
+  <a class="font-medium whitespace-nowrap inline-flex items-center gap-1 rounded-lg px-3 py-2 text-sm text-primary border border-secondary hover:bg-surface-hover" data-turbo-frame="modal" href="{{ path }}/transfer_match/new">{{ crate::web::ui::icon("arrow-left-right", "w-5 h-5 fg-gray") }} Open matcher</a>
+</div>
+{% endif %}
+{% call ui::delete_section("Delete transaction", "This will permanently delete the transaction, affect your historical balances, and cannot be undone.", path, crate::web::ui::confirm_delete("transaction")) %}{% endcall %}
+{% endcall %}
+{% endcall %}

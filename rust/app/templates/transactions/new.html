@@ -1,0 +1,29 @@
+{% import "ui.html" as ui %}
+{% import "dialogs.html" as dialogs %}
+{% import "transactions/parts.html" as parts %}
+{% call dialogs::modal("New transaction", false, true) %}
+{% call ui::error(problem) %}{% endcall %}
+<form class="space-y-4" action="/transactions{% if let Some(account) = account %}?account_id={{ account.id }}{% endif %}" method="post">
+  {% call parts::tabs(self.open_tab(), self.tab("outflow"), self.tab("inflow")) %}{% endcall %}
+  <input type="hidden" name="entry[nature]" value="{{ self.nature() }}">
+  <section class="space-y-2" data-controller="date-shortcuts amount-paste">
+    {% call ui::field("entry_name", "entry[name]", "text", "Description", self.typed("name"), true, "placeholder='Describe transaction'") %}{% endcall %}
+    {% if let Some(account) = account %}<input type="hidden" name="entry[account_id]" value="{{ account.id }}">
+    {% else %}{% let chosen_1 = self.chosen("entry[account_id]") %}{% call ui::choice("entry_account_id", "entry[account_id]", "Account", accounts, chosen_1.as_slice(), "Select an Account", true) %}{% endcall %}{% endif %}
+    {% call ui::field("entry_amount", "entry[amount]", "text", "Amount (Rp)", self.typed("amount"), true, "inputmode='decimal' autocomplete='off' placeholder='100'") %}{% endcall %}
+    {% let chosen_2 = self.chosen("entry[category_id]") %}{% call ui::choice("entry_category_id", "entry[category_id]", "Category", categories, chosen_2.as_slice(), "Select a Category") %}{% endcall %}
+    {% call ui::field("entry_date", "entry[date]", "date", "Date", self.date(), true, format!("max='{}' data-date-shortcuts-target='date' data-action='change->date-shortcuts#handleChange'", self.today)) %}{% endcall %}
+    <div class="flex gap-1 mt-1">
+      {% for (value, text) in [("2_days_ago", "2 days ago"), ("1_day_ago", "1 day ago"), ("today", "Today")] %}<button type="button" data-action="click->date-shortcuts#handleClick" data-value="{{ value }}" class="px-2 py-1 text-sm rounded bg-gray-100 hover:bg-gray-200 theme-dark:bg-gray-700 theme-dark:hover:bg-gray-600">{{ text }}</button>
+      {% endfor %}
+    </div>
+  </section>
+  {% call dialogs::section("Details") %}
+  <div class="space-y-2">
+    {% let chosen_3 = self.chosen("entry[tag_ids][]") %}{% call ui::choices("entry_tag_ids", "entry[tag_ids][]", "Tags", tags, chosen_3.as_slice()) %}{% endcall %}
+    {% call ui::notes_field("entry_notes", "entry[notes]", "Notes", "Enter a note", self.typed("notes")) %}{% endcall %}
+  </div>
+  {% endcall %}
+  {% call ui::submit("Add transaction") %}{% endcall %}
+</form>
+{% endcall %}

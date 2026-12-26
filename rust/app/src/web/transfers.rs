@@ -4,18 +4,22 @@
 use askama::Template;
 use axum::http::StatusCode;
 use axum::response::Response;
+use jiff::civil::Date;
 use rusqlite::Connection;
 
 use super::access::missing;
 use super::layout::show_dialog;
 use super::request::{Current, Request, redirect};
+use super::transaction_form::{is_possible, leave, manual_accounts};
+use super::transactions::choices;
 use super::ui;
 use crate::error::Result;
 use crate::id::Id;
 use crate::model::account::Account;
+use crate::model::label::Choice;
 use crate::model::sync;
 use crate::model::transfer::{self, Side, Transfer};
-use crate::money::Currency;
+use crate::money::{Amount, Currency};
 
 const TRANSACTIONS: &str = "/transactions";
 /// How the other half of a transfer is chosen.
@@ -34,6 +38,15 @@ struct Drawer<'a> {
 }
 
 #[derive(Template)]
+#[template(path = "transfers/new.html")]
+struct NewDialog<'a> {
+    request: &'a Request,
+    accounts: Vec<Choice>,
+    today: Date,
+    problem: &'a str,
+}
+
+#[derive(Template)]
 #[template(path = "transfers/match_dialog.html")]
 struct MatchDialog {
     one: Side,
@@ -43,6 +56,21 @@ struct MatchDialog {
     candidates: Vec<(String, String)>,
     /// Ids and names of the other accounts.
     accounts: Vec<(String, String)>,
+}
+
+impl NewDialog<'_> {
+    fn typed(&self, field: &str) -> &str {
+        self.request.text(&format!("transfer[{field}]"))
+    }
+
+    fn chosen(&self, field: &str) -> Vec<Id> {
+        self.typed(field).parse().into_iter().collect()
+    }
+
+    fn date(&self) -> String {
+        let typed = self.request.param("transfer[date]");
+        typed.map_or_else(|| self.today.to_string(), str::to_owned)
+    }
 }
 
 impl Drawer<'_> {
@@ -60,6 +88,68 @@ impl Drawer<'_> {
         let category = self.transfer.outflow.category;
         category.map(|id| id.to_string()).unwrap_or_default()
     }
+}
+
+pub fn new(request: &mut Request, current: &Current) -> Result<Response> {
+    show_new(request, current, "")
+}
+
+/// Shows the form, and again with what was entered if there is a problem.
+fn show_new(request: &Request, current: &Current, problem: &str) -> Result<Response> {
+    let accounts = request
+        .app
+        .db
+        .read(|db| manual_accounts(db, current.family.id))?;
+    let dialog = NewDialog {
+        request,
+        accounts: choices(accounts),
+        today: current.family.today(),
+        problem,
+    };
+    let status = if problem.is_empty() {
+        StatusCode::OK
+    } else {
+        StatusCode::UNPROCESSABLE_ENTITY
+    };
+    show_dialog(request, current, status, &["Home", "Transactions"], &dialog)
+}
+
+pub fn create(request: &mut Request, current: &Current) -> Result<Response> {
+    let family = &current.family;
+    let accounts = request.app.db.read(|db| manual_accounts(db, family.id))?;
+    let account = |field: &str| {
+        let id = request
+            .text(&format!("transfer[{field}]"))
+            .parse::<Id>()
+            .ok()?;
+        accounts.iter().find(|account| account.id == id)
+    };
+    let (Some(from), Some(to)) = (account("from_account_id"), account("to_account_id")) else {
+        return show_new(request, current, "Choose two accounts");
+    };
+    if from.id == to.id {
+        return show_new(request, current, "Must be from different accounts");
+    }
+    let amount = Amount::typed(
+        request.text("transfer[amount]"),
+        &Currency::new(&from.currency, &family.locale),
+    );
+    let Some(amount) = amount.filter(|amount| *amount > Amount::ZERO) else {
+        return show_new(request, current, "Enter an amount above zero");
+    };
+    let date = request.text("transfer[date]").parse::<Date>().ok();
+    let Some(date) = date.filter(|date| is_possible(*date, family.today())) else {
+        return show_new(request, current, "Enter a date within the last 30 years");
+    };
+    request.app.db.write(|db| {
+        transfer::create(db, from, to, date, amount)?;
+        for account in [from, to] {
+            sync::update(db, account.id, family.today())?;
+        }
+        Ok(())
+    })?;
+    request.notice("Transfer created");
+    leave(request, &request.page_behind_or(TRANSACTIONS))
 }
 
 pub fn show(request: &mut Request, current: &Current) -> Result<Response> {

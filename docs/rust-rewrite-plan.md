@@ -1,6 +1,6 @@
 # Rust rewrite plan
 
-Status: **Phase 2 (money logic) is done, Phase 3 (screens) has started** — `rust/app` has the SQLite schema and importer, sign-in and the account flows, the layout with the asset build, the dashboard, all account pages, and a 23.5 MB image that idles at 7.3 MiB. Phases 0 and 1 were checked again on 26 December 2026: 54 of 54 browser tests pass on the reference app, 7 of 7 sign-in tests on the Rust app. Cross-currency conversion matches Rails on demo data (40,810 numbers, 0 differ) and on the live copy (26,716 numbers, 0 differ). Transfer matching finds the same 461 pairs as Rails in the demo data. The checklist in `docs/rust-rewrite-checklist.md` still needs your answers to 5 questions. The database is decided: SQLite.
+Status: **Phase 2 (money logic) is done, Phase 3 (screens) has started** — `rust/app` has the SQLite schema and importer, sign-in and the account flows, the layout with the asset build, the dashboard, all account and transaction pages, and a 23.5 MB image that idles at 7.3 MiB. Phases 0 and 1 were checked again on 26 December 2026: 54 of 54 browser tests pass on the reference app, 7 of 7 sign-in tests on the Rust app. Cross-currency conversion matches Rails on demo data (40,810 numbers, 0 differ) and on the live copy (26,716 numbers, 0 differ). Transfer matching finds the same 461 pairs as Rails in the demo data. The checklist in `docs/rust-rewrite-checklist.md` still needs your answers to 5 questions. The database is decided: SQLite.
 
 ## Goal
 
@@ -232,7 +232,7 @@ The live install has no API keys, Plaid tokens, OAuth tokens or uploaded files t
 - [x] Bitcoin and ETF values
 - [x] Balance sheet, income statement, chart data
 - [x] Transfer matching (`src/model/transfer.rs`, with the 8 tests of the Rails app and more). With all transfers forgotten, both apps find the same 461 pairs in the demo data and set the same kind on all 922 transactions. It runs after balances are calculated at the start, and with `app transfers FILE`
-- [x] Confirm, reject, remove and match by hand: `/transfers/{id}` and `/transactions/{id}/transfer_match`. No page links to them until the transaction list exists (Phase 3). The form for a new transfer (`/transfers/new`) also belongs to Phase 3
+- [x] Confirm, reject, remove and match by hand: `/transfers/{id}` and `/transactions/{id}/transfer_match`.
 
 Notes on transfer matching:
 
@@ -244,15 +244,15 @@ Notes on transfer matching:
 
 ### Phase 3: Screens
 - [x] Accounts, all types, including Bitcoin and ETF (accounts.spec.mjs 6/6, and the 3 tests for Bitcoin, ETF and missing prices in custom.spec.mjs)
-- [ ] Transactions, search including amounts, bulk edit, transfers, order within a day
-- [ ] Transaction form with IDR amounts and date shortcuts
+- [x] Transactions, search including amounts, bulk edit, transfers, order within a day (transactions.spec.mjs 7/7, and the tests for searching, order, phones and deleting an import in custom.spec.mjs)
+- [x] Transaction form with IDR amounts and date shortcuts (the 2 tests in custom.spec.mjs)
 - [x] Trades, holdings, valuations
 - [ ] Categories, tags, merchants, budgets, budget comparison, rules
 - [ ] Settings, invitations, onboarding
 
 Notes on accounts:
 
-- **Not there yet:** links to a single transaction and the form for a new one lead to a missing page until the transaction screens exist. Choosing several entries and deleting them at once also belongs there. "Import accounts" and "Import transactions" follow with the import. Bitcoin and ETF values are looked up when the account is saved. The hourly update is part of Phase 4.
+- **Not there yet:** choosing several entries on the page of an account and deleting them at once. The transaction list can do that. "Import accounts" and "Import transactions" follow with the import. Bitcoin and ETF values are looked up when the account is saved. The hourly update is part of Phase 4.
 - **Different from Rails:**
   - Syncing and deleting are done when the page answers, not some time later.
   - A mistake or a missing price shows the form again with everything that was typed. Rails forgets it.
@@ -261,6 +261,20 @@ Notes on accounts:
   - After a change in a drawer, the page behind it is loaded again when the drawer is closed, because there are no live updates yet.
 - **Same as Rails, perhaps not wanted:** a loan starts with the amount that was borrowed, and the current balance typed for a new loan is not used. The average cost of a holding is the average of the prices, however many shares were bought at each.
 - **Fake prices:** the Rust app does not accept the certificate of the reference stack, which is that of an authority and of a site at the same time. `fakes.mjs` therefore also answers without TLS, and `BITCOIN_PRICE_URL` and `ETF_PRICE_URL` point there. `cargo test real_sites -- --ignored` asks the real sites.
+
+Notes on transactions:
+
+- **Compared with Rails:** 30 lists with different filters and pages, on a copy of the same database (demo data). The rows, totals and order are the same, except for the differences below.
+- **Not there yet:** the links to rules, categories, tags, merchants and imports in the menu of the list, and editing a category from the list. The offer to make a rule is there, but "Create rule" leads to a missing page until the rules exist.
+- **Different from Rails:**
+  - A transaction with two of the chosen tags is counted once. Rails counts it, and its amount, twice.
+  - Transfers stay in their place within a day. Rails puts them below everything else, whatever order was saved.
+  - "One-time" in the category menu marks a transaction as one-time. In Rails it excludes the transaction instead.
+  - Only what is different is saved. Rails calculates the account again after every change, also of a name or a note.
+  - The amount and the date of a transaction from a bank, and the amounts of a transfer, cannot be changed by a forged form either.
+  - Amounts in a new transfer can be typed like in the form for transactions. Long amounts stay on one line.
+  - If exchange rates are missing, the list says so. Rails counts them 1:1 without a word.
+- **Same as Rails, perhaps not wanted:** the form always adds rupiah, also to an account in another currency.
 
 **Done when:** the browser tests pass against both apps.
 

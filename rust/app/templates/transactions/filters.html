@@ -1,0 +1,72 @@
+{# The search, the menu with all filters, and those that are on. #}
+{% macro panel_list(what) %}
+<div data-controller="list-filter">
+  <div class="relative">
+    <input type="search" autocomplete="off" placeholder="Filter {{ what }}" aria-label="Filter {{ what }}" data-list-filter-target="input" data-action="input->list-filter#filter" class="block w-full border border-secondary rounded-md py-2 pl-10 pr-3 bg-container focus:ring-gray-500 sm:text-sm">
+    {{ crate::web::ui::icon("search", "w-5 h-5 fg-gray absolute inset-y-0 left-2 top-1/2 transform -translate-y-1/2") }}
+  </div>
+  <div class="my-2" data-list-filter-target="list">{{ caller() }}</div>
+</div>
+{% endmacro %}
+
+{% macro check(name, value, id) %}
+<div class="filterable-item flex items-center gap-2 p-2" data-filter-name="{{ value }}"><input type="checkbox" class="checkbox checkbox--light" id="{{ id }}" name="{{ name }}" value="{{ value }}"{% if filter.has(name, value) %} checked{% endif %}><label class="text-sm text-primary flex items-center gap-2 cursor-pointer min-w-0" for="{{ id }}">{{ caller() }}</label></div>
+{% endmacro %}
+
+<form id="transactions-search" action="/transactions" method="get" data-controller="auto-submit-form">
+  <input type="hidden" name="per_page" value="{{ pages.limit }}">
+  <div class="flex gap-2 mb-4">
+    <div class="grow flex items-center px-3 py-2 gap-2 border border-secondary rounded-lg focus-within:ring-secondary focus-within:border-secondary">
+      {{ crate::web::ui::icon("search", "w-5 h-5 fg-gray") }}
+      <input type="text" name="q[search]" id="q_search" value="{{ self.typed("q[search]") }}" placeholder="Search transactions ..." aria-label="Search transactions" class="form-field__input placeholder:text-sm placeholder:text-secondary" data-auto-submit-form-target="auto">
+    </div>
+    <div data-controller="DS--menu" data-DS--menu-placement-value="bottom-end" data-DS--menu-offset-value="12">
+      <button type="button" id="transaction-filters-button" class="font-medium whitespace-nowrap inline-flex items-center gap-1 rounded-lg px-3 py-2 text-sm text-primary border border-secondary bg-transparent hover:bg-surface-hover" data-DS--menu-target="button">{{ crate::web::ui::icon("list-filter", "w-5 h-5 fg-gray") }} Filter</button>
+      <div data-DS--menu-target="content" class="px-2 lg:px-0 max-w-full hidden z-50"><div class="mx-auto min-w-[200px] shadow-border-xs bg-container rounded-lg">
+        <div data-controller="DS--tabs" data-DS--tabs-nav-btn-active-class="bg-surface text-primary" data-DS--tabs-nav-btn-inactive-class="text-secondary hover:bg-container-inset">
+          <div id="transaction-filters-menu" class="flex flex-col md:flex-row h-[50vh] z-10 md:h-80 w-full md:w-[540px] overflow-hidden">
+            <nav class="shrink-0 flex w-full md:w-44 flex-row md:flex-col items-start p-3 text-sm font-medium text-secondary border-b md:border-b-0 md:border-r border-secondary overflow-x-auto md:overflow-x-visible">
+              {% for (key, text, icon) in TABS.iter() %}<button type="button" class="w-full px-3 py-2 flex gap-2 items-center rounded-md {% if loop.first %}bg-surface text-primary{% else %}text-secondary hover:bg-container-inset{% endif %}" data-id="{{ key }}" data-action="DS--tabs#show" data-DS--tabs-target="navBtn">{{ crate::web::ui::icon(icon, "w-5 h-5 fg-gray") }}<span class="text-sm font-medium">{{ text }}</span></button>
+              {% endfor %}
+            </nav>
+            <div class="flex flex-col grow overflow-y-auto">
+              <div class="grow p-3 border-b border-secondary overflow-y-auto">
+                <div data-id="account" data-DS--tabs-target="panel">{% call panel_list("accounts") %}{% for account in accounts.iter() %}{% let number = loop.index %}{% call check("q[accounts][]", account.name, format!("q_account_{number}")) %}{{ account.name }}{% endcall %}{% endfor %}{% endcall %}</div>
+                <div data-id="date" data-DS--tabs-target="panel" class="hidden"><div class="p-3 space-y-2">
+                  <input type="date" name="q[start_date]" aria-label="Start date" value="{{ self.typed("q[start_date]") }}" class="block w-full border border-secondary rounded-md bg-container py-2 px-3 focus:ring-gray-500 sm:text-sm">
+                  <input type="date" name="q[end_date]" aria-label="End date" value="{{ self.typed("q[end_date]") }}" class="block w-full border border-secondary rounded-md bg-container py-2 px-3 focus:ring-gray-500 sm:text-sm">
+                </div></div>
+                <div data-id="type" data-DS--tabs-target="panel" class="hidden">{% for (value, text) in TYPES.iter() %}{% let number = loop.index %}{% call check("q[types][]", value, format!("q_type_{number}")) %}{{ text }}{% endcall %}{% endfor %}</div>
+                <div data-id="amount" data-DS--tabs-target="panel" class="hidden"><div class="space-y-2">
+                  <div class="form-field"><select name="q[amount_operator]" aria-label="Compare the amount" class="form-field__input">{% for (value, text) in OPERATORS.iter() %}<option value="{{ value }}"{% if *value == self.typed("q[amount_operator]") %} selected{% endif %}>{{ text }}</option>{% endfor %}</select></div>
+                  <div class="form-field"><input type="number" step="0.01" name="q[amount]" aria-label="Amount" placeholder="0" value="{{ self.typed("q[amount]") }}" class="form-field__input"></div>
+                </div></div>
+                <div data-id="category" data-DS--tabs-target="panel" class="hidden">{% call panel_list("category") %}{% call check("q[categories][]", UNCATEGORIZED, "q_category_0") %}{% call parts::badge(UNCATEGORIZED, "#737373", "circle-dashed") %}{% endcall %}{% endcall %}{% for category in categories.iter() %}{% let number = loop.index %}{% call check("q[categories][]", category.name, format!("q_category_{number}")) %}{% call parts::badge(category.name, category.color, category.icon) %}{% endcall %}{% endcall %}{% endfor %}{% endcall %}</div>
+                <div data-id="tag" data-DS--tabs-target="panel" class="hidden">{% call panel_list("tags") %}{% for tag in tags.iter() %}{% let number = loop.index %}{% call check("q[tags][]", tag.name, format!("q_tag_{number}")) %}{% call dot(tag.color) %}{% endcall %}{{ tag.name }}{% endcall %}{% endfor %}{% endcall %}</div>
+                <div data-id="merchant" data-DS--tabs-target="panel" class="hidden">{% call panel_list("merchants") %}{% for merchant in merchants.iter() %}{% let number = loop.index %}{% call check("q[merchants][]", merchant.name, format!("q_merchant_{number}")) %}{% call dot(merchant.color) %}{% endcall %}{{ merchant.name }}{% endcall %}{% endfor %}{% endcall %}</div>
+              </div>
+              <div class="flex justify-between items-center gap-2 bg-container p-3 shrink-0">
+                <div>{% if !filter.is_empty() %}<a class="font-medium whitespace-nowrap inline-flex items-center rounded-lg px-3 py-2 text-sm text-primary hover:bg-container-inset-hover" href="/transactions?clear_filters=true">Clear filters</a>{% endif %}</div>
+                <div class="flex items-center gap-1">
+                  <button type="button" class="font-medium whitespace-nowrap rounded-lg px-3 py-2 text-sm text-primary hover:bg-container-inset-hover" data-action="DS--menu#close">Cancel</button>
+                  <button class="font-medium whitespace-nowrap rounded-lg px-3 py-2 text-sm text-inverse bg-inverse hover:bg-inverse-hover">Apply</button>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div></div>
+    </div>
+  </div>
+</form>
+
+<ul id="transaction-search-filters" class="flex items-center flex-wrap gap-2 mb-4">
+  {% for chip in self.chips() %}
+  <li class="flex items-center gap-1 text-sm border border-secondary rounded-3xl p-1.5">
+    <div class="flex items-center gap-2">{{ crate::web::ui::icon(chip.icon, "w-5 h-5 fg-gray") }}<p>{{ chip.text }}</p></div>
+    <form class="button_to" action="/transactions" method="get">{% for (name, value) in chip.rest.iter() %}<input type="hidden" name="{{ name }}" value="{{ value }}">{% endfor %}<input type="hidden" name="per_page" value="{{ pages.limit }}"><button class="flex items-center cursor-pointer" aria-label="Remove filter">{{ crate::web::ui::icon("x", "w-4 h-4 fg-gray hover:text-primary") }}</button></form>
+  </li>
+  {% endfor %}
+</ul>
+
+{% macro dot(color) %}<span class="w-2 h-2 rounded-full shrink-0" style="background-color: {{ color }}"></span>{% endmacro %}

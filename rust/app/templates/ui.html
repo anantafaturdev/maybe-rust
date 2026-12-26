@@ -23,7 +23,7 @@
 {% endmacro %}
 
 {# An amount and its currency. With `is_fixed` the currency is only shown. Changing it changes the symbol and the step. #}
-{% macro money_field(id, name, currency_name, label, value, currency, required = false, is_fixed = false, more = "", placeholder = "100") %}
+{% macro money_field(id, name, currency_name, label, value, currency, required = false, is_fixed = false, more = "", placeholder = "100", currency_more = "") %}
 <div class="form-field" data-controller="money-field"><div class="form-field__body">
   <label class="form-field__label" for="{{ id }}">{{ label }}{% if required %}{% call star() %}{% endcall %}{% endif %}</label>
   <div class="flex items-center gap-1">
@@ -32,11 +32,26 @@
       <input class="form-field__input" type="number" name="{{ name }}" id="{{ id }}" value="{{ value }}" placeholder="{{ placeholder }}" min="-99999999999999" max="99999999999999" step="{{ currency.step() }}" data-money-field-target="amount" {% if required %}required{% endif %} {{ more|safe }}>
     </div>
     {% if is_fixed %}<span class="text-sm text-subdued pr-2">{{ currency.code }}</span>
-    {% else %}<select class="w-fit pr-5 disabled:text-subdued form-field__input" name="{{ currency_name }}" aria-label="Currency" data-money-field-target="currency" data-action="change->money-field#handleCurrencyChange">
+    {% else %}<select class="w-fit pr-5 disabled:text-subdued form-field__input" name="{{ currency_name }}" aria-label="Currency" data-money-field-target="currency" data-action="change->money-field#handleCurrencyChange" {{ currency_more|safe }}>
       {% for (code, _) in crate::model::options::CURRENCIES.iter() %}<option value="{{ code }}"{% if code == currency.code.as_str() %} selected{% endif %}>{{ code }}</option>
       {% endfor %}</select>{% endif %}
   </div>
 </div></div>
+{% endmacro %}
+
+{# Like `select`, for ids and names, with an empty choice in front unless `none` is empty. #}
+{% macro choice(id, name, label, options, selected, none, required = false, more = "") %}
+<div class="form-field"><div class="form-field__body"><label class="form-field__label" for="{{ id }}">{{ label }}{% if required %}{% call star() %}{% endcall %}{% endif %}</label><select class="form-field__input text-ellipsis" name="{{ name }}" id="{{ id }}" {% if required %}required{% endif %} {{ more|safe }}>
+  {% if !none.is_empty() %}<option value="">{{ none }}</option>{% endif %}
+  {% for option in options.iter() %}<option value="{{ option.id }}"{% if option.is_in(selected) %} selected{% endif %}>{{ option.name }}</option>
+  {% endfor %}</select></div></div>
+{% endmacro %}
+
+{# Several can be chosen. The hidden field tells the server when none is. #}
+{% macro choices(id, name, label, options, selected, more = "") %}
+<div class="form-field h-40"><div class="form-field__body h-full"><label class="form-field__label" for="{{ id }}">{{ label }}</label><input type="hidden" name="{{ name }}" value=""><select class="form-field__input h-full" multiple name="{{ name }}" id="{{ id }}" {{ more|safe }}>
+  {% for option in options.iter() %}<option value="{{ option.id }}"{% if option.is_in(selected) %} selected{% endif %}>{{ option.name }}</option>
+  {% endfor %}</select></div></div>
 {% endmacro %}
 
 {% macro submit(text) %}

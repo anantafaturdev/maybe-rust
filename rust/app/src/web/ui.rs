@@ -112,7 +112,8 @@ impl Pages {
 
     pub fn link(&self, page: impl Borrow<usize>) -> String {
         let page = page.borrow();
-        format!("{}&page={page}&per_page={}", self.address, self.limit)
+        let mark = if self.address.ends_with('?') { "" } else { "&" };
+        format!("{}{mark}page={page}&per_page={}", self.address, self.limit)
     }
 
     /// The pages with a link: the first, those around this one, and the last. None is a gap.

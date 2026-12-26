@@ -246,6 +246,10 @@ impl Feed<'_> {
 }
 
 impl Row<'_> {
+    fn transaction(&self) -> Option<super::transactions::Row<'_>> {
+        super::transactions::Row::new(self.entry, self.account, self.locale, false)
+    }
+
     fn money(&self, amount: impl Borrow<Amount>) -> String {
         amount
             .borrow()

@@ -1,0 +1,16 @@
+<div id="cta">
+  <div class="relative flex gap-3 rounded-lg bg-container p-4 group w-full md:max-w-80 shadow-border-xs" data-controller="element-removal">
+    <div class="h-5 w-5 shrink-0 p-px text-primary"><div class="flex h-full items-center justify-center rounded-full bg-success">{{ crate::web::ui::icon("check", "w-3 h-3 fg-inverse") }}</div></div>
+    <div class="space-y-4">
+      <div class="space-y-1"><p class="text-primary text-sm font-medium">Updated to {{ category.name }}</p><p class="text-secondary text-sm">You can create a rule to automatically categorize transactions like this one</p></div>
+      <form action="/users/{{ user }}/rule_prompt_settings" method="post">
+        <input type="hidden" name="_method" value="patch">
+        <div class="flex gap-2 items-center mb-3 -mt-1"><input type="checkbox" name="user[rule_prompts_disabled]" id="user_rule_prompts_disabled" value="1" class="checkbox checkbox--light"><label class="text-xs text-secondary" for="user_rule_prompts_disabled">Don't show this again</label></div>
+        <div class="flex gap-2 justify-end">
+          <button class="font-medium whitespace-nowrap rounded-lg px-3 py-2 text-sm text-primary bg-gray-50 theme-dark:bg-gray-700 hover:bg-gray-100 theme-dark:hover:bg-gray-600">Dismiss</button>
+          <a class="font-medium whitespace-nowrap rounded-lg px-3 py-2 text-sm text-inverse bg-inverse hover:bg-inverse-hover" data-turbo-frame="_top" href="/rules/new?resource_type=transaction&amp;action_type=set_transaction_category&amp;action_value={{ category.id }}">Create rule</a>
+        </div>
+      </form>
+    </div>
+  </div>
+</div>

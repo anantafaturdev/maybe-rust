@@ -1,7 +1,7 @@
 //! What happens in an account: transactions, trades, and valuations, which say what the account is worth on a day.
 
 use jiff::civil::Date;
-use rusqlite::{Connection, Row, params};
+use rusqlite::{Connection, OptionalExtension, Row, params};
 
 use super::{now, to_date};
 use crate::error::Result;
@@ -31,6 +31,7 @@ pub enum Kind {
         /// Such as `standard`, `one_time`, `loan_payment`.
         kind: String,
         category: Option<Category>,
+        merchant: Option<Id>,
         transfer: Option<Transfer>,
     },
     Trade {
@@ -47,6 +48,7 @@ pub enum Kind {
 }
 
 pub struct Category {
+    pub id: Id,
     pub name: String,
     pub color: String,
     pub icon: String,
@@ -56,12 +58,15 @@ pub struct Category {
 pub struct Transfer {
     pub id: Id,
     pub is_confirmed: bool,
+    /// Whether this transaction is the one that arrives. Its amount does not say so if it is zero.
+    pub is_inflow: bool,
 }
 
 const COLUMNS: &str = "e.id, e.account_id, e.date, e.name, e.amount, coalesce(e.currency, 'USD'), coalesce(e.notes, ''),
     coalesce(e.excluded, 0), e.plaid_id IS NOT NULL, e.entryable_id, e.entryable_type,
     t.kind, c.name, c.color, coalesce(c.lucide_icon, ''), x.id, x.status = 'confirmed',
-    r.security_id, s.ticker, coalesce(r.qty, 0), coalesce(r.price, 0), v.kind = 'opening_anchor'";
+    r.security_id, s.ticker, coalesce(r.qty, 0), coalesce(r.price, 0), v.kind = 'opening_anchor', c.id, t.merchant_id,
+    x.inflow_transaction_id = t.id";
 
 const TABLES: &str = "entries e
     LEFT JOIN transactions t ON e.entryable_type = 'Transaction' AND t.id = e.entryable_id
@@ -94,16 +99,19 @@ impl Entry {
                     category: match category {
                         None => None,
                         Some(name) => Some(Category {
+                            id: row.get(22)?,
                             name,
                             color: row.get(13)?,
                             icon: row.get(14)?,
                         }),
                     },
+                    merchant: row.get(23)?,
                     transfer: match transfer {
                         None => None,
                         Some(id) => Some(Transfer {
                             id,
                             is_confirmed: row.get(16)?,
+                            is_inflow: row.get(24)?,
                         }),
                     },
                 }
@@ -133,6 +141,18 @@ impl Entry {
         Ok(rows.next()?.map(Self::from_row).transpose()?)
     }
 
+    /// These entries, in this order.
+    pub fn list(db: &Connection, ids: &[Id]) -> Result<Vec<Self>> {
+        let mut statement =
+            db.prepare(&format!("SELECT {COLUMNS} FROM {TABLES} WHERE e.id = ?"))?;
+        let mut entries = Vec::with_capacity(ids.len());
+        for id in ids {
+            // One can be gone since somebody looked for it.
+            entries.extend(statement.query_row([id], Self::from_row).optional()?);
+        }
+        Ok(entries)
+    }
+
     /// All purchases and sales of a security in an account, the newest first.
     pub fn trades(db: &Connection, account: Id, security: Id) -> Result<Vec<Self>> {
         let mut statement = db.prepare(&format!(
@@ -158,13 +178,26 @@ impl Entry {
         Ok(())
     }
 
-    /// Only for trades and valuations. Transactions can be part of transfers and have tags.
+    /// If it was one half of a transfer, the other one stays as a transaction of its own.
     pub fn delete(&self, db: &Connection) -> Result<()> {
         let table = match self.kind {
             Kind::Trade { .. } => "trades",
             Kind::Valuation { .. } => "valuations",
-            Kind::Transaction { .. } => return Err("transactions are deleted elsewhere".into()),
+            Kind::Transaction { .. } => {
+                for sql in [
+                    "UPDATE transactions SET kind = 'standard' WHERE id IN (
+                         SELECT iif(inflow_transaction_id = ?1, outflow_transaction_id, inflow_transaction_id)
+                         FROM transfers WHERE ?1 IN (inflow_transaction_id, outflow_transaction_id))",
+                    "DELETE FROM transfers WHERE ?1 IN (inflow_transaction_id, outflow_transaction_id)",
+                    "DELETE FROM rejected_transfers WHERE ?1 IN (inflow_transaction_id, outflow_transaction_id)",
+                    "DELETE FROM taggings WHERE taggable_type = 'Transaction' AND taggable_id = ?1",
+                ] {
+                    db.execute(sql, [self.detail])?;
+                }
+                "transactions"
+            }
         };
+        // An email that was imported once is not imported again.
         db.execute(
             "UPDATE gmail_messages SET entry_id = NULL WHERE entry_id = ?",
             [self.id],
@@ -220,7 +253,7 @@ pub fn search(
 }
 
 /// "24.400" and "24400" are 24,400, and "24.4" is 24.40. None if the text is not a number.
-fn typed_amount(text: &str) -> Option<Amount> {
+pub fn typed_amount(text: &str) -> Option<Amount> {
     let is_digit = |c: char| c.is_ascii_digit();
     let text = text.trim();
     let mut groups = text.split(['.', ',']);

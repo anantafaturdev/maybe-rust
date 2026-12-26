@@ -13,6 +13,8 @@ mod properties;
 mod request;
 mod settings;
 mod trades;
+mod transaction_form;
+mod transactions;
 mod transfers;
 mod two_factor;
 mod ui;
@@ -286,6 +288,47 @@ fn routes() -> Router<Arc<App>> {
             on(GET, SignedIn(invitations::codes))
                 .merge(on(POST, SignedIn(invitations::create_code))),
         )
+        .route(
+            "/users/{id}/rule_prompt_settings",
+            on(PATCH, SignedIn(settings::answer_rule_offer)),
+        )
+        .route(
+            "/transactions",
+            on(GET, SignedIn(transactions::index))
+                .merge(on(POST, SignedIn(transaction_form::create))),
+        )
+        .route(
+            "/transactions/new",
+            on(GET, SignedIn(transaction_form::new)),
+        )
+        .route(
+            "/transactions/reorder",
+            on(POST, SignedIn(transactions::reorder)),
+        )
+        .route(
+            "/transactions/bulk_update/new",
+            on(GET, SignedIn(transactions::edit_many)),
+        )
+        .route(
+            "/transactions/bulk_update",
+            on(POST, SignedIn(transactions::update_many)),
+        )
+        .route(
+            "/transactions/bulk_deletion",
+            on(POST, SignedIn(transactions::delete_many)),
+        )
+        .route(
+            "/transactions/{id}",
+            on(GET, SignedIn(transaction_form::show))
+                .merge(on(PATCH, SignedIn(transaction_form::update)))
+                .merge(on(DELETE, SignedIn(transaction_form::delete))),
+        )
+        .route(
+            "/transactions/{id}/category",
+            on(GET, SignedIn(transaction_form::category_menu)),
+        )
+        .route("/transfers", on(POST, SignedIn(transfers::create)))
+        .route("/transfers/new", on(GET, SignedIn(transfers::new)))
         .route(
             "/transfers/{id}",
             on(GET, SignedIn(transfers::show))

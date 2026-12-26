@@ -47,14 +47,14 @@ Tick a box when the item works in the Rust app and its check passes.
 - [ ] Decide (1): bank connections (`/plaid_items`)
 
 ### Transactions
-- [ ] Keep: list with totals, filters, remembered filters, page size (`/transactions`)
-- [ ] Keep: search by text, or by amount such as `24.400` (custom)
-- [ ] Keep: order within a day by dragging (`/transactions/reorder`, custom)
-- [ ] Keep: new transaction form: IDR amounts, date shortcuts, stays open on outside click (custom)
-- [ ] Keep: details: category, merchant, tags, notes, exclude, one-time, delete
-- [ ] Keep: change or delete many at once, with a clear message when deleting is blocked (part custom)
-- [ ] Keep: transfers, matching two transactions as a transfer, confirm or reject a match (`/transfers`, `/transfer_match`)
-- [ ] Keep: category and account shown on mobile rows (custom)
+- [x] Keep: list with totals, filters, remembered filters, page size (`/transactions`)
+- [x] Keep: search by text, or by amount such as `24.400` (custom)
+- [x] Keep: order within a day by dragging (`/transactions/reorder`, custom)
+- [x] Keep: new transaction form: IDR amounts, date shortcuts, stays open on outside click (custom)
+- [x] Keep: details: category, merchant, tags, notes, exclude, one-time, delete
+- [x] Keep: change or delete many at once, with a clear message when deleting is blocked (part custom)
+- [x] Keep: transfers, matching two transactions as a transfer, confirm or reject a match (`/transfers`, `/transfer_match`)
+- [x] Keep: category and account shown on mobile rows (custom)
 
 ### Budgets
 - [ ] Keep: monthly budget, amounts per category, month picker (`/budgets`)

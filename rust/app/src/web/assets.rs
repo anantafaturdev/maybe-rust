@@ -12,6 +12,7 @@ use axum::extract::{Path as UrlPath, State};
 use axum::http::StatusCode;
 use axum::http::header::{CACHE_CONTROL, CONTENT_TYPE, X_CONTENT_TYPE_OPTIONS};
 use axum::response::{IntoResponse, Response};
+use serde_json::json;
 
 use super::App;
 use crate::error::{Error, Result};
@@ -82,4 +83,23 @@ pub(super) async fn serve(State(app): State<Arc<App>>, UrlPath(file): UrlPath<St
         }
         _ => StatusCode::NOT_FOUND.into_response(),
     }
+}
+
+/// What a phone needs to put the app on its home screen.
+pub(super) async fn web_app(State(app): State<Arc<App>>) -> Response {
+    let icon = |purpose: &str| json!({ "src": app.assets.url("logo-pwa.png"), "type": "image/png", "sizes": "512x512", "purpose": purpose });
+    let manifest = json!({
+        "name": "Maybe",
+        "short_name": "Maybe",
+        "description": "Maybe is your personal finance assistant.",
+        "icons": [icon("any"), icon("maskable")],
+        "start_url": "/",
+        "scope": "/",
+        "display": "standalone",
+        "display_override": ["fullscreen", "minimal-ui"],
+        "theme_color": "#F9F9F9",
+        "background_color": "#F9F9F9",
+    });
+    let headers = [(CONTENT_TYPE, "application/manifest+json")];
+    (headers, manifest.to_string()).into_response()
 }

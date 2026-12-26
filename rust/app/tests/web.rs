@@ -749,6 +749,15 @@ fn signing_up() {
     );
     let mut browser = server.browser();
     assert_eq!(browser.get("/").location, "/registration/new");
+    // Phones ask for these without signing in.
+    assert_eq!(browser.get("/up").body, "ok");
+    let head = browser.get("/registration/new").body;
+    assert!(head.contains(r#"<link rel="manifest" href="/manifest">"#));
+    let page = browser.get("/manifest");
+    let manifest: serde_json::Value = serde_json::from_str(&page.body).unwrap();
+    assert!(page.headers.contains("application/manifest+json"));
+    assert_eq!(manifest["display"], "standalone");
+    assert_eq!(manifest["icons"][0]["src"], "/assets/logo-pwa.png");
     assert!(
         browser
             .get("/registration/new")

@@ -78,13 +78,14 @@ pub fn delete_user(db: &Connection, user: &User) -> Result<Vec<String>> {
     Ok(files)
 }
 
-/// Forgets every price and exchange rate, and what was calculated from them. They have to be calculated again.
-pub fn clear_prices(db: &Connection, family: Id) -> Result<()> {
-    db.execute("DELETE FROM exchange_rates", [])?;
-    db.execute("DELETE FROM security_prices", [])?;
+/// Forgets what was calculated for a household: its balances, and its holdings except those that a bank reported. They
+/// have to be calculated again. Prices and exchange rates stay, because nothing could bring them back: the service
+/// that the Rails app got them from does not exist any more. They also belong to every household.
+pub fn clear_calculated(db: &Connection, family: Id) -> Result<()> {
     for sql in [
         "DELETE FROM balances WHERE account_id IN (SELECT id FROM accounts WHERE family_id = ?)",
-        "DELETE FROM holdings WHERE account_id IN (SELECT id FROM accounts WHERE family_id = ?)",
+        "DELETE FROM holdings WHERE account_id IN
+             (SELECT id FROM accounts WHERE family_id = ? AND plaid_account_id IS NULL)",
     ] {
         db.execute(sql, [family])?;
     }

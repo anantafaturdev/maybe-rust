@@ -174,6 +174,20 @@ impl User {
         matches!(self.role.as_str(), "admin" | "super_admin")
     }
 
+    /// Whether this person decides about the whole installation: a super admin, or whoever signed up first. An admin
+    /// only decides about their household, and everybody who signs up without an invitation is one.
+    pub fn runs_the_app(&self, db: &Connection) -> Result<bool> {
+        if self.role == "super_admin" {
+            return Ok(true);
+        }
+        let first: Id = db.query_row(
+            "SELECT id FROM users ORDER BY created_at, id LIMIT 1",
+            [],
+            |row| row.get(0),
+        )?;
+        Ok(first == self.id)
+    }
+
     pub fn display_name(&self) -> String {
         match (&self.first_name, &self.last_name) {
             (Some(first), Some(last)) => format!("{first} {last}"),

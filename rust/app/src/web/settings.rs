@@ -56,7 +56,10 @@ struct Security<'a> {
 #[template(path = "settings/hosting.html")]
 struct Hosting<'a> {
     page: Page<'a>,
+    /// Of the household, who can calculate its accounts again.
     is_admin: bool,
+    /// Of the whole installation. See `User::runs_the_app`.
+    is_host: bool,
     require_invite: bool,
     require_confirmation: bool,
     confirm_clear: String,
@@ -119,8 +122,9 @@ pub fn security(request: &mut Request, current: &Current) -> Result<Response> {
 
 pub fn hosting(request: &mut Request, current: &Current) -> Result<Response> {
     let default = request.app.config.require_email_confirmation;
-    let (require_invite, require_confirmation) = request.app.db.read(|db| {
+    let (is_host, require_invite, require_confirmation) = request.app.db.read(|db| {
         Ok((
+            current.user.runs_the_app(db)?,
             setting::get(db, setting::REQUIRE_INVITE, false)?,
             setting::get(db, setting::REQUIRE_EMAIL_CONFIRMATION, default)?,
         ))
@@ -128,11 +132,12 @@ pub fn hosting(request: &mut Request, current: &Current) -> Result<Response> {
     show(&Hosting {
         page: request.page(Some(current)),
         is_admin: current.user.is_admin(),
+        is_host,
         require_invite,
         require_confirmation,
         confirm_clear: confirm(
             "Clear data cache?",
-            "Prices, exchange rates and calculated balances are removed and calculated again.",
+            "The balances and holdings of your accounts are removed and calculated again. Prices and exchange rates are kept.",
             "Clear data cache",
             "destructive",
         ),
@@ -262,14 +267,14 @@ pub fn delete_user(request: &mut Request, current: &Current) -> Result<Response>
     redirect("/sessions/new")
 }
 
-/// Forgets prices and calculates every account again.
+/// Calculates every account of the household from the start.
 pub fn clear_cache(request: &mut Request, current: &Current) -> Result<Response> {
     if !current.user.is_admin() {
         return invitations::not_allowed(request);
     }
     let family = current.family.id;
     let family: Family = request.app.db.write(|db| {
-        household::clear_prices(db, family)?;
+        household::clear_calculated(db, family)?;
         Family::find(db, family)
     })?;
     sync::update_family(&request.app.db, &family)?;
@@ -277,10 +282,10 @@ pub fn clear_cache(request: &mut Request, current: &Current) -> Result<Response>
     redirect("/settings/hosting")
 }
 
-/// These settings decide who can sign up, so only admins can change them. In the Rails app every member can
-/// (question 5 of the checklist).
+/// These settings decide who can sign up, for every household. In the Rails app every member can change them
+/// (question 5 of the checklist). Whoever signs up is admin of a new household, so that is not enough here.
 pub fn update_hosting(request: &mut Request, current: &Current) -> Result<Response> {
-    if !current.user.is_admin() {
+    if !request.app.db.read(|db| current.user.runs_the_app(db))? {
         return invitations::not_allowed(request);
     }
     for name in [setting::REQUIRE_INVITE, setting::REQUIRE_EMAIL_CONFIRMATION] {

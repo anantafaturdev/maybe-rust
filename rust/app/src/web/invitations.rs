@@ -123,7 +123,7 @@ pub fn accept(request: &mut Request) -> Result<Response> {
 }
 
 pub fn codes(request: &mut Request, current: &Current) -> Result<Response> {
-    if !current.user.is_admin() {
+    if !request.app.db.read(|db| current.user.runs_the_app(db))? {
         return not_allowed(request);
     }
     let codes = request.app.db.read(invitation::codes)?;
@@ -131,7 +131,7 @@ pub fn codes(request: &mut Request, current: &Current) -> Result<Response> {
 }
 
 pub fn create_code(request: &mut Request, current: &Current) -> Result<Response> {
-    if !current.user.is_admin() {
+    if !request.app.db.read(|db| current.user.runs_the_app(db))? {
         return not_allowed(request);
     }
     request.app.db.write(invitation::create_code)?;

@@ -449,6 +449,8 @@ fn cookies_and_forms_are_protected() {
 fn a_reset_link_works_once() {
     let server = Server::start("reset", PEOPLE);
     let mut browser = server.browser();
+    let mut signed_in = server.signed_in("admin@one.test");
+    let mut member = server.signed_in("member@one.test");
     let mut ask = |email: &str, host: &str| {
         let body = format!("email={email}");
         // The address in the email must not follow what the request says.
@@ -507,6 +509,8 @@ fn a_reset_link_works_once() {
         "/password_reset/new",
         "used twice"
     );
+    assert!(!signed_in.is_signed_in(), "with the old password");
+    assert!(member.is_signed_in());
     assert_eq!(browser.get(link).location, "/password_reset/new");
 
     assert_eq!(browser.sign_in("admin@one.test", PASSWORD).status, 422);
@@ -632,6 +636,16 @@ fn members_cannot_do_what_admins_can() {
     // An admin of another household.
     stranger.post(&remove_member, &delete);
     stranger.post(&remove_invitation, &delete);
+    // The settings are for every household, and anybody can become admin of a new one.
+    let require_invite = [
+        ("_method", "patch"),
+        ("setting[require_invite_for_signup]", "1"),
+    ];
+    stranger.post("/invite_codes", &[]);
+    stranger.post("/settings/hosting", &require_invite);
+    let page = stranger.get("/settings/hosting").body;
+    assert!(page.contains("You are not authorized") && page.contains("disabled"));
+    assert_eq!(stranger.get("/invite_codes").location, "/settings/hosting");
 
     assert_eq!(server.value("SELECT count(*) FROM users"), 3);
     assert_eq!(
@@ -658,6 +672,67 @@ fn members_cannot_do_what_admins_can() {
     assert_eq!(server.value("SELECT count(*) FROM users"), 2);
     assert_eq!(server.value("SELECT count(*) FROM invitations"), 0);
     assert!(!member.is_signed_in());
+
+    // Whoever signed up first, and super admins, decide about the installation.
+    admin.post("/invite_codes", &[]);
+    admin.post("/settings/hosting", &require_invite);
+    server.execute("UPDATE users SET role = 'super_admin' WHERE email = 'admin@two.test'");
+    stranger.post("/invite_codes", &[]);
+    assert_eq!(stranger.get("/invite_codes").status, 200);
+    assert_eq!(server.value("SELECT count(*) FROM invite_codes"), 2);
+    assert_eq!(server.value("SELECT count(*) FROM settings"), 1);
+}
+
+/// Nothing can bring prices and rates back, and they belong to every household.
+#[test]
+fn calculating_again_keeps_prices_and_other_households() {
+    let server = Server::start("clear", &format!("{PEOPLE}{ACCOUNTS}"));
+    server.execute(
+        "INSERT INTO exchange_rates (from_currency, to_currency, rate, date, created_at, updated_at)
+           VALUES ('EUR', 'USD', '1.1', '2026-01-01', '', '');
+         INSERT INTO securities (id, ticker, created_at, updated_at) VALUES (unhex(printf('%032x', 30)), 'ACME', '', '');
+         INSERT INTO security_prices (security_id, date, price, created_at, updated_at)
+           VALUES (unhex(printf('%032x', 30)), '2026-01-01', 10000, '', '');
+         INSERT INTO plaid_items (id, family_id, name, plaid_id, created_at, updated_at)
+           VALUES (unhex(printf('%032x', 31)), unhex(printf('%032x', 1)), 'Bank', 'x', '', '');
+         INSERT INTO plaid_accounts (id, plaid_item_id, plaid_id, plaid_type, currency, name, created_at, updated_at)
+           VALUES (unhex(printf('%032x', 32)), unhex(printf('%032x', 31)), 'x', 'investment', 'USD', 'Linked', '', '');
+         INSERT INTO accounts (id, family_id, name, accountable_type, balance, currency, plaid_account_id, created_at, updated_at)
+           VALUES (unhex(printf('%032x', 33)), unhex(printf('%032x', 1)), 'Linked', 'Investment', 10000, 'USD', unhex(printf('%032x', 32)), '', '');
+         INSERT INTO holdings (account_id, security_id, date, qty, price, amount, currency, created_at, updated_at)
+           SELECT id, unhex(printf('%032x', 30)), date('now'), 10000, 10000, 10000, 'USD', '', '' FROM accounts
+           WHERE name IN ('Linked', 'It''s <mine>');",
+    );
+    let theirs = "SELECT count(*) FROM balances WHERE account_id = unhex(printf('%032x', 22)) AND created_at = ''";
+    assert_eq!(server.value(theirs), 1);
+    let mut admin = server.signed_in("admin@one.test");
+    let page = admin.post("/settings/hosting/clear_cache", &[("_method", "delete")]);
+    assert_eq!(page.location, "/settings/hosting");
+    for (table, rows) in [("exchange_rates", 1), ("security_prices", 1)] {
+        assert_eq!(
+            server.value(&format!("SELECT count(*) FROM {table}")),
+            rows,
+            "{table}"
+        );
+    }
+    assert_eq!(server.value(theirs), 1);
+    assert_eq!(
+        server.value(
+            "SELECT count(*) FROM balances b JOIN accounts a ON a.id = b.account_id
+                      WHERE a.name = 'Card' AND b.created_at = ''"
+        ),
+        0,
+        "calculated again"
+    );
+    // Only the bank knows what is in a linked account.
+    assert_eq!(
+        server.value("SELECT count(*) FROM holdings h JOIN accounts a ON a.id = h.account_id WHERE a.name = 'Linked'"),
+        1
+    );
+    assert_eq!(
+        server.value("SELECT count(*) FROM holdings h JOIN accounts a ON a.id = h.account_id WHERE a.name <> 'Linked'"),
+        0
+    );
 }
 
 #[test]

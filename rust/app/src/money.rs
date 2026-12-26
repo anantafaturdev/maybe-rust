@@ -136,7 +136,8 @@ impl Amount {
     /// This is the only place that does it for text, so that nothing reads an amount a second time in another way.
     ///
     /// Points and commas are both accepted, because phones and banks do not follow the currency. Three digits after
-    /// the only one are thousands, unless the currency itself has three decimals.
+    /// the only one are thousands, unless the currency itself has three decimals, or there is nothing but a zero in
+    /// front: `0.500` is a half.
     pub fn typed(text: &str, currency: &Currency) -> Option<Self> {
         let text: String = text.chars().filter(|c| !c.is_whitespace()).collect();
         let (is_negative, text) = without_minus(&text);
@@ -159,7 +160,9 @@ impl Amount {
                 let is_only = !whole.contains(['.', ',']);
                 let is_repeated = whole.contains(mark);
                 let has_three = currency.precision > 2 && currency.separator == mark;
-                let is_thousands = is_repeated || (is_only && decimals.len() == 3 && !has_three);
+                let has_nothing_before = whole.bytes().all(|digit| digit == b'0');
+                let is_thousands = is_repeated
+                    || (is_only && decimals.len() == 3 && !has_three && !has_nothing_before);
                 if is_thousands {
                     (text, "")
                 } else {
@@ -169,9 +172,10 @@ impl Amount {
         };
         let mut groups = whole.split(['.', ',']);
         let first = groups.next()?;
+        let is_nothing = first.bytes().all(|digit| digit == b'0');
         let mut digits = first.to_owned();
         for group in groups {
-            if group.len() != 3 || !(1..=3).contains(&first.len()) {
+            if group.len() != 3 || first.len() > 3 || is_nothing {
                 return None;
             }
             digits.push_str(group);
@@ -517,6 +521,13 @@ mod tests {
             ("10,5", "10.5"),
             ("0", "0.0"),
             (",5", "0.5"),
+            // Three digits after a zero are never thousands. These were once 500 and 125.
+            ("0.500", "0.5"),
+            ("0,125", "0.125"),
+            ("-Rp0.500", "-0.5"),
+            (".500", "0.5"),
+            ("10.500", "10500.0"),
+            ("100,500", "100500.0"),
             ("1,00005", "1.0001"),
             ("-1,00005", "-1.0001"),
             ("1,00004999999999999999999999", "1.0"),
@@ -541,6 +552,8 @@ mod tests {
             "1234.567.890",
             "1.234,567.890",
             "1,2,3",
+            "0.500.000",
+            "0.500,25",
             "5 USD",
             "100000000000000",
             "99999999999999999999999999",
@@ -548,6 +561,7 @@ mod tests {
             assert_eq!(read(text, "IDR"), None, "{text}");
         }
         assert_eq!(read("$1,234.56", "USD").as_deref(), Some("1234.56"));
+        assert_eq!(read("$0.125", "USD").as_deref(), Some("0.125"));
         assert_eq!(read("$.50", "USD").as_deref(), Some("0.5"));
         assert_eq!(read("CA$5", "CAD"), read("$5", "CAD"));
         assert_eq!(read("1.234,56 €", "EUR").as_deref(), Some("1234.56"));

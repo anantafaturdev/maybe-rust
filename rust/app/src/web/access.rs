@@ -311,7 +311,12 @@ pub fn reset(request: &mut Request) -> Result<Response> {
         });
     }
     let hash = password::hash(password)?;
-    request.app.db.write(|db| user.set_password(db, &hash))?;
+    // Whoever knew the old password may still be signed in somewhere.
+    request.app.db.write(|db| {
+        user.set_password(db, &hash)?;
+        session::end_all(db, user.id)
+    })?;
+    request.end_session();
     request.notice("Your password has been reset.");
     redirect("/sessions/new")
 }

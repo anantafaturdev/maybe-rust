@@ -1,0 +1,11 @@
+Message-ID: <qr@example.test>
+From: noreply@bank.example
+To: me@example.test
+Subject: QR Payment Successful
+Date: Mon, 14 Dec 2026 18:02:00 +0700
+Content-Type: text/plain; charset=utf-8
+
+Time: 14-12-2026 18:02 (WIB)
+From: Main pocket • 7700000002
+Merchant: WARUNG SATU MAKMUR
+Jumlah: Rp20.000

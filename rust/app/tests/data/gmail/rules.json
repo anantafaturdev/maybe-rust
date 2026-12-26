@@ -1,0 +1,45 @@
+{
+  "account": "Wallet",
+  "senders": ["bank.example", "shop.example"],
+  "rules": [
+    {
+      "source": "qr_payment",
+      "subject": "*QR Payment Successful*",
+      "fields": { "name": "Merchant", "amount": "Jumlah", "date": "Time" },
+      "merchant": "{value}",
+      "overrides": [{ "value": "PARKING STALL 7", "name": "Parking", "category": "Transportation" }]
+    },
+    {
+      "source": "transfer_out",
+      "subject": "Transfer Successful",
+      "fields": { "name": "To", "amount": "Jumlah", "date": "Time" },
+      "split": "•",
+      "name": "Transfer to {value}",
+      "overrides": [{ "number": "1234567890", "name": "Pay rent", "category": "Rent" }]
+    },
+    {
+      "source": "shop_card",
+      "subject": "*payment has been confirmed*",
+      "only_if": { "field": "Payment Method", "contains": "Credit/Debit Card" },
+      "fields": { "name": "Seller", "amount": "Total Paid", "date": "Payment Date" },
+      "amount": "digits",
+      "products": { "after": "ORDER DETAILS", "until": "Subtotal" },
+      "name": "Shop - {value}",
+      "merchant": "Shop - {seller}",
+      "account": "Card"
+    },
+    {
+      "source": "deposit_maturity",
+      "subject": "*Deposit * Matures Today*",
+      "fields": { "name": "Deposit Name", "amount": "Jumlah", "date": "Maturity" },
+      "name": "Interest {value}",
+      "category": "Income",
+      "interest": {
+        "number": "Deposit Number",
+        "principal": "Opening Balance",
+        "search": "Has Been Opened",
+        "subject": "*Deposit {name} Has Been Opened*"
+      }
+    }
+  ]
+}

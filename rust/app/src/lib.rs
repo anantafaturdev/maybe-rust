@@ -24,4 +24,5 @@ pub mod model;
 pub mod money;
 pub mod prices;
 pub mod storage;
+pub mod telegram;
 pub mod web;

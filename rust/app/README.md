@@ -66,9 +66,34 @@ With an AI service, people can ask questions about their data in a chat, and rul
 | `OPENAI_ACCESS_TOKEN` | | Without it, there is no AI |
 | `OPENAI_BASE_URL` | `https://api.openai.com` | With or without `/v1` |
 | `OPENAI_MODEL` | `gpt-4.1` | The chat. It needs `/v1/chat/completions` with streaming and functions |
-| `OPENAI_FAST_MODEL` | `gpt-4.1-mini` | Categories and merchants. It needs `/v1/responses` with a JSON schema |
+| `OPENAI_FAST_MODEL` | `gpt-4.1-mini` | Categories, merchants and the Telegram bot. It needs `/v1/responses` with a JSON schema |
+| `OPENAI_FALLBACK_MODEL` | | Asked once when one of the others fails. It needs whatever the others need |
+
+The fallback model is asked after status 429, 408 or 5xx, a timeout, a refusal, or an answer that is of no use. It is not asked after other errors, such as a wrong key. In the chat it only steps in while nothing was shown or looked up yet, and then finishes that answer. Otherwise the answer fails as before, and Retry asks again.
 
 The chat sends the question, the last 20 messages and whatever the model looks up in the data of the household: accounts, balances, income, expenses and transactions.
+
+### Telegram bot
+
+Send the bot a message such as `lunch 25k` or `spent 10000 cash on food yesterday`, and it adds the transaction. The answer shows the account, category, amount, date and name, with a button to undo it. `/balance` shows the accounts, and `/help` explains the rest.
+
+| Variable | Default | |
+|---|---|---|
+| `TELEGRAM_BOT_TOKEN` | | The token from [@BotFather](https://t.me/BotFather). Use a new bot: only one program can read the messages of a bot, and it must not have a webhook |
+| `TELEGRAM_ALLOWED_IDS` | | The numbers of the Telegram users who may use it, with commas between them. [@userinfobot](https://t.me/userinfobot) tells you yours |
+| `TELEGRAM_API_URL` | `https://api.telegram.org` | Only for tests |
+
+Without both of the first two, the bot is off. If they are wrong, the log says so and the app runs without the bot.
+
+- **Household:** the bot belongs to the household of the first super admin, or of whoever signed up first if there is none. Everybody in `TELEGRAM_ALLOWED_IDS` adds to that household and sees its balances.
+- **Who is answered:** only those people, and only in a private chat. Everybody else gets no answer.
+- **Account:** the one that the message names, otherwise the active account called `Cash`. The amount is in the currency of the account.
+- **Amounts:** `10000`, `10k`, `10.5k`, `1.5m`, `25.000`, `25,000` or `Rp25.000`. An amount is only saved if the message really has it, whatever the AI says. Zero, negative numbers, ranges and what can be read in two ways, such as `1.500k`, are not saved.
+- **What is not clear** is asked, and nothing is saved. The bot does not remember the conversation, so send the whole message again.
+- **Nothing is added twice,** also after a restart. The app remembers the numbers of the messages, not their text.
+- **AI:** the bot needs an AI service. It gets the message and the names, types and currencies of the accounts, and the names of the categories, but no balances or transactions. This does not ask for the consent that the chat needs.
+
+The app asks Telegram for new messages, so it needs no open port. Messages from while the app was off are handled later, up to a day.
 
 ### Uploaded files
 

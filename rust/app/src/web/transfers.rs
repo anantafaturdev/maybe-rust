@@ -10,14 +10,16 @@ use rusqlite::Connection;
 use super::access::missing;
 use super::layout::show_dialog;
 use super::request::{Current, Request, redirect};
-use super::transaction_form::{is_possible, leave, manual_accounts};
+use super::transaction_form::leave;
 use super::transactions::choices;
 use super::ui;
 use crate::error::Result;
 use crate::id::Id;
 use crate::model::account::Account;
+use crate::model::account::manual_accounts;
 use crate::model::label::Choice;
 use crate::model::sync;
+use crate::model::transaction::is_possible;
 use crate::model::transfer::{self, Side, Transfer};
 use crate::money::{Amount, Currency};
 

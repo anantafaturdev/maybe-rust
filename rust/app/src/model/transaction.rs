@@ -4,10 +4,10 @@ use jiff::civil::Date;
 use rusqlite::{Connection, OptionalExtension, ToSql, params, params_from_iter};
 
 use super::account::lock;
-use super::entry::{Entry, Kind, typed_amount};
+use super::entry::{self, Entry, Kind, typed_amount};
 use super::exchange_rate::Missing;
 use super::family::Family;
-use super::now;
+use super::{now, sync, valuation};
 use crate::error::Result;
 use crate::id::Id;
 use crate::money::{Amount, Rate};
@@ -302,6 +302,31 @@ pub fn reorder(db: &Connection, family: Id, date: Date, entries: &[Id]) -> Resul
         statement.execute(params![position, id, date.to_string(), family])?;
     }
     Ok(())
+}
+
+/// Neither in the future nor so old that it must be a mistake.
+pub fn is_possible(date: Date, today: Date) -> bool {
+    date <= today && !valuation::is_too_old(date, today)
+}
+
+/// Adds a transaction that somebody entered, with a category and notes, and calculates its account again.
+pub fn add(
+    db: &Connection,
+    family: &Family,
+    new: &entry::New<'_>,
+    more: &Changes<'_>,
+) -> Result<Id> {
+    let (id, _) = new.transaction(db, "standard")?;
+    let entry = Entry::find(db, family.id, id)?.ok_or("the new transaction is gone")?;
+    more.save(db, family.id, &entry)?;
+    sync::update_and_match(db, new.account, family)?;
+    Ok(id)
+}
+
+/// Deletes a transaction, and calculates its account again.
+pub fn delete(db: &Connection, family: &Family, entry: &Entry) -> Result<()> {
+    entry.delete(db)?;
+    sync::update_and_match(db, entry.account, family)
 }
 
 /// What somebody changed. `None` stays as it is.

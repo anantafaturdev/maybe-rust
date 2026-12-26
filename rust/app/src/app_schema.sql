@@ -25,3 +25,24 @@ CREATE UNIQUE INDEX IF NOT EXISTS app_entries_on_entryable ON entries (entryable
 -- Other indexes start with the same column, so these only cost time and space.
 DROP INDEX IF EXISTS index_entries_on_account_id;
 DROP INDEX IF EXISTS index_balances_on_account_id;
+
+-- Messages to the Telegram bot that were handled, so that none is handled twice. The text is not kept. The number of the
+-- bot is part of the key, because every bot counts the messages of a chat from 1.
+CREATE TABLE IF NOT EXISTS app_telegram_messages (
+  bot_id INTEGER NOT NULL,
+  chat_id INTEGER NOT NULL,
+  message_id INTEGER NOT NULL,
+  -- The transaction that was added. Stays when that is deleted.
+  entry_id BLOB,
+  -- What the bot answers, until it is sent.
+  reply TEXT,
+  created_at INTEGER NOT NULL,
+  PRIMARY KEY (bot_id, chat_id, message_id)
+) STRICT;
+
+-- Where to go on reading.
+CREATE TABLE IF NOT EXISTS app_telegram_bots (
+  id INTEGER PRIMARY KEY,
+  next_update INTEGER NOT NULL,
+  updated_at INTEGER NOT NULL
+) STRICT;

@@ -24,6 +24,7 @@ mod prices_job;
 mod request;
 mod rules;
 mod settings;
+mod telegram_job;
 mod transaction_form;
 mod transactions;
 mod transfers;
@@ -174,6 +175,7 @@ async fn run(
     let address = listener.local_addr()?;
     // After the port is ours, so that a second start of the app does not do the jobs of the first.
     worker::start(app.clone())?;
+    telegram_job::start(&app);
     println!("listening on {address}, as {}", app.config.base_url);
 
     // Forms can only send GET and POST. `prepare` turns a POST into the method that the form means, which must

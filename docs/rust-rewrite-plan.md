@@ -228,10 +228,10 @@ The live install has no API keys, Plaid tokens, OAuth tokens or uploaded files t
 ### Phase 2: Money logic
 - [ ] Money, currencies and exchange rates
 - [x] Forward and reverse balance calculation
-- [ ] Forward and reverse holdings calculation
-- [ ] Bitcoin and ETF values
-- [ ] Balance sheet, income statement, chart data
-- [ ] Transfer matching
+- [x] Forward and reverse holdings calculation
+- [x] Bitcoin and ETF values
+- [x] Balance sheet, income statement, chart data
+- [x] Transfer matching
 
 **Done when:** all rows and totals match Rails, on both the live copy and the demo data.
 

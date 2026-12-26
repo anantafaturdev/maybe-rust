@@ -170,6 +170,7 @@ fn postgres_is_only_read() {
 }
 
 /// Columns, defaults, keys, indexes and references must be the same on both sides. The import checks the types.
+/// Tables that start with `app_` are only of this app, so they are left out, as in the import.
 #[test]
 fn schema_is_the_same() {
     let Some(source) = demo() else { return };
@@ -191,7 +192,8 @@ fn schema_is_the_same() {
                 row_number() OVER (PARTITION BY m.name ORDER BY c.cid), c.name, c.\"notnull\", c.hidden <> 0,
                 c.dflt_value IS NOT NULL, c.pk)
          FROM sqlite_schema m JOIN pragma_table_xinfo(m.name) c
-         WHERE m.type = 'table' AND m.name NOT LIKE 'sqlite\\_%' ESCAPE '\\'",
+         WHERE m.type = 'table' AND m.name NOT LIKE 'sqlite\\_%' ESCAPE '\\'
+         AND m.name NOT LIKE 'app\\_%' ESCAPE '\\'",
     );
     let references = same(
         &mut postgres,
@@ -215,7 +217,8 @@ fn schema_is_the_same() {
         &sqlite,
         "SELECT concat_ws(' ', m.name, i.name, i.\"unique\", i.partial,
                 (SELECT group_concat(coalesce(k.name, '?') || iif(k.\"desc\", ' desc', ''), ',' ORDER BY k.seqno) FROM pragma_index_xinfo(i.name) k WHERE k.key))
-         FROM sqlite_schema m JOIN pragma_index_list(m.name) i WHERE m.type = 'table' AND i.origin = 'c'",
+         FROM sqlite_schema m JOIN pragma_index_list(m.name) i WHERE m.type = 'table' AND i.origin = 'c'
+         AND m.name NOT LIKE 'app\\_%' ESCAPE '\\'",
     );
     assert_eq!((columns, references, indexes), (596, 53, 115));
 }

@@ -11,6 +11,7 @@ mod budgets;
 mod categories;
 mod dashboard;
 mod exports;
+mod gmail_job;
 mod imports;
 mod invitations;
 mod layout;
@@ -33,7 +34,7 @@ mod worker;
 
 use std::io::{Read, Write};
 use std::net::{Ipv4Addr, SocketAddr, TcpStream};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -68,6 +69,8 @@ struct App {
     assets: Assets,
     prices: Prices,
     storage: Storage,
+    /// The file of rules of the Gmail import.
+    gmail_rules: PathBuf,
     /// Wakes the worker.
     bell: worker::Bell,
     live: live::Live,
@@ -102,7 +105,9 @@ pub fn serve(file: &Path, config: Config) -> Result<()> {
         .build()?;
     let storage = config.storage.clone();
     let storage = Storage::new(storage.unwrap_or_else(|| file.with_file_name("storage")));
-    runtime.block_on(run(db, secret, config, storage))
+    let rules = config.gmail.as_ref().and_then(|gmail| gmail.rules.clone());
+    let rules = rules.unwrap_or_else(|| file.with_file_name("gmail.json"));
+    runtime.block_on(run(db, secret, config, storage, rules))
 }
 
 /// Whether the web server on this machine answers. The container has no other program that could ask.
@@ -116,7 +121,13 @@ pub fn check_health(port: u16) -> Result<bool> {
     Ok(answer.starts_with("HTTP/1.1 200 "))
 }
 
-async fn run(db: Pool, secret: Secret, config: Config, storage: Storage) -> Result<()> {
+async fn run(
+    db: Pool,
+    secret: Secret,
+    config: Config,
+    storage: Storage,
+    gmail_rules: PathBuf,
+) -> Result<()> {
     let address = SocketAddr::from((Ipv4Addr::UNSPECIFIED, config.port));
     let app = Arc::new(App {
         db,
@@ -125,6 +136,7 @@ async fn run(db: Pool, secret: Secret, config: Config, storage: Storage) -> Resu
         assets: Assets::load(config.assets.as_deref())?,
         prices: Prices::new(&config),
         storage,
+        gmail_rules,
         bell: worker::Bell::default(),
         live: live::Live::default(),
         config,

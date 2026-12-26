@@ -3,6 +3,8 @@
 use std::env;
 use std::path::PathBuf;
 
+use jiff::Timestamp;
+
 use crate::error::{Error, Result};
 
 pub struct Config {
@@ -20,9 +22,28 @@ pub struct Config {
     /// Where uploaded files are kept. Next to the database if nothing else is said.
     pub storage: Option<PathBuf>,
     pub smtp: Option<Smtp>,
+    /// Emails about payments are read if this is set.
+    pub gmail: Option<Gmail>,
     /// Where prices come from. Only tests need another address.
     pub bitcoin_url: String,
     pub fund_url: String,
+}
+
+/// The mailbox that payments are read from, with the names that the Rails app uses.
+pub struct Gmail {
+    pub address: String,
+    /// An app password of Google.
+    pub password: String,
+    /// Only log what would be added. On unless GMAIL_DRY_RUN is `false`.
+    pub is_dry_run: bool,
+    /// Older emails are left alone. Nothing is imported without it.
+    pub import_after: Option<Timestamp>,
+    pub lookback_days: u16,
+    /// The file of rules. Next to the database if nothing else is said.
+    pub rules: Option<PathBuf>,
+    pub host: String,
+    pub port: u16,
+    pub tls: bool,
 }
 
 #[derive(Clone)]
@@ -50,7 +71,27 @@ impl Config {
             }),
             None => None,
         };
+        let gmail = match text("GMAIL_ADDRESS").zip(text("GMAIL_APP_PASSWORD")) {
+            Some((address, password)) => {
+                let after = text("GMAIL_IMPORT_AFTER").map(|value| value.parse::<Timestamp>());
+                Some(Gmail {
+                    address,
+                    password,
+                    is_dry_run: text("GMAIL_DRY_RUN").as_deref() != Some("false"),
+                    import_after: after.transpose().map_err(|_| {
+                        Error::from("GMAIL_IMPORT_AFTER must be like 2026-12-15T00:00:00+07:00")
+                    })?,
+                    lookback_days: number("GMAIL_LOOKBACK_DAYS", 2)?,
+                    rules: text("GMAIL_RULES").map(PathBuf::from),
+                    host: text("GMAIL_IMAP_ADDRESS").unwrap_or_else(|| "imap.gmail.com".into()),
+                    port: number("GMAIL_IMAP_PORT", 993)?,
+                    tls: flag("GMAIL_IMAP_TLS", true)?,
+                })
+            }
+            None => None,
+        };
         Ok(Self {
+            gmail,
             port,
             base_url: format!("{scheme}://{domain}"),
             https,

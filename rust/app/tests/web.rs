@@ -3,6 +3,8 @@
 
 #[path = "web/accounts.rs"]
 mod accounts;
+#[path = "web/gmail.rs"]
+mod gmail;
 #[path = "web/imports.rs"]
 mod imports;
 #[path = "web/transactions.rs"]
@@ -30,11 +32,17 @@ struct Server {
     file: PathBuf,
     mails: Receiver<String>,
     smtp_port: u16,
+    /// More settings than every test server has.
+    env: Vec<(&'static str, String)>,
 }
 
 impl Server {
     /// With an empty database, except for what the SQL adds.
     fn start(name: &str, sql: &str) -> Self {
+        Self::start_with(name, sql, Vec::new())
+    }
+
+    fn start_with(name: &str, sql: &str, env: Vec<(&'static str, String)>) -> Self {
         let file = Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("web-{name}.sqlite3"));
         for suffix in ["", "-wal", "-shm", ".secret"] {
             let _ = fs::remove_file(format!("{}{suffix}", file.display()));
@@ -43,19 +51,20 @@ impl Server {
         db.writer.execute_batch(&sql.replace("HASH", HASH)).unwrap();
         db.close().unwrap();
         let (smtp_port, mails) = fake_mail_server();
-        let (process, port) = run(&file, smtp_port);
+        let (process, port) = run(&file, smtp_port, &env);
         Self {
             process,
             port,
             file,
             mails,
             smtp_port,
+            env,
         }
     }
 
     fn restart(&mut self) {
         self.stop();
-        (self.process, self.port) = run(&self.file, self.smtp_port);
+        (self.process, self.port) = run(&self.file, self.smtp_port, &self.env);
     }
 
     fn stop(&mut self) {
@@ -95,7 +104,7 @@ impl Drop for Server {
     }
 }
 
-fn run(file: &Path, smtp_port: u16) -> (Child, u16) {
+fn run(file: &Path, smtp_port: u16, env: &[(&str, String)]) -> (Child, u16) {
     let prices = format!("http://127.0.0.1:{}", fake_price_server());
     let mut process = Command::new(env!("CARGO_BIN_EXE_app"))
         .arg("serve")
@@ -112,6 +121,7 @@ fn run(file: &Path, smtp_port: u16) -> (Child, u16) {
             ("BITCOIN_PRICE_URL", &prices),
             ("ETF_PRICE_URL", &prices),
         ])
+        .envs(env.iter().map(|(name, value)| (name, value)))
         .stdout(Stdio::piped())
         .stderr(Stdio::null())
         .spawn()
@@ -120,6 +130,8 @@ fn run(file: &Path, smtp_port: u16) -> (Child, u16) {
     let line = lines
         .find_map(|line| line.ok().filter(|line| line.starts_with("listening on")))
         .unwrap();
+    // Read on, so that the server can keep writing.
+    std::thread::spawn(move || lines.for_each(drop));
     let address = line.split([' ', ',']).nth(2).unwrap();
     (
         process,

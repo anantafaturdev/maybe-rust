@@ -36,6 +36,27 @@ The names are those of the Rails app where it has the same setting.
 | `EMAIL_SENDER` | `sender@maybe.local` | Address that emails are sent from |
 | `REQUIRE_EMAIL_CONFIRMATION` | `true` | Until it is changed in the app |
 
+### Gmail import
+
+Every 15 minutes the app reads emails about payments from a Gmail inbox and adds them as transactions. It opens the inbox for reading only, so nothing is marked as read, and remembers every email by its `Message-ID`, so a transaction that you delete stays deleted.
+
+| Variable | Default | |
+|---|---|---|
+| `GMAIL_ADDRESS`, `GMAIL_APP_PASSWORD` | | Without both, nothing is read. The password is an [app password](https://support.google.com/accounts/answer/185833) |
+| `GMAIL_IMPORT_AFTER` | | Required, such as `2026-12-15T00:00:00+07:00`. Older emails are left alone, so payments that you typed in are not added again |
+| `GMAIL_DRY_RUN` | `true` | Only write to the log what would be added. Set `false` to add it |
+| `GMAIL_LOOKBACK_DAYS` | `2` | How far back to search |
+| `GMAIL_RULES` | `gmail.json` next to the database | The file of rules |
+
+Which emails mean what is in the file of rules. **It is personal, so keep it out of the repository.** [`tests/data/gmail/rules.json`](tests/data/gmail/rules.json) is an invented example with every setting:
+
+- `account`: the account that transactions go to. `senders`: emails from these are read.
+- Each rule has the `subject` of its emails, where `*` is any text, and the labels in front of the name, amount and date in `fields`, such as `Amount: Rp20.000`.
+- `amount` is `indonesian` (`Rp1.234,50`) unless it is `digits`, where only the digits count.
+- Optional: `name`, `merchant`, `category` and `account` of the transaction, `only_if`, `split` for an account number after the name, `products` for a list of what was bought, `overrides` for a certain merchant or account number, and `interest` for a deposit that ran out, where only what is more than was put in counts as income.
+
+The rules that are switched on in the app run afterwards. An email that no rule can read is noted and left alone.
+
 ### Data
 
 Everything is in the volume `/data`: the database `app.sqlite3`, while the app runs also `app.sqlite3-wal` and `app.sqlite3-shm`, and `app.sqlite3.secret`, the key that signs sessions and links in emails. Without the key file the app makes a new one, and everybody has to sign in again.

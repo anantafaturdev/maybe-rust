@@ -15,6 +15,8 @@ mod gmail;
 mod imports;
 #[path = "web/oauth.rs"]
 mod oauth;
+#[path = "web/plaid.rs"]
+mod plaid;
 #[path = "web/storage.rs"]
 mod storage;
 #[path = "web/transactions.rs"]

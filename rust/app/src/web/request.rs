@@ -10,7 +10,7 @@ use std::os::unix::fs::OpenOptionsExt;
 use std::path::PathBuf;
 
 use axum::Extension;
-use axum::body::{Body, to_bytes};
+use axum::body::{Body, Bytes, to_bytes};
 use axum::extract::{
     ConnectInfo, FromRequest, Multipart, RawPathParams, Request as HttpRequest, State,
 };
@@ -90,6 +90,10 @@ impl Drop for Upload {
 #[derive(Clone)]
 pub struct Json(Arc<Value>);
 
+/// The body as it came, for calls whose signature is over exactly these bytes.
+#[derive(Clone)]
+pub struct Raw(Bytes);
+
 /// Runs before the address is looked up. Stops forms that another site sends in the name of the user, and
 /// reads the hidden `_method` field, because browsers cannot send PATCH, PUT and DELETE from a form.
 pub async fn prepare(mut request: HttpRequest, next: Next) -> Response {
@@ -99,6 +103,14 @@ pub async fn prepare(mut request: HttpRequest, next: Next) -> Response {
     // Programs prove who they are with a header or with what they send, never with a cookie, so it does not
     // matter which site they come from.
     let path = request.uri().path();
+    if path.starts_with("/webhooks/") {
+        let body = std::mem::take(request.body_mut());
+        let Ok(bytes) = to_bytes(body, MAX_FORM).await else {
+            return StatusCode::PAYLOAD_TOO_LARGE.into_response();
+        };
+        request.extensions_mut().insert(Raw(bytes));
+        return next.run(request).await;
+    }
     let is_program = path.starts_with("/api/") || ["/oauth/token", "/oauth/revoke"].contains(&path);
     if !is_program && !is_own_site(request.headers()) {
         return (
@@ -289,6 +301,7 @@ pub struct Request {
     next_flash: Option<Flash>,
     cookies: Vec<HeaderValue>,
     json: Option<Json>,
+    raw: Option<Raw>,
 }
 
 /// A message that the next page shows.
@@ -304,6 +317,7 @@ pub fn on(filter: MethodFilter, handler: Handler) -> MethodRouter<Arc<App>> {
               ConnectInfo(address): ConnectInfo<SocketAddr>,
               form: Option<Extension<Form>>,
               json: Option<Extension<Json>>,
+              raw: Option<Extension<Raw>>,
               path_params: RawPathParams,
               request: HttpRequest<Body>| async move {
             let (parts, _) = request.into_parts();
@@ -325,6 +339,7 @@ pub fn on(filter: MethodFilter, handler: Handler) -> MethodRouter<Arc<App>> {
                 next_flash: None,
                 cookies: Vec::new(),
                 json: json.map(|Extension(json)| json),
+                raw: raw.map(|Extension(raw)| raw),
             };
             tokio::task::spawn_blocking(move || request.answer(handler))
                 .await
@@ -437,6 +452,11 @@ impl Request {
     /// What a program sent as JSON.
     pub fn json(&self) -> Option<&Value> {
         self.json.as_ref().map(|json| json.0.as_ref())
+    }
+
+    /// The body of a call of a webhook.
+    pub fn raw_body(&self) -> &[u8] {
+        self.raw.as_ref().map_or(&[], |raw| raw.0.as_ref())
     }
 
     /// A file from a form.

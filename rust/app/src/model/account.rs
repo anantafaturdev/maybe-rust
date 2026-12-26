@@ -493,26 +493,3 @@ impl Account {
         Ok(())
     }
 }
-
-/// The banks of a household, with the ids of their accounts, the newest first.
-pub fn banks(db: &Connection, family: Id) -> Result<Vec<(String, Vec<Id>)>> {
-    let mut statement = db.prepare(
-        "SELECT i.id, coalesce(i.name, ''), a.id FROM plaid_items i
-         JOIN plaid_accounts p ON p.plaid_item_id = i.id JOIN accounts a ON a.plaid_account_id = p.id
-         WHERE i.family_id = ?1 AND a.family_id = ?1 ORDER BY i.created_at DESC, i.id",
-    )?;
-    let mut rows = statement.query([family])?;
-    let mut banks: Vec<(String, Vec<Id>)> = Vec::new();
-    let mut last: Option<Id> = None;
-    while let Some(row) = rows.next()? {
-        let bank: Id = row.get(0)?;
-        if last != Some(bank) {
-            banks.push((row.get(1)?, Vec::new()));
-            last = Some(bank);
-        }
-        if let Some((_, accounts)) = banks.last_mut() {
-            accounts.push(row.get(2)?);
-        }
-    }
-    Ok(banks)
-}

@@ -1,0 +1,32 @@
+{
+ "added": [],
+ "modified": [
+  {
+   "transaction_id": "tx-coffee",
+   "account_id": "9mvxVZRW7LUD67QbEBm1CPZ6XlqkmkF4oGNBo",
+   "amount": 5.25,
+   "iso_currency_code": "USD",
+   "date": "2025-05-07",
+   "name": "Coffee Corner 0042",
+   "original_description": "COFFEE CORNER 0042",
+   "merchant_name": "Coffee Corner",
+   "merchant_entity_id": "entity-coffee",
+   "logo_url": "https://plaid-merchant-logos.plaid.com/coffee.png",
+   "website": "coffee.example.com",
+   "pending": false,
+   "personal_finance_category": {
+    "primary": "FOOD_AND_DRINK",
+    "detailed": "FOOD_AND_DRINK_COFFEE"
+   }
+  }
+ ],
+ "removed": [
+  {
+   "transaction_id": "tx-salary",
+   "account_id": "9mvxVZRW7LUD67QbEBm1CPZ6XlqkmkF4oGNBo"
+  }
+ ],
+ "has_more": false,
+ "next_cursor": "cursor-2",
+ "request_id": "invented"
+}

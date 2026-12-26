@@ -38,6 +38,24 @@ fn update_name(kind: &Kind) -> &'static str {
     }
 }
 
+/// Adds the entry with today's balance of a linked account.
+pub fn set_anchor(db: &Connection, account: &Account, balance: Amount, today: Date) -> Result<()> {
+    let new = entry::New {
+        account: account.id,
+        date: today,
+        name: match account.kind.name {
+            "Property" | "Vehicle" => "Current market value",
+            "Loan" => "Current loan balance",
+            "Investment" | "Crypto" | "OtherAsset" => "Current account value",
+            _ => "Current balance",
+        },
+        amount: balance,
+        currency: &account.currency,
+    };
+    new.valuation(db, "current_anchor")?;
+    Ok(())
+}
+
 /// The balance that the account starts with, two years ago, or the day before the first entry if that is earlier.
 pub fn set_opening(db: &Connection, account: &Account, balance: Amount, today: Date) -> Result<()> {
     let known: Option<Id> = db

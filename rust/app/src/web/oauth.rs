@@ -9,6 +9,7 @@ use serde_json::{Value, json};
 use super::api::{answer, throttle};
 use super::request::{Current, Request, redirect};
 use super::ui::{Page, show, show_with};
+use crate::auth::from_base64;
 use crate::error::Result;
 use crate::model::oauth::{self, Client};
 
@@ -199,34 +200,13 @@ fn error(status: StatusCode, code: &str, description: &str) -> Response {
     )
 }
 
-fn decode_base64(text: &str) -> Option<Vec<u8>> {
-    let (mut bits, mut count, mut bytes) = (0u32, 0, Vec::new());
-    for letter in text.trim_end_matches('=').bytes() {
-        let value = match letter {
-            b'A'..=b'Z' => letter - b'A',
-            b'a'..=b'z' => letter - b'a' + 26,
-            b'0'..=b'9' => letter - b'0' + 52,
-            b'+' => 62,
-            b'/' => 63,
-            _ => return None,
-        };
-        bits = (bits << 6 | u32::from(value)) & 0x00ff_ffff;
-        count += 6;
-        if count >= 8 {
-            count -= 8;
-            bytes.push(u8::try_from((bits >> count) & 0xff).ok()?);
-        }
-    }
-    Some(bytes)
-}
-
 /// The program that asks, from its id and, if it has one, its secret. Both can also be sent with Basic
 /// authentication.
 fn client_of(request: &Request) -> Result<Option<Client>> {
     let basic = request
         .header("authorization")
         .and_then(|value| value.strip_prefix("Basic "))
-        .and_then(decode_base64)
+        .and_then(from_base64)
         .and_then(|bytes| String::from_utf8(bytes).ok())
         .and_then(|pair| {
             let (id, secret) = pair.split_once(':')?;

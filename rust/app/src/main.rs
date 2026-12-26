@@ -6,7 +6,7 @@ use app::config::{self, Config};
 use app::db::{Database, Pool};
 use app::error::Result;
 use app::import::{self, Source};
-use app::model::{balance, period};
+use app::model::{balance, holding, period};
 use jiff::civil::Date;
 
 const USAGE: &str = "\
@@ -15,7 +15,8 @@ Usage:
   app health                                            ask the web server on this machine whether it works
   app import [--container NAME] [--database NAME] FILE   copy Postgres into a new SQLite file, then compare every value
   app check  [--container NAME] [--database NAME] FILE   compare an existing SQLite file with Postgres
-  app balances [--today DATE] FILE                       calculate the balances of all accounts, and count what changed
+  app holdings [--today DATE] FILE                       calculate the securities of all accounts, and count what changed
+  app balances [--today DATE] FILE                       the same for the balances, which depend on the holdings
 
 The web server reads its settings from the environment, see README.md. Without FILE it uses DATABASE_PATH.
 
@@ -26,8 +27,8 @@ Otherwise psql runs here and uses PGHOST, PGUSER, PGPASSWORD and so on.
 fn main() -> ExitCode {
     let result = if std::env::args().skip(1).eq(["health"]) {
         Config::from_env().and_then(|config| app::web::check_health(config.port))
-    } else if let Some((today, file)) = parse_balances(std::env::args().skip(1)) {
-        calculate(&file, today)
+    } else if let Some((command, today, file)) = parse_calculation(std::env::args().skip(1)) {
+        calculate(&command, &file, today)
     } else if let Some((command, source, file)) = parse(std::env::args().skip(1)) {
         run(&command, &source, &file)
     } else {
@@ -60,22 +61,27 @@ fn run(command: &str, source: &Source, file: &Path) -> Result<bool> {
     Ok(report.passed())
 }
 
-fn calculate(file: &Path, today: Date) -> Result<bool> {
+fn calculate(command: &str, file: &Path, today: Date) -> Result<bool> {
     let db = Pool::new(Database::open(file)?);
-    let changes = balance::update_all(&db, today, false)?;
-    writeln!(io::stdout(), "{changes}")?;
+    if command == "holdings" {
+        writeln!(io::stdout(), "{}", holding::update_all(&db, today)?)?;
+    } else {
+        writeln!(io::stdout(), "{}", balance::update_all(&db, today)?)?;
+    }
     Ok(true)
 }
 
-fn parse_balances(mut args: impl Iterator<Item = String>) -> Option<(Date, PathBuf)> {
-    args.next().filter(|command| command == "balances")?;
+fn parse_calculation(mut args: impl Iterator<Item = String>) -> Option<(String, Date, PathBuf)> {
+    let command = args
+        .next()
+        .filter(|command| matches!(command.as_str(), "holdings" | "balances"))?;
     let mut today = period::today(None);
     let mut file = args.next()?;
     if file == "--today" {
         today = args.next()?.parse().ok()?;
         file = args.next()?;
     }
-    (args.next().is_none() && !file.starts_with('-')).then(|| (today, PathBuf::from(file)))
+    (args.next().is_none() && !file.starts_with('-')).then(|| (command, today, PathBuf::from(file)))
 }
 
 fn parse(mut args: impl Iterator<Item = String>) -> Option<(String, Source, PathBuf)> {

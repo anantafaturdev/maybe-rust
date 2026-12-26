@@ -1,0 +1,49 @@
+//! Everything that is calculated for an account, in the order in which it depends on each other.
+
+use jiff::civil::Date;
+use rusqlite::Connection;
+
+use super::{balance, holding};
+use crate::db::Pool;
+use crate::error::Result;
+use crate::id::Id;
+
+#[derive(Debug, Default, PartialEq)]
+pub struct Done {
+    pub holdings: holding::Changes,
+    pub balances: balance::Changes,
+}
+
+pub fn update(db: &Connection, account: Id, today: Date) -> Result<Done> {
+    Ok(Done {
+        holdings: holding::update(db, account, today)?,
+        balances: balance::update(db, account, today)?,
+    })
+}
+
+/// Only accounts that were never calculated, each saved on its own. `None` if there are none.
+///
+/// A linked account with trades but without holdings is left alone: only the bank knows what is in it.
+pub fn update_missing(db: &Pool, today: Date) -> Result<Option<Done>> {
+    let accounts: Vec<Id> = db.read(|db| {
+        let mut statement = db.prepare(
+            "SELECT id FROM accounts a
+             WHERE NOT EXISTS (SELECT 1 FROM balances WHERE account_id = a.id)
+                OR (plaid_account_id IS NULL
+                    AND EXISTS (SELECT 1 FROM entries WHERE account_id = a.id AND entryable_type = 'Trade')
+                    AND NOT EXISTS (SELECT 1 FROM holdings WHERE account_id = a.id))",
+        )?;
+        let rows = statement.query_map([], |row| row.get(0))?;
+        Ok(rows.collect::<rusqlite::Result<_>>()?)
+    })?;
+    if accounts.is_empty() {
+        return Ok(None);
+    }
+    let mut done = Done::default();
+    for account in accounts {
+        let more = db.write(|db| update(db, account, today))?;
+        done.holdings += more.holdings;
+        done.balances += more.balances;
+    }
+    Ok(Some(done))
+}

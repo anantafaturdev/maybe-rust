@@ -7,12 +7,14 @@ pub mod balance_sheet;
 pub mod cashflow;
 pub mod exchange_rate;
 pub mod family;
+pub mod holding;
 pub mod invitation;
 pub mod options;
 pub mod period;
 pub mod series;
 pub mod session;
 pub mod setting;
+pub mod sync;
 pub mod user;
 
 use jiff::civil::Date;

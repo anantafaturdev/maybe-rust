@@ -173,6 +173,13 @@ impl Kind {
     }
 }
 
+/// All accounts of all households.
+pub fn ids(db: &Connection) -> Result<Vec<Id>> {
+    let mut statement = db.prepare("SELECT id FROM accounts ORDER BY id")?;
+    let rows = statement.query_map([], |row| row.get(0))?;
+    Ok(rows.collect::<rusqlite::Result<_>>()?)
+}
+
 pub struct Account {
     pub id: Id,
     pub name: String,

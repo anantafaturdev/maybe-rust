@@ -18,10 +18,10 @@
 {% block content %}
 {% call ui::section_start("Invite Codes") %}{% endcall %}
 <div class="space-y-4">
-  {% call switch("require_invite_for_signup", "Require invite code for signup", "Every new user that joins your instance of Maybe can only do so via an invite code", require_invite, !is_admin) %}{% endcall %}
-  {% call switch("require_email_confirmation", "Require email confirmation", "When enabled, users must confirm their email address when changing it.", require_confirmation, !is_admin) %}{% endcall %}
+  {% call switch("require_invite_for_signup", "Require invite code for signup", "Every new user that joins your instance of Maybe can only do so via an invite code", require_invite, !is_host) %}{% endcall %}
+  {% call switch("require_email_confirmation", "Require email confirmation", "When enabled, users must confirm their email address when changing it.", require_confirmation, !is_host) %}{% endcall %}
 
-  {% if require_invite && is_admin %}
+  {% if require_invite && is_host %}
   <div class="flex items-center justify-between mb-4">
     <div><span class="text-primary text-base font-medium">Generated codes</span></div>
     <div>
@@ -38,7 +38,7 @@
 <div class="flex flex-col md:flex-row md:items-center md:justify-between gap-4">
   <div class="w-full md:w-2/3">
     <h3 class="font-medium text-primary">Clear data cache</h3>
-    <p class="text-secondary text-sm">Removes saved prices and exchange rates and calculates all accounts again. Values that cannot be fetched again are lost.</p>
+    <p class="text-secondary text-sm">Removes the calculated balances and holdings of your accounts and calculates them again. Prices and exchange rates are kept.</p>
   </div>
   <form class="button_to" method="post" action="/settings/hosting/clear_cache"><input type="hidden" name="_method" value="delete"><button class="rounded-lg px-4 py-2 text-sm font-medium bg-yellow-600 fg-inverse" data-turbo-confirm="{{ confirm_clear }}">Clear data cache</button></form>
 </div>

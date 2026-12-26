@@ -26,7 +26,6 @@ pub struct Config {
     pub smtp: Option<Smtp>,
     /// Emails about payments are read if this is set.
     pub gmail: Option<Gmail>,
-    /// Bank connections in the US and Canada, and in the EU. Each is only there with its keys.
     /// The chat, categories and merchants are only there with a key.
     pub ai: Option<Ai>,
     /// Where prices come from. Only tests need another address.
@@ -80,7 +79,8 @@ pub struct Smtp {
     pub host: String,
     pub port: u16,
     pub login: Option<(String, String)>,
-    /// Encrypted from the start. Otherwise the connection switches to encryption if the server offers it.
+    /// Encrypted from the start. Otherwise the connection switches to encryption if the server offers it, and has to
+    /// before a login is sent.
     pub tls: bool,
 }
 

@@ -23,6 +23,12 @@ pub fn end(db: &Connection, id: Id, user: Id) -> Result<()> {
     Ok(())
 }
 
+/// Signs a user out everywhere.
+pub fn end_all(db: &Connection, user: Id) -> Result<()> {
+    db.execute("DELETE FROM sessions WHERE user_id = ?", [user])?;
+    Ok(())
+}
+
 /// The filters and the page of the transaction list that was open last, as in its address. Empty if there were none.
 pub fn transaction_query(db: &Connection, id: Id) -> Result<String> {
     Ok(db.query_row(

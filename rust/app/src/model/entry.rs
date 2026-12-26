@@ -252,15 +252,18 @@ pub fn search(
     })
 }
 
-/// "24.400" and "24400" are 24,400, and "24.4" is 24.40. None if the text is not a number.
+/// "24.400" and "24400" are 24,400, "24.4" is 24.40, and "0.500" is a half. None if the text is not a number.
 pub fn typed_amount(text: &str) -> Option<Amount> {
     let is_digit = |c: char| c.is_ascii_digit();
     let text = text.trim();
     let mut groups = text.split(['.', ',']);
     let first = groups.next()?;
     let rest: Vec<_> = groups.collect();
-    let is_thousands =
-        !rest.is_empty() && first.len() <= 3 && rest.iter().all(|group| group.len() == 3);
+    let is_zero = first.bytes().all(|digit| digit == b'0');
+    let is_thousands = !rest.is_empty()
+        && first.len() <= 3
+        && !is_zero
+        && rest.iter().all(|group| group.len() == 3);
     if is_thousands {
         Amount::plain(&text.replace(['.', ','], ""))
     } else {
@@ -347,10 +350,21 @@ mod tests {
             ("24.4", "24.4"),
             (" 24,40 ", "24.4"),
             ("1234.567", "1234.567"),
+            ("0.500", "0.5"),
+            ("0,125", "0.125"),
         ] {
             assert_eq!(read(text).as_deref(), Some(wanted), "{text}");
         }
-        for text in ["", "coffee", "24.400 IDR", "1.2.3", "-5", ".5", "5."] {
+        for text in [
+            "",
+            "coffee",
+            "24.400 IDR",
+            "1.2.3",
+            "0.500.000",
+            "-5",
+            ".5",
+            "5.",
+        ] {
             assert_eq!(read(text), None, "{text}");
         }
     }

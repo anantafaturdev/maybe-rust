@@ -304,7 +304,7 @@ Notes on categories, tags, merchants, rules and budgets:
 - [x] Sync, with live page updates
 - [ ] Gmail import, with personal rules in a private config file
 - [x] Hourly Bitcoin and ETF prices
-- [ ] CSV and Mint import, export
+- [x] CSV and Mint import, export (import_export.spec.mjs 6/6; the export of both demo households matches that of Rails; `./dev.sh memory-work`: full sync, 10,000-row import and export at most 16.4 MiB in the process and 30.8 MiB for the container, with file cache)
 - [ ] Email, and S3 or R2 file storage
 
 Notes on background work:
@@ -312,6 +312,8 @@ Notes on background work:
 - Jobs are rows in `app_jobs`, done by one thread, one at a time. A job that was running when the app stopped is done again, at most 3 times. Times of schedules are kept in `app_schedules`, and missed ones are made up with one run. Tables that start with `app_` are not part of the import.
 - Only the Sync buttons run in the background. Changes in forms are still calculated before the page answers.
 - Open pages load again through a WebSocket at `/live` when a job of their household is done.
+- Imports are published and reverted by a job, each in one write, so a file is imported completely or not at all. An import or export whose job is given up is marked as failed.
+- **Different from Rails:** a quantity or price that is not a number is pointed out on the Clean page. An empty currency cell means the currency of the household. A trade import does not look up the exchange of a ticker. An export is downloaded from the app itself.
 
 **Done when:** a full sync and a 10,000-row import stay within target, and the same emails give the same transactions in both apps.
 

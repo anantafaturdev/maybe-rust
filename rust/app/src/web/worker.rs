@@ -7,10 +7,12 @@ use std::time::Duration;
 use serde_json::json;
 
 use super::App;
+use super::exports;
 use super::prices_job;
 use crate::clock;
 use crate::error::{Error, Result};
 use crate::model::account::Account;
+use crate::model::export;
 use crate::model::family::Family;
 use crate::model::import::{self, Import};
 use crate::model::job::{self, Job, Schedule};
@@ -64,6 +66,7 @@ impl Bell {
 pub fn start(app: Arc<App>) -> Result<()> {
     let resumed = app.db.write(job::resume)?;
     app.db.write(import::fail_abandoned)?;
+    app.db.write(export::fail_abandoned)?;
     if resumed > 0 {
         println!("unfinished jobs that are done again: {resumed}");
     }
@@ -115,6 +118,10 @@ fn run(app: &App, next: &Job) -> Result<()> {
         "sync_family" => sync_family(app, next),
         "import_publish" => publish_import(app, next),
         "import_revert" => revert_import(app, next),
+        "family_export" => {
+            let family = family_of(app, next)?;
+            exports::run(app, &family, next.id_of("export")?)
+        }
         "clean_syncs" => app.db.write(syncs::clean).map(|_| ()),
         "bitcoin_prices" => prices_job::run(app, "Crypto"),
         "etf_prices" => prices_job::run(app, "Etf"),

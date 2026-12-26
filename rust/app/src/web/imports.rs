@@ -224,7 +224,7 @@ fn steps(db: &Connection, current: &Current, import: &Import, at: &str) -> Resul
 }
 
 /// Such as "Dec 26, 2026 at 3:04 PM", in the time zone of the household.
-fn moment(stored: &str, zone: Option<&str>) -> String {
+pub fn moment(stored: &str, zone: Option<&str>) -> String {
     let text = format!("{}Z", stored.replacen(' ', "T", 1));
     let Ok(time) = text.parse::<Timestamp>() else {
         return String::new();

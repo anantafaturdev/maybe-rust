@@ -105,8 +105,15 @@ pub async fn prepare(mut request: HttpRequest, next: Next) -> Response {
         .unwrap_or("")
         .to_owned();
     let form = if content_type.starts_with("application/x-www-form-urlencoded") {
+        // The one form with a whole file in it.
+        let path = request.uri().path();
+        let limit = if path.starts_with("/imports/") && path.ends_with("/upload") {
+            MAX_UPLOAD
+        } else {
+            MAX_FORM
+        };
         let body = std::mem::take(request.body_mut());
-        let Ok(bytes) = to_bytes(body, MAX_FORM).await else {
+        let Ok(bytes) = to_bytes(body, limit).await else {
             return StatusCode::PAYLOAD_TOO_LARGE.into_response();
         };
         Some(Form {

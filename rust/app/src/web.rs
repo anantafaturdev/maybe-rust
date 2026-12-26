@@ -10,6 +10,7 @@ mod assets;
 mod budgets;
 mod categories;
 mod dashboard;
+mod exports;
 mod imports;
 mod invitations;
 mod layout;
@@ -249,6 +250,15 @@ fn routes() -> Router<Arc<App>> {
             on(GET, SignedIn(imports::index)).merge(on(POST, SignedIn(imports::create))),
         )
         .route("/imports/new", on(GET, SignedIn(imports::new)))
+        .route(
+            "/family_exports",
+            on(GET, SignedIn(exports::index)).merge(on(POST, SignedIn(exports::create))),
+        )
+        .route("/family_exports/new", on(GET, SignedIn(exports::new)))
+        .route(
+            "/family_exports/{id}/download",
+            on(GET, SignedIn(exports::download)),
+        )
         .route(
             "/imports/{id}",
             on(GET, SignedIn(imports::show_import)).merge(on(DELETE, SignedIn(imports::delete))),

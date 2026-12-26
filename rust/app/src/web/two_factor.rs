@@ -33,6 +33,10 @@ struct BackupCodes<'a> {
     codes: &'a [String],
 }
 
+/// Codes that somebody with the right password can try. Of a million codes, two are right at a time.
+const TRIES: u32 = 5;
+const TEN_MINUTES: u64 = 600;
+
 pub fn setup_page(request: &mut Request, current: &Current) -> Result<Response> {
     if current.user.otp_required {
         return redirect("/");
@@ -96,6 +100,16 @@ pub fn check_code(request: &mut Request) -> Result<Response> {
     let Some(user) = waiting_user(request)? else {
         return redirect("/sessions/new");
     };
+    let app = request.app.clone();
+    let counter = format!("code {}", user.id);
+    // Counted before it is looked at, so that nobody gets more tries by sending them all at once.
+    let time = clock::unix(clock::now());
+    if !app.limits.hit(&counter, TRIES, TEN_MINUTES, time).allowed {
+        return access::refuse(
+            request,
+            "Too many wrong codes. Please try again in ten minutes.",
+        );
+    }
     let code = request.text("code").trim();
     let is_right = is_current_code(&user, code)
         || request
@@ -103,6 +117,7 @@ pub fn check_code(request: &mut Request) -> Result<Response> {
             .db
             .write(|db| user.use_backup_code(db, &code.to_lowercase()))?;
     if is_right {
+        app.limits.forget(&counter);
         request.end_two_factor();
         return access::start_session(request, user.id);
     }

@@ -265,6 +265,9 @@ fn cookie_of<'a>(headers: &'a HeaderMap, name: &str) -> Option<&'a str> {
 pub enum Handler {
     /// Everybody can open this.
     Public(fn(&mut Request) -> Result<Response>),
+    /// The same, for what checks or makes the hash of a password. That is slow on purpose, so it is done one at a
+    /// time. The others wait without a thread, so that pages still open during many sign-ins.
+    Password(fn(&mut Request) -> Result<Response>),
     /// Others are sent to the sign-in page, and new users to the first-time setup.
     SignedIn(fn(&mut Request, &Current) -> Result<Response>),
 }
@@ -327,9 +330,16 @@ pub fn on(filter: MethodFilter, handler: Handler) -> MethodRouter<Arc<App>> {
                 cookies: Vec::new(),
                 json: json.map(|Extension(json)| json),
             };
-            tokio::task::spawn_blocking(move || request.answer(handler))
-                .await
-                .unwrap_or_else(|_| failed())
+            let turn = match handler {
+                Handler::Password(_) => request.app.passwords.clone().acquire_owned().await.ok(),
+                _ => None,
+            };
+            tokio::task::spawn_blocking(move || {
+                let _turn = turn;
+                request.answer(handler)
+            })
+            .await
+            .unwrap_or_else(|_| failed())
         },
     )
 }
@@ -379,7 +389,7 @@ impl Request {
 
     fn run(&mut self, handler: Handler) -> Result<Response> {
         let handler = match handler {
-            Handler::Public(handler) => return handler(self),
+            Handler::Public(handler) | Handler::Password(handler) => return handler(self),
             Handler::SignedIn(handler) => handler,
         };
         let session = self.signed_cookie(SESSION_COOKIE, Purpose::Session);
@@ -514,6 +524,20 @@ impl Request {
 
     /// The address of the browser. A proxy in front of us adds it to X-Forwarded-For, at the end.
     pub fn ip(&self) -> String {
+        self.client().to_string()
+    }
+
+    /// Who counts as one when attempts are counted: an IPv4 address, or the 2^64 IPv6 addresses that one line has.
+    pub fn network(&self) -> String {
+        match self.client() {
+            IpAddr::V4(address) => address.to_string(),
+            IpAddr::V6(address) => match address.segments() {
+                [a, b, c, d, ..] => format!("{a:x}:{b:x}:{c:x}:{d:x}::/64"),
+            },
+        }
+    }
+
+    fn client(&self) -> IpAddr {
         let is_proxy = |address: &IpAddr| match address {
             IpAddr::V4(address) => address.is_private() || address.is_loopback(),
             IpAddr::V6(address) => address.is_unique_local() || address.is_loopback(),
@@ -526,7 +550,7 @@ impl Request {
             .flat_map(|list| list.rsplit(','))
             .map_while(|address| address.trim().parse::<IpAddr>().ok())
             .find(|address| !is_proxy(address));
-        client.unwrap_or(self.address).to_string()
+        client.unwrap_or(self.address)
     }
 
     /// What the layout of a page needs.

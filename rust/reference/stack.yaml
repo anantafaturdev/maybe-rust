@@ -84,6 +84,7 @@ services:
     cpu_shares: 256
     volumes:
       - ./fakes.mjs:/fakes/fakes.mjs:ro
+      - ../app/tests/data/plaid:/fakes/plaid:ro
       - ${REFERENCE_DIR}/tls:/tls:ro
 
 networks:

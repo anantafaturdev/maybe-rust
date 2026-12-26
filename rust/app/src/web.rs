@@ -242,6 +242,7 @@ fn routes() -> Router<Arc<App>> {
             on(GET, SignedIn(tags::deletion_page)),
         )
         .route("/tags/{id}/deletions", on(POST, SignedIn(tags::replace)))
+        .route("/imports", on(GET, SignedIn(settings::imports)))
         .route(
             "/family_merchants",
             on(GET, SignedIn(tags::merchants)).merge(on(POST, SignedIn(tags::create_merchant))),

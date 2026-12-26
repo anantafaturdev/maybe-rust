@@ -70,9 +70,9 @@ With an AI service, people can ask questions about their data in a chat, and rul
 
 The chat sends the question, the last 20 messages and whatever the model looks up in the data of the household: accounts, balances, income, expenses and transactions.
 
-### Uploaded files and exports
+### Uploaded files
 
-They are in the folder `storage` next to the database, or in the one that `STORAGE_DIR` names. Files are named as Rails names them, so the folder of the Rails app can be copied over.
+Profile pictures are in the folder `storage` next to the database, or in the one that `STORAGE_DIR` names. Files are named as Rails names them, so the folder of the Rails app can be copied over.
 
 ### Data
 
@@ -82,15 +82,13 @@ Everything is in the volume `/data`: the database `app.sqlite3`, while the app r
 - **Existing database:** its data is used as it is. The app only adds the tables and indexes that it needs.
 - **The volume or the file cannot be written, or the file is not a database of this app:** the app stops with an error that names the file. It does not change the file.
 
-Two things are not kept forever: a household has its last five exports, and the file of an import is removed 30 days after the import is finished. After that, an import can still be undone, but it needs the file again to try it with other columns.
-
 Every save waits for the disk (`synchronous=FULL`), the same durability as Postgres: after a power failure or a crash of the whole machine, a change that the app reported as saved is kept. Stopping the app or its container loses nothing.
 
 The app runs as user 65532. A new named volume gets the right owner by itself. A folder of the host needs `chown 65532:65532 <folder>`, or start the container with `--user` and the owner of the folder.
 
 ### Backup
 
-`./backup.sh /backups/maybe-2026-12-26` makes a new folder with the database, its key, the uploaded files and exports, and the rules of the Gmail import. The app keeps running. `CONTAINER` names the container, `maybe-rust` if it is not set. The folder holds everything somebody needs to read the data and to sign in, so keep it private.
+`./backup.sh /backups/maybe-2026-12-26` makes a new folder with the database, its key, the uploaded files, and the rules of the Gmail import. The app keeps running. `CONTAINER` names the container, `maybe-rust` if it is not set. The folder holds everything somebody needs to read the data and to sign in, so keep it private.
 
 **Do not copy `app.sqlite3` yourself while the app runs.** What was saved last is only in `app.sqlite3-wal`, so the copy would silently miss it. `app backup OUT` makes a complete copy of the database, and `docker exec maybe-rust /app backup - > app.sqlite3` does it for a container.
 

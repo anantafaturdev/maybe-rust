@@ -1,6 +1,6 @@
 # Rust rewrite checklist
 
-Status: the first 5 questions were decided on 26 December 2026, and 6 more features were dropped on 27 December 2026 (decisions 6 to 11). Dropped items are ticked; nothing of them is in the Rust app.
+Status: the first 5 questions were decided on 26 December 2026, and more features were dropped on 27 December 2026 (decisions 6 to 12). Dropped items are ticked; nothing of them is in the Rust app.
 
 This lists what the live app contains: Maybe 0.6.0 plus the custom patches. It was built from the running image's routes, jobs, emails and settings. The switch to Rust only happens when every "Keep" item is done and checked against the reference app.
 
@@ -16,13 +16,14 @@ Tick a box when the item works in the Rust app and its check passes.
 | 4 | Stock price lookup (Synth). The service no longer exists, so ticker search returns nothing today | **Decided: drop Synth**, keep typing a ticker by hand |
 | 5 | Members who are not admins can change the "Self hosting" settings today | **Decided: admins only**. The Rust app does this; `tests/web.rs` checks it |
 | 6 | S3 and R2 file storage | **Decided: drop.** Files stay in the local folder `storage` |
-| 7 | Tags | **Decided: drop** from all pages, filters, rules and the AI. Kept only in CSV and Mint import and in the export |
-| 8 | Trades | **Decided: drop** the forms and pages, and the pages of holdings. Bitcoin and ETF accounts do not need them: they have columns of their own, and live has 0 trades and 0 holdings. The calculation of holdings stays, because balances of accounts with imported trades need it |
+| 7 | Tags | **Decided: drop** from all pages, filters, rules and the AI. |
+| 8 | Trades | **Decided: drop** the forms and pages, and the pages of holdings. Bitcoin and ETF accounts do not need them: they have columns of their own, and live has 0 trades and 0 holdings. The calculation of holdings stays, because balances of accounts with trades from the Rails app need it |
 | 9 | Property, vehicle, loan, other asset and other liability accounts | **Decided: drop** adding and changing them. Existing ones are still shown, count in net worth and can be deleted. Live has none |
 | 10 | Public API and API keys | **Decided: drop.** Live has 0 keys |
 | 11 | Subscriptions | **Nothing to drop:** the Rust app never had them. Only the empty database table exists |
+| 12 | CSV and Mint import, export of a household | **Decided: drop.** Live has 0 imports and 0 exports. The Gmail import and the importer from Postgres (`app import`) are something else and stay. Transactions that Rails imported are still shown and can be deleted, but an import can no longer be undone as a whole |
 
-The database tables and the importer are not changed by decisions 6 to 11, so no data is lost.
+The database tables and the importer are not changed by decisions 6 to 12, so no data is lost.
 
 ## Pages
 
@@ -75,9 +76,9 @@ The database tables and the importer are not changed by decisions 6 to 11, so no
 - [x] Keep: rules with conditions, condition groups, actions, preview, apply, delete all, and the offer to create a rule after changing a category (`/rules`). Help text on the page is custom
 
 ### Import and export
-- [x] Keep: CSV import of transactions, trades and accounts, and Mint files: upload or paste, column setup, saved setup, fix rows, assign, publish, undo (`/imports`). At most 10,000 rows. Tags and trades in a file are still imported; accounts only of the kinds that are kept
-- [x] Keep: sample CSV files
-- [x] Keep: export everything as a zip of CSV and NDJSON files (`/family_exports`)
+- [x] Dropped (decision 12): CSV import of transactions, trades and accounts, and Mint files, with sample files and undo (`/imports`)
+- [x] Dropped (decision 12): export everything as a zip of CSV and NDJSON files (`/family_exports`)
+- [x] Keep: what was imported before is shown and can be deleted, and deleting a household also removes its rows of old imports and exports
 
 ### AI chat
 - [x] Keep: chats in the sidebar and on mobile, rename, delete, retry, consent before first use (`/chats`)
@@ -110,7 +111,7 @@ The database tables and the importer are not changed by decisions 6 to 11, so no
 | [x] Update Bitcoin value | Every hour | Keep, custom |
 | [x] Update ETF value | Every hour | Keep, custom |
 | [x] Apply rules, AI categories, AI merchants | After a sync, or on request | Keep |
-| [x] CSV import and undo, export | On request | Keep |
+| [x] CSV import and undo, export | On request | Dropped (decision 12) |
 | [x] AI chat answers | On request | Keep |
 | [x] Delete an account, user or household data, clear cached prices | On request, in the request itself. Prices stay, because nothing can fetch them again; balances are calculated again | Keep |
 | Import market data, check securities | Weekdays | Dropped with Synth (4); not in the Rust app |
@@ -128,11 +129,11 @@ The database tables and the importer are not changed by decisions 6 to 11, so no
 
 ## Dropped
 
-S3 and R2 storage, tags, trades and the pages of holdings, five account types, the public API with its keys (decisions 6 to 10), Plaid bank connections, Stripe billing and `/subscription`, `/settings/billing`, support access to other users' accounts (`/impersonation_sessions`), Intercom, Sentry, Logtail, Skylight, the design system browser (`/design-system`), the Sidekiq dashboard (`/sidekiq`), the Redis error page, Rails' unused inbound email pages, the native app navigation helpers from Turbo, links to Maybe's own terms and privacy pages, one-time data migrations.
+S3 and R2 storage, tags, trades and the pages of holdings, five account types, the public API with its keys, CSV and Mint import, the export (decisions 6 to 12), Plaid bank connections, Stripe billing and `/subscription`, `/settings/billing`, support access to other users' accounts (`/impersonation_sessions`), Intercom, Sentry, Logtail, Skylight, the design system browser (`/design-system`), the Sidekiq dashboard (`/sidekiq`), the Redis error page, Rails' unused inbound email pages, the native app navigation helpers from Turbo, links to Maybe's own terms and privacy pages, one-time data migrations.
 
 ## Behaviour to improve in the port
 
 Found while making this list. None of it changes calculated amounts.
 
 - Merchant logos come from `logo.synthfinance.com`, which belongs to the closed Synth service. Show the coloured initial instead.
-- The import's assignment step turns text from the form into a Ruby class name. The port uses a fixed list.
+- The import's assignment step turns text from the form into a Ruby class name. The Rust app has no such import (decision 12).

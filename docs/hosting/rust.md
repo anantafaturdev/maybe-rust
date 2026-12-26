@@ -31,7 +31,7 @@ app makes a new one and everybody has to sign in again.
    while the app is stopped.
 2. `git pull` and `docker compose up -d --build` in `rust/app`.
 3. Watch the log: `docker compose logs -f app`. Unfinished jobs are done again
-   after a restart; a sync, import or export that was running starts over.
+   after a restart; a sync that was running starts over.
 4. Check the health: `docker inspect --format '{{.State.Health.Status}}' maybe-rust`.
 
 Downgrade is the same with an older image tag. The database keeps the same

@@ -1,6 +1,6 @@
 # Rust rewrite plan
 
-Status: **Phases 0 to 5 are built and tested. Phase 6, the switch, is open.** What is left: a month side by side with the live data, a comparison of Gmail imports over real emails, your check of the app on the copy, and the live backup script. `rust/app` is one container with a 23.4 MB image. Everything on the checklist in `docs/rust-rewrite-checklist.md` is ticked, and its questions are decided. On 27 December 2026 six features were dropped (S3 and R2 storage, tags, trades, five account types, the public API with its keys; of subscriptions there was nothing to remove): see decisions 6 to 11 there. The image size, memory figures and test counts in this document are from before that. After it, there are 47 browser tests, and all pass. The one for dragging within a day needs the date of the demo data (26 December 2026): on a later day, run it with `CLOCK_OFFSET` set or with newer demo data. On 26 December 2026, all 54 browser tests passed on the Rust app, and the numbers matched Rails on demo data (40,810, 0 differ) and on a live copy (26,762 for the next day, 0 differ). Transfer matching finds the same 461 pairs as Rails in the demo data. The findings of a review on that day are fixed.
+Status: **Phases 0 to 5 are built and tested. Phase 6, the switch, is open.** What is left: a month side by side with the live data, a comparison of Gmail imports over real emails, your check of the app on the copy, and the live backup script. `rust/app` is one container with a 23.4 MB image. Everything on the checklist in `docs/rust-rewrite-checklist.md` is ticked, and its questions are decided. On 27 December 2026 more features were dropped (S3 and R2 storage, tags, trades, five account types, the public API with its keys, CSV and Mint import, the export; of subscriptions there was nothing to remove): see decisions 6 to 12 there. Unless it says otherwise, the image size, memory figures and test counts in this document are from before that. After it, there are 41 browser tests, and all pass, but not in one run: the one for dragging within a day needs the date of the demo data (26 December 2026), so on a later day run it with `CLOCK_OFFSET` set (see `rust/app/dev.sh`) or with newer demo data. The image is 21.6 MB, and `./dev.sh memory-check` gives 7.4 MiB at the start and 9.8 MiB after 600 requests. On 26 December 2026, all 54 browser tests passed on the Rust app, and the numbers matched Rails on demo data (40,810, 0 differ) and on a live copy (26,762 for the next day, 0 differ). Transfer matching finds the same 461 pairs as Rails in the demo data. The findings of a review on that day are fixed.
 
 ## Goal
 
@@ -92,8 +92,8 @@ They add two tables (`gmail_messages`, `etfs`) and two columns (`cryptos.bitcoin
 
 Stock features (proposed). Unused features cost almost no memory in Rust, so everything useful to a self-hoster stays.
 
-- **Keep:** accounts, transactions, budgets, categories, merchants, rules, transfers, CSV and Mint import, export, two-factor login, invitations and invite codes, email, AI chat.
-- **Dropped on 27 December 2026:** S3 and R2 storage, tags, trades and the pages of holdings, property, vehicle, loan, other asset and other liability accounts, public API with API keys. The tables and the importer stay as they are.
+- **Keep:** accounts, transactions, budgets, categories, merchants, rules, transfers, two-factor login, invitations and invite codes, email, AI chat.
+- **Dropped on 27 December 2026:** S3 and R2 storage, tags, trades and the pages of holdings, property, vehicle, loan, other asset and other liability accounts, public API with API keys, CSV and Mint import, export of a household. The tables and the importer from Postgres stay as they are.
 - **Drop:** Stripe billing, impersonation, Intercom, Sentry, Skylight, Logtail, Lookbook, the Sidekiq dashboard. Logs go to standard output.
 
 **This repo is public.** Bank and shop names, account names, merchant rules, sample emails and anything taken from the live data stay out of it. The Gmail import reads its personal rules from a private config file.
@@ -134,8 +134,8 @@ Live updates use one WebSocket per page with a small reconnect script. Server-se
 ## Keeping memory low
 
 1. **Few threads:** a single-threaded server, plus a small fixed pool for database and CPU work.
-2. **One job at a time:** a sync and an import never peak together.
-3. **Streaming:** Rails reads whole CSV uploads and builds the export zip in memory. The Rust version processes both row by row, using files.
+2. **One job at a time:** two of them, such as a sync and the Gmail import, never peak together.
+3. **Streaming:** uploaded pictures go to a file as they arrive, and stored files are sent a part at a time.
 4. **No image decoding on the server:** a 10 MB photo, today's limit, can take well over 100 MB once decoded. The browser shrinks it before upload, and the server rejects anything too large.
 5. **Small caches:** one write and two read connections with a 2 MB database cache each, as in the trial. Results are recomputed instead of cached unless a page proves slow.
 6. **Allocator chosen by measurement** in Phase 1.
@@ -149,8 +149,8 @@ Per container on Linux: the cgroup figure without reclaimable file cache, plus s
 1. After startup, before any request
 2. Idle, after visiting every main page
 3. Full sync of the demo family
-4. CSV import of 10,000 rows (today's row limit)
-5. Full export
+4. CSV import of 10,000 rows (today's row limit). Only Rails, since the Rust app has no import (decision 12)
+5. Full export. Only Rails, for the same reason
 
 ## Correctness
 
@@ -249,7 +249,7 @@ Notes on transfer matching:
 - [x] Transaction form with IDR amounts and date shortcuts (the 2 tests in custom.spec.mjs)
 - [x] Valuations. Trades and the pages of holdings were built and then dropped (decision 8)
 - [x] Categories, merchants, budgets, budget comparison, rules (organise.spec.mjs 6/6, and the tests for comparing months and the help text on the rules page in custom.spec.mjs)
-- [x] Settings, invitations, onboarding (the settings tests in chat_settings.spec.mjs pass, 5/5. `/imports` is only a placeholder page; importing is Phase 4. The two AI chat tests in that file belong to Phase 5. "preferences: theme, date format and period are kept" failed now and then, cause not found)
+- [x] Settings, invitations, onboarding (the settings tests in chat_settings.spec.mjs pass, 5/5. The two AI chat tests in that file belong to Phase 5. "preferences: theme, date format and period are kept" failed now and then, cause not found)
 
 Notes on settings:
 
@@ -260,7 +260,7 @@ Notes on settings:
 
 Notes on accounts:
 
-- **Not there yet:** choosing several entries on the page of an account and deleting them at once. The transaction list can do that. "Import accounts" and "Import transactions" follow with the import. Bitcoin and ETF values are looked up when the account is saved. The hourly update is part of Phase 4.
+- **Not there yet:** choosing several entries on the page of an account and deleting them at once. The transaction list can do that. Bitcoin and ETF values are looked up when the account is saved. The hourly update is part of Phase 4.
 - **Different from Rails:**
   - Syncing and deleting are done when the page answers, not some time later.
   - A mistake or a missing price shows the form again with everything that was typed. Rails forgets it.
@@ -273,7 +273,6 @@ Notes on accounts:
 Notes on transactions:
 
 - **Compared with Rails:** 30 lists with different filters and pages, on a copy of the same database (demo data). The rows, totals and order are the same, except for the differences below.
-- **Not there yet:** the link to imports in the menu of the list.
 - **Different from Rails:**
   - Transfers stay in their place within a day. Rails puts them below everything else, whatever order was saved.
   - "One-time" in the category menu marks a transaction as one-time. In Rails it excludes the transaction instead.
@@ -302,7 +301,7 @@ Notes on categories, merchants, rules and budgets:
 - [x] Sync, with live page updates
 - [x] Gmail import, with personal rules in a private config file (tests/web/gmail.rs against a fake mailbox of invented emails; with the private rules, the parser gave what the Ruby parser gave on one sample email of each kind)
 - [x] Hourly Bitcoin and ETF prices
-- [x] CSV and Mint import, export (import_export.spec.mjs 6/6; the export of both demo households matches that of Rails; `./dev.sh memory-work`: full sync, 10,000-row import and export at most 16.4 MiB in the process and 30.8 MiB for the container, with file cache)
+- [x] CSV and Mint import, export: built, matched Rails, then dropped (decision 12). `./dev.sh memory-work` now only runs a full sync; with the import and the export it was at most 16.4 MiB in the process and 30.8 MiB for the container, with file cache
 - [x] Email (tests/web.rs against a fake mail server). S3 and R2 file storage was built and then dropped (decision 6)
 
 Notes on background work:
@@ -310,13 +309,11 @@ Notes on background work:
 - Jobs are rows in `app_jobs`, done by one thread, one at a time. A job that was running when the app stopped is done again, at most 3 times. Times of schedules are kept in `app_schedules`, and missed ones are made up with one run. Tables that start with `app_` are not part of the import.
 - Only the Sync buttons run in the background. Changes in forms are still calculated before the page answers.
 - Open pages load again through a WebSocket at `/live` when a job of their household is done.
-- Imports are published and reverted by a job, each in one write, so a file is imported completely or not at all. An import or export whose job is given up is marked as failed.
 - The Gmail import runs as a scheduled job and is not retried. The next run, a quarter of an hour later, reads the same emails. See [`rust/app/README.md`](../rust/app/README.md) for its settings and the file of rules.
 - **Different from Rails:** an invitation is sent by email when a mail server is set. The Rails app does not send it when self-hosted.
 - **Different from Rails:** after a Gmail import only the rules that are switched on run. What they leave without a category is for the AI, as in the live app.
-- **Different from Rails:** a quantity or price that is not a number is pointed out on the Clean page. An empty currency cell means the currency of the household. A trade import does not look up the exchange of a ticker. An export is downloaded from the app itself.
 
-**Done when:** a full sync and a 10,000-row import stay within target, and the same emails give the same transactions in both apps.
+**Done when:** a full sync stays within target, and the same emails give the same transactions in both apps.
 
 ### Phase 5: Integrations
 - [x] AI chat, auto-categorization, merchant detection, with any OpenAI-compatible service (tests/web/ai.rs and chats.rs against fake services with recorded and invented answers, the 2 AI chat tests in chat_settings.spec.mjs, and tests/demo_assistant.rs, where the 4 lookup functions answer like those of Rails. Not tried against a real service)
@@ -326,7 +323,7 @@ Notes on background work:
 Notes on the AI:
 
 - The chat uses Chat Completions and keeps the live app's limits: 5 lookup rounds, then one answer without functions, and the last 20 messages of answered questions. Categories and merchants use the Responses API, 20 transactions at a time.
-- Chat answers have a queue of their own, so nobody waits for a sync or an import to end.
+- Chat answers have a queue of their own, so nobody waits for a sync to end.
 - **Different from Rails:**
   - An answer that fails halfway is removed, so that Retry works. Rails keeps the half answer, and then Retry does nothing.
   - HTML and pictures in an answer are not shown, and only web and mail links work, because a model reads names that others chose.

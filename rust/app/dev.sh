@@ -50,8 +50,9 @@ import_demo() {
   ./target/release/app import --container "$STACK-db" --database input_demo "$DIR/data/$1.sqlite3" | tail -1
 }
 
-# The app uses the real time, so the browser does too. Tests about "today" need entries of that day, and the demo data
-# ends on 26 December 2026. CLOCK_OFFSET, in seconds, sets the clock of the browser back: -86400 is a day.
+# The app uses the real time, so the browser does too. Only the test that drags within a day needs the last day of the
+# demo data, 26 December 2026: CLOCK_OFFSET, in seconds, sets the clock of the browser back, such as -86400 for a day.
+# With it, the tests for two-factor codes and for the date in a new transaction fail, because the app has another time.
 browser_tests() { # host [file or option...]
   local host="$1"
   shift

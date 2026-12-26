@@ -1,6 +1,6 @@
 # Rust rewrite plan
 
-Status: **Phases 0 to 5 are built and tested. Phase 6, the switch, is open.** What is left: a month side by side with the live data, a comparison of Gmail imports over real emails, your check of the app on the copy, and the live backup script. `rust/app` is one container with a 23.4 MB image. Everything on the checklist in `docs/rust-rewrite-checklist.md` is ticked, and its 5 questions are decided. On 26 December 2026, all 54 browser tests passed on the Rust app, and the numbers matched Rails on demo data (40,810, 0 differ) and on a live copy (26,762 for the next day, 0 differ). Transfer matching finds the same 461 pairs as Rails in the demo data. The findings of a review on that day are fixed.
+Status: **Phases 0 to 5 are built and tested. Phase 6, the switch, is open.** What is left: a month side by side with the live data, a comparison of Gmail imports over real emails, your check of the app on the copy, and the live backup script. `rust/app` is one container with a 23.4 MB image. Everything on the checklist in `docs/rust-rewrite-checklist.md` is ticked, and its questions are decided. On 27 December 2026 six features were dropped (S3 and R2 storage, tags, trades, five account types, the public API with its keys; of subscriptions there was nothing to remove): see decisions 6 to 11 there. The image size, memory figures and test counts in this document are from before that. After it, there are 47 browser tests, and all pass. The one for dragging within a day needs the date of the demo data (26 December 2026): on a later day, run it with `CLOCK_OFFSET` set or with newer demo data. On 26 December 2026, all 54 browser tests passed on the Rust app, and the numbers matched Rails on demo data (40,810, 0 differ) and on a live copy (26,762 for the next day, 0 differ). Transfer matching finds the same 461 pairs as Rails in the demo data. The findings of a review on that day are fixed.
 
 ## Goal
 
@@ -92,7 +92,8 @@ They add two tables (`gmail_messages`, `etfs`) and two columns (`cryptos.bitcoin
 
 Stock features (proposed). Unused features cost almost no memory in Rust, so everything useful to a self-hoster stays.
 
-- **Keep:** accounts, transactions, trades, holdings, budgets, categories, tags, merchants, rules, transfers, CSV and Mint import, export, two-factor login, invitations and invite codes, email, AI chat, public API with API keys.
+- **Keep:** accounts, transactions, budgets, categories, merchants, rules, transfers, CSV and Mint import, export, two-factor login, invitations and invite codes, email, AI chat.
+- **Dropped on 27 December 2026:** S3 and R2 storage, tags, trades and the pages of holdings, property, vehicle, loan, other asset and other liability accounts, public API with API keys. The tables and the importer stay as they are.
 - **Drop:** Stripe billing, impersonation, Intercom, Sentry, Skylight, Logtail, Lookbook, the Sidekiq dashboard. Logs go to standard output.
 
 **This repo is public.** Bank and shop names, account names, merchant rules, sample emails and anything taken from the live data stay out of it. The Gmail import reads its personal rules from a private config file.
@@ -122,7 +123,7 @@ The code lives in a new `rust/` folder. The Rails app stays untouched as the ref
 | ERB, ViewComponent (332 templates) | Askama templates, compiled into the program |
 | Sidekiq, sidekiq-cron, Redis | Jobs table in the database plus a built-in scheduler |
 | Action Cable | WebSocket feeding Turbo Streams |
-| Doorkeeper | Dropped (decision 2); only API keys |
+| Doorkeeper | Dropped (decision 2), and API keys too (decision 10) |
 | Net::IMAP, Mail | Rust libraries for IMAP and for reading emails |
 | ruby-openai | HTTP requests with streaming. Chat uses Chat Completions, categorisation and merchant detection use the Responses API |
 | libvips | Resizing in the browser |
@@ -157,7 +158,7 @@ The live app, with its patches, is the reference. The same data goes into both a
 
 - **Balances and holdings:** every stored row must be identical.
 - **Totals and charts:** identical at the four decimal places the database stores.
-- **API responses:** identical JSON, apart from generated IDs and timestamps.
+- **API responses:** identical JSON, apart from generated IDs and timestamps. No longer needed since the API was dropped (decision 10).
 - **Pages:** the same browser tests run against both apps. Only 59 exist and none cover the custom features, so the missing ones are written first.
 - **Gmail import:** the same emails must give the same transactions.
 - **Tests:** about 5,000 lines of existing tests cover the money logic. They are ported before the code they cover.
@@ -192,7 +193,7 @@ A one-time importer reads the Postgres database without changing it, then compar
 | Passwords, two-factor secrets | Keep working (bcrypt and TOTP are standard) |
 | Login sessions | Everyone signs in once more |
 | Gmail import history | Carried over, so no email is imported twice |
-| API keys | Encrypted with keys normally derived from `SECRET_KEY_BASE`, so that value is needed to read them |
+| API keys | Dropped (decision 10). The importer copies the rows; nothing reads them |
 | Plaid tokens | Plaid was dropped (decision 1). The importer copies the rows; nothing reads them |
 | OAuth tokens | OAuth was dropped (decision 2). The importer copies the rows; nothing reads them |
 | Uploaded files | Copied from the storage volume |
@@ -243,18 +244,17 @@ Notes on transfer matching:
 **Done when:** all rows and totals match Rails, on both the live copy and the demo data. — Met (demo: 40,810 numbers, live: 26,716 numbers, 0 differ; transfers as above). The comparisons are `cargo test --test demo_totals` with `REFERENCE_RESULTS` set to a capture folder, and `cargo test --test demo_transfers` after `./reference matches demo`. Without those files, a plain `cargo test` skips them and still passes; with `REFERENCE_REQUIRED=1` it fails instead.
 
 ### Phase 3: Screens
-- [x] Accounts, all types, including Bitcoin and ETF (accounts.spec.mjs 6/6, and the 3 tests for Bitcoin, ETF and missing prices in custom.spec.mjs)
+- [x] Accounts: cash, investment, Bitcoin, ETF and credit card. The other five types were built and then dropped (decision 9) (accounts.spec.mjs 6/6, and the 3 tests for Bitcoin, ETF and missing prices in custom.spec.mjs)
 - [x] Transactions, search including amounts, bulk edit, transfers, order within a day (transactions.spec.mjs 7/7, and the tests for searching, order, phones and deleting an import in custom.spec.mjs)
 - [x] Transaction form with IDR amounts and date shortcuts (the 2 tests in custom.spec.mjs)
-- [x] Trades, holdings, valuations
-- [x] Categories, tags, merchants, budgets, budget comparison, rules (organise.spec.mjs 6/6, and the tests for comparing months and the help text on the rules page in custom.spec.mjs)
+- [x] Valuations. Trades and the pages of holdings were built and then dropped (decision 8)
+- [x] Categories, merchants, budgets, budget comparison, rules (organise.spec.mjs 6/6, and the tests for comparing months and the help text on the rules page in custom.spec.mjs)
 - [x] Settings, invitations, onboarding (the settings tests in chat_settings.spec.mjs pass, 5/5. `/imports` is only a placeholder page; importing is Phase 4. The two AI chat tests in that file belong to Phase 5. "preferences: theme, date format and period are kept" failed now and then, cause not found)
 
 Notes on settings:
 
 - **Different from Rails:**
   - Resetting a household, deleting an account and clearing prices happen when the page answers.
-  - An API key is shown once. Only its hash is kept. Keys made by the Rails app cannot be read without its secret, so they have to be made again (the live app has none).
   - Uploaded files are in a folder `storage` next to the database (`STORAGE_DIR` changes it), with the names of Active Storage.
   - The browser shrinks a profile picture to 300 pixels. The server never decodes pictures.
 
@@ -267,7 +267,7 @@ Notes on accounts:
   - Saving an account without changing its balance does not add a balance update.
   - Credit cards have an "Overview" tab. Rails has the page for it, but no link.
   - After a change in a drawer, the page behind it is loaded again when the drawer is closed, because there are no live updates yet.
-- **Same as Rails, perhaps not wanted:** a loan starts with the amount that was borrowed, and the current balance typed for a new loan is not used. The average cost of a holding is the average of the prices, however many shares were bought at each.
+- **Same as Rails, perhaps not wanted:** the average cost of a holding is the average of the prices, however many shares were bought at each.
 - **Fake prices:** the Rust app does not accept the certificate of the reference stack, which is that of an authority and of a site at the same time. `fakes.mjs` therefore also answers without TLS, and `BITCOIN_PRICE_URL` and `ETF_PRICE_URL` point there. `cargo test real_sites -- --ignored` asks the real sites.
 
 Notes on transactions:
@@ -275,7 +275,6 @@ Notes on transactions:
 - **Compared with Rails:** 30 lists with different filters and pages, on a copy of the same database (demo data). The rows, totals and order are the same, except for the differences below.
 - **Not there yet:** the link to imports in the menu of the list.
 - **Different from Rails:**
-  - A transaction with two of the chosen tags is counted once. Rails counts it, and its amount, twice.
   - Transfers stay in their place within a day. Rails puts them below everything else, whatever order was saved.
   - "One-time" in the category menu marks a transaction as one-time. In Rails it excludes the transaction instead.
   - Only what is different is saved. Rails calculates the account again after every change, also of a name or a note.
@@ -284,13 +283,13 @@ Notes on transactions:
   - If exchange rates are missing, the list says so. Rails counts them 1:1 without a word.
 - **Same as Rails, perhaps not wanted:** the form always adds rupiah, also to an account in another currency.
 
-Notes on categories, tags, merchants, rules and budgets:
+Notes on categories, merchants, rules and budgets:
 
 - **Different from Rails:**
   - A sync runs only the rules that are switched on. Rails runs all of them.
   - "Create rule" after changing a category starts with that category filled in.
   - A merchant keeps the colour that was chosen. Rails picks a new one on every save.
-  - A mistake shows the form again. Deleting a tag with a replacement does not give a transaction the same tag twice.
+  - A mistake shows the form again.
   - A colour of your own is chosen with the colour field of the browser.
   - Rule actions that need AI are only offered when a rule already has one, until there is AI.
   - The comparison of months converts other currencies, and says when a rate is missing. The custom page of the live app adds the amounts as they are.
@@ -304,7 +303,7 @@ Notes on categories, tags, merchants, rules and budgets:
 - [x] Gmail import, with personal rules in a private config file (tests/web/gmail.rs against a fake mailbox of invented emails; with the private rules, the parser gave what the Ruby parser gave on one sample email of each kind)
 - [x] Hourly Bitcoin and ETF prices
 - [x] CSV and Mint import, export (import_export.spec.mjs 6/6; the export of both demo households matches that of Rails; `./dev.sh memory-work`: full sync, 10,000-row import and export at most 16.4 MiB in the process and 30.8 MiB for the container, with file cache)
-- [x] Email, and S3 or R2 file storage (tests/web.rs against a fake mail server and a fake bucket; the signature matches the example of Amazon's documentation. Not tried against real S3 or R2)
+- [x] Email (tests/web.rs against a fake mail server). S3 and R2 file storage was built and then dropped (decision 6)
 
 Notes on background work:
 
@@ -322,7 +321,7 @@ Notes on background work:
 ### Phase 5: Integrations
 - [x] AI chat, auto-categorization, merchant detection, with any OpenAI-compatible service (tests/web/ai.rs and chats.rs against fake services with recorded and invented answers, the 2 AI chat tests in chat_settings.spec.mjs, and tests/demo_assistant.rs, where the 4 lookup functions answer like those of Rails. Not tried against a real service)
 - [x] Plaid, US and EU: dropped by decision 1; code removed
-- [x] Public API, API keys, rate limits (tests/web/api.rs and chats.rs, api.spec.mjs, and tests/demo_api.rs, where 43 saved answers of Rails on the demo data are the same). Mobile auth and OAuth pages dropped by decision 2; API keys and API kept
+- [x] Public API and API keys: built, then dropped by decision 10; code removed. Mobile auth and OAuth pages dropped by decision 2
 
 Notes on the AI:
 
@@ -333,17 +332,6 @@ Notes on the AI:
   - HTML and pictures in an answer are not shown, and only web and mail links work, because a model reads names that others chose.
   - Merchants found by the AI have no logo, because the site for logos is gone.
   - A message needs the consent also when the form is sent by hand. Rails checks it only for further messages.
-
-Notes on the API:
-
-- Addresses, JSON and limits are those of the Rails app. The limits are those of a self-hosted one: 10,000 requests an hour for a key, and 20,000 from one address. They are counted in memory.
-- **Different from Rails:**
-  - Answers to a key have the headers `X-RateLimit-Limit`, `-Remaining` and `-Reset` with real numbers, and `/usage` shows them. A self-hosted Rails app says "Infinity" and counts nothing.
-  - With a filter by tag, each transaction still shows all of its tags. Rails shows only the one that was asked for, and a program that sends the list back would remove the others.
-  - A missing account or a missing `transaction` object is answered with 404 or 400 instead of 500. A change never alters the amount of a transfer or of a transaction from a bank.
-  - `model` is that of this install if a message does not name one, not `gpt-4`.
-  - There is no list of blocked user agents.
-  - Keys from the Rails app do not work, as above.
 
 **Done when:** recorded responses pass and you have checked real accounts.
 

@@ -51,7 +51,7 @@ The app listens on `127.0.0.1:3000` and expects a reverse proxy that handles HTT
 
 `./dev.sh` in `rust/app` lists the commands for development and tests.
 
-The original Rails source is still in this repository for reference and comparison.
+The original Rails source was removed from this repository. It is in the git history and in the [upstream project](https://github.com/maybe-finance/maybe).
 
 ## License
 

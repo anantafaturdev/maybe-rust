@@ -4,6 +4,7 @@ use std::env;
 use std::path::PathBuf;
 
 use jiff::Timestamp;
+use jiff::civil::Date;
 
 use crate::error::{Error, Result};
 
@@ -24,6 +25,7 @@ pub struct Config {
     pub smtp: Option<Smtp>,
     /// Emails about payments are read if this is set.
     pub gmail: Option<Gmail>,
+    pub bca: Bca,
     /// The chat, categories and merchants are only there with a key.
     pub ai: Option<Ai>,
     /// The bot that takes expenses. An error if its settings are wrong, which must not stop the app.
@@ -104,6 +106,29 @@ pub struct Gmail {
     pub tls: bool,
 }
 
+/// What to do with the bank statements that the program in `rust/bca` leaves next to the database.
+pub struct Bca {
+    /// The name of the account that they are about.
+    pub account: String,
+    /// Rows from before this day are left alone. If it is missing or wrong, what to say about that once a statement is
+    /// there. It must not stop the app.
+    pub import_after: Result<Date>,
+    /// Only report what would be added. On unless BCA_DRY_RUN is `false`.
+    pub is_dry_run: bool,
+}
+
+impl Bca {
+    fn new(account: Option<String>, after: Option<&str>, dry_run: Option<&str>) -> Self {
+        Self {
+            account: account.unwrap_or_else(|| "BCA".into()),
+            import_after: after
+                .and_then(|day| day.parse().ok())
+                .ok_or_else(|| "BCA_IMPORT_AFTER must be a day like 2026-12-15".into()),
+            is_dry_run: dry_run != Some("false"),
+        }
+    }
+}
+
 #[derive(Clone)]
 pub struct Smtp {
     pub host: String,
@@ -164,6 +189,11 @@ impl Config {
                 text("TELEGRAM_API_URL").unwrap_or_else(|| "https://api.telegram.org".into()),
             ),
             gmail,
+            bca: Bca::new(
+                text("BCA_ACCOUNT"),
+                text("BCA_IMPORT_AFTER").as_deref(),
+                text("BCA_DRY_RUN").as_deref(),
+            ),
             port,
             base_url: format!("{scheme}://{domain}"),
             https,

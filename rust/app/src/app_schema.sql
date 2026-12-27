@@ -78,3 +78,19 @@ CREATE TABLE IF NOT EXISTS app_telegram_actions (
   -- When it was made, and then when it was sent.
   at INTEGER NOT NULL
 ) STRICT;
+
+-- The rows of bank statements that were dealt with, so that none is added twice, also not after its transaction was
+-- undone or deleted.
+CREATE TABLE IF NOT EXISTS app_bca_rows (
+  account_id BLOB NOT NULL,
+  date TEXT NOT NULL,
+  -- As in entries: money that comes in is negative.
+  amount INTEGER NOT NULL,
+  description TEXT NOT NULL,
+  -- 1 for the first of several rows that look the same, 2 for the second, and so on.
+  number INTEGER NOT NULL,
+  -- The transaction that was added for it, or that was there already. Stays when that is deleted.
+  entry_id BLOB NOT NULL,
+  PRIMARY KEY (account_id, date, amount, description, number)
+) STRICT;
+CREATE INDEX IF NOT EXISTS app_bca_rows_on_entry ON app_bca_rows (entry_id);

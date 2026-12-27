@@ -4,8 +4,8 @@
 # and the database is a SQLite file in the volume. No Postgres, no Redis.
 #
 # Use with:  docker compose -f compose.yaml up -d
-# Settings:  see README.md "Settings", "Gmail import", "AI" and
-#            "Telegram bot". Put them in .env next
+# Settings:  see README.md "Settings", "Gmail import", "BCA statements", "AI"
+#            and "Telegram bot". Put them in .env next
 #            to this file or in the environment.
 #
 # The app expects a reverse proxy that handles HTTPS. To try it without one,
@@ -41,6 +41,9 @@ services:
       GMAIL_DRY_RUN: ${GMAIL_DRY_RUN:-true}
       GMAIL_LOOKBACK_DAYS: ${GMAIL_LOOKBACK_DAYS:-2}
       GMAIL_RULES: ${GMAIL_RULES:-/data/gmail.json}
+      BCA_ACCOUNT: ${BCA_ACCOUNT:-BCA}
+      BCA_IMPORT_AFTER: ${BCA_IMPORT_AFTER:-}
+      BCA_DRY_RUN: ${BCA_DRY_RUN:-true}
       OPENAI_ACCESS_TOKEN: ${OPENAI_ACCESS_TOKEN:-}
       OPENAI_BASE_URL: ${OPENAI_BASE_URL:-}
       OPENAI_MODEL: ${OPENAI_MODEL:-}

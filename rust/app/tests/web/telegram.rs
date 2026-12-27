@@ -12,8 +12,8 @@ use super::ai::{Answer, fake_ai_server, settings, wait};
 use super::chats::stream;
 use super::{ACCOUNTS, PEOPLE, Server, TRANSACTIONS};
 
-const TOKEN: &str = "77:test-secret";
-const ADA: i64 = 5;
+pub const TOKEN: &str = "77:test-secret";
+pub const ADA: i64 = 5;
 const CASH: &str = "
     INSERT INTO accounts (id, family_id, name, accountable_type, balance, currency, created_at, updated_at) VALUES
       (unhex(printf('%032x', 23)), unhex(printf('%032x', 1)), 'Cash', 'Depository', 0, 'IDR', '', ''),
@@ -34,15 +34,15 @@ struct State {
     refuse: u32,
 }
 
-struct Telegram {
-    address: String,
+pub struct Telegram {
+    pub address: String,
     state: Arc<Mutex<State>>,
     /// What the bot sent, with the name of the method.
     calls: Receiver<(String, Value)>,
 }
 
 impl Telegram {
-    fn start() -> Self {
+    pub fn start() -> Self {
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
         let address = format!("http://{}", listener.local_addr().unwrap());
         let state = Arc::new(Mutex::new(State::default()));
@@ -68,7 +68,10 @@ impl Telegram {
                 if reader.read_exact(&mut body).is_err() {
                     continue;
                 }
-                let body: Value = serde_json::from_slice(&body).unwrap();
+                // Cut off when a test stops the server.
+                let Ok(body) = serde_json::from_slice::<Value>(&body) else {
+                    continue;
+                };
                 let path = first.split(' ').nth(1).unwrap();
                 let method = path.strip_prefix(&format!("/bot{TOKEN}/")).unwrap();
                 let mut state = known.lock().unwrap();
@@ -125,7 +128,7 @@ impl Telegram {
     }
 
     /// The next answer of the bot.
-    fn reply(&self) -> (String, Value) {
+    pub fn reply(&self) -> (String, Value) {
         let (method, body) = self.next();
         assert_eq!(method, "sendMessage");
         (body["text"].as_str().unwrap().to_owned(), body)
@@ -135,7 +138,7 @@ impl Telegram {
         wait(|| (self.state.lock().unwrap().offset == Some(offset)).then_some(()));
     }
 
-    fn is_quiet(&self) -> bool {
+    pub fn is_quiet(&self) -> bool {
         self.calls.recv_timeout(Duration::from_millis(500)).is_err()
     }
 }
@@ -219,7 +222,7 @@ fn start(name: &str, telegram: &Telegram, ai: String) -> Server {
 }
 
 /// What the buttons under a message send.
-fn buttons(body: &Value) -> Vec<String> {
+pub fn buttons(body: &Value) -> Vec<String> {
     let row = body["reply_markup"]["inline_keyboard"][0].as_array();
     let row = row.into_iter().flatten();
     row.map(|button| button["callback_data"].as_str().unwrap().to_owned())
@@ -228,7 +231,7 @@ fn buttons(body: &Value) -> Vec<String> {
 
 impl Telegram {
     /// Presses a button. Returns the short notice, and what the message says afterwards.
-    fn pressed(&self, update: i64, data: &str) -> (String, String) {
+    pub fn pressed(&self, update: i64, data: &str) -> (String, String) {
         self.press(update, ADA, data);
         let (method, body) = self.next();
         assert_eq!(method, "answerCallbackQuery");

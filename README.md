@@ -43,7 +43,7 @@ The app listens on `127.0.0.1:3000` and expects a reverse proxy that handles HTT
 
 ## Documentation
 
-- [Settings, Gmail import, AI, Telegram bot, backup](rust/app/README.md)
+- [Settings, Gmail import, BCA statements, AI, Telegram bot, backup](rust/app/README.md)
 - [Running, upgrading and restoring](docs/hosting/rust.md)
 - [Rewrite plan](docs/rust-rewrite-plan.md) and [checklist](docs/rust-rewrite-checklist.md)
 

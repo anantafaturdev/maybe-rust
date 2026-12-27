@@ -57,6 +57,24 @@ Which emails mean what is in the file of rules. **It is personal, so keep it out
 
 The rules that are switched on in the app run afterwards. An email that no rule can read is noted and left alone.
 
+### BCA statements
+
+[`rust/bca`](../bca/README.md) reads the statement of a BCA account twice a day and leaves it as a file in the folder `bca` next to the database. Every 5 minutes the app takes the files that are there, adds what is new to the account, and removes them. It never talks to the bank and does not know the login.
+
+| Variable | Default | |
+|---|---|---|
+| `BCA_ACCOUNT` | `BCA` | The name of the active account that the statements are about. It must be in IDR, in the household of the bot |
+| `BCA_IMPORT_AFTER` | | Required, a day such as `2026-12-15`. Rows from before that day are left alone |
+| `BCA_DRY_RUN` | `true` | Add and remember nothing, only report. Set `false` to add |
+
+- **Nothing twice:** the app remembers every row by its day, amount, direction and description, and how many look the same. So what you undo or delete stays away.
+- **Recorded already:** if the account has a transaction with the same amount and direction at most one day away, typed in or from the bot, that one stands for the row. Each stands for one row only. A transaction that you type in after its row was added is there twice, so delete one.
+- **Pending:** rows that the bank shows as `PEND` are left alone until they have a date.
+- **Categories:** the rules that are switched on run on what was added, and the AI is asked about the rest if there is one. Transfers between accounts are found as usual.
+- **Wrong numbers:** if the rows do not add up to the closing balance, nothing of the statement is added.
+
+The Telegram bot tells everybody in `TELEGRAM_ALLOWED_IDS` what was added, each with a button to undo it, how the balance of the bank compares with the one in the app, and what failed. It says nothing if nothing is new and the balances agree. Without the bot, there is only a line in the log.
+
 ### AI
 
 With an AI service, people can ask questions about their data in a chat, and rules can set categories and merchants. Each person has to switch the chat on first. Any service that speaks like OpenAI works.

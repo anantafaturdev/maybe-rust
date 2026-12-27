@@ -7,6 +7,7 @@ pub mod assistant;
 pub mod attachment;
 pub mod balance;
 pub mod balance_sheet;
+pub mod bca;
 pub mod budget;
 pub mod cashflow;
 pub mod category;

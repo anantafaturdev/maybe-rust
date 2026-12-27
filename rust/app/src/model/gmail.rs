@@ -414,7 +414,7 @@ fn title_case(text: &str) -> String {
 }
 
 /// At most this many characters, with "..." if some are left out.
-fn shorten(text: &str, most: usize) -> String {
+pub fn shorten(text: &str, most: usize) -> String {
     if text.chars().count() <= most {
         return text.to_owned();
     }

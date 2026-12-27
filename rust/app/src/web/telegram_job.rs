@@ -576,7 +576,10 @@ impl Bot<'_> {
                 is_done = false;
             }
         }
-        for waiting in db.read(|db| memory::waiting(db, bot))? {
+        let answers = db.read(|db| memory::waiting(db, bot))?;
+        // After as many as this there can be more.
+        is_done &= answers.len() < memory::AT_ONCE;
+        for waiting in answers {
             let key = waiting.key;
             let undo = json!([button("Undo", "undo", key.message)]);
             let buttons = waiting.has_entry.then_some(&undo);
@@ -594,8 +597,12 @@ impl Bot<'_> {
         let mut body = json!({
             "chat_id": key.chat,
             "text": text,
-            "reply_parameters": { "message_id": key.message, "allow_sending_without_reply": true },
         });
+        // What nobody asked for answers no message.
+        if let (1.., Some(object)) = (key.message, body.as_object_mut()) {
+            let to = json!({ "message_id": key.message, "allow_sending_without_reply": true });
+            object.insert("reply_parameters".into(), to);
+        }
         if let (Some(buttons), Some(object)) = (buttons, body.as_object_mut()) {
             let keyboard = json!({ "inline_keyboard": [buttons] });
             object.insert("reply_markup".into(), keyboard);

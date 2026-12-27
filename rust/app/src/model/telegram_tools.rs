@@ -247,6 +247,12 @@ fn facts(db: &Connection, family: &Family, entry: &Entry) -> Result<Vec<Fact>> {
     ])
 }
 
+/// What people see of a transaction that something else added.
+pub fn describe(db: &Connection, family: &Family, id: Id) -> Result<String> {
+    let entry = Entry::find(db, family.id, id)?.ok_or("the new transaction is gone")?;
+    Ok(lines(&facts(db, family, &entry)?))
+}
+
 fn category_of(entry: &Entry) -> &str {
     match &entry.kind {
         Kind::Transaction {

@@ -11,6 +11,8 @@ use crate::id::Id;
 const NUMBER_LASTS: i64 = 2 * 86_400;
 /// An answer that cannot be sent for this long is dropped.
 const REPLY_LASTS: i64 = 86_400;
+/// How many answers are sent in a row.
+pub const AT_ONCE: usize = 20;
 /// How long a change can be confirmed.
 const CONFIRM_LASTS: i64 = 15 * 60;
 
@@ -71,6 +73,18 @@ pub fn record(db: &Connection, key: Key, reply: Option<&str>) -> Result<()> {
     Ok(())
 }
 
+/// Tells something that nobody asked for, with a button to undo the entry if there is one. These have numbers below
+/// zero, which no message of Telegram has.
+pub fn announce(db: &Connection, bot: i64, chat: i64, text: &str, entry: Option<Id>) -> Result<()> {
+    db.execute(
+        "INSERT INTO app_telegram_messages (bot_id, chat_id, message_id, entry_id, reply, created_at)
+         SELECT ?1, ?2, min(0, coalesce(min(message_id), 0)) - 1, ?3, ?4, ?5
+         FROM app_telegram_messages WHERE bot_id = ?1 AND chat_id = ?2",
+        params![bot, chat, entry, text, seconds()],
+    )?;
+    Ok(())
+}
+
 pub fn set_reply(db: &Connection, key: Key, reply: Option<&str>) -> Result<()> {
     db.execute(
         "UPDATE app_telegram_messages SET reply = ?4 WHERE bot_id = ?1 AND chat_id = ?2 AND message_id = ?3",
@@ -79,8 +93,8 @@ pub fn set_reply(db: &Connection, key: Key, reply: Option<&str>) -> Result<()> {
     Ok(())
 }
 
-/// The entry that a message added, also if it was deleted since then. Only from before there were actions, but their
-/// buttons are still in Telegram.
+/// The entry that a message is about, also if it was deleted since then. Of the messages of people, only those from
+/// before there were actions have one, but their buttons are still in Telegram.
 pub fn entry_of(db: &Connection, key: Key) -> Result<Option<Id>> {
     let entry: Option<Option<Id>> = db
         .query_row(
@@ -96,19 +110,22 @@ pub fn entry_of(db: &Connection, key: Key) -> Result<Option<Id>> {
 pub fn waiting(db: &Connection, bot: i64) -> Result<Vec<Waiting>> {
     let mut statement = db.prepare(
         "SELECT chat_id, message_id, entry_id IS NOT NULL, reply FROM app_telegram_messages
-         WHERE bot_id = ? AND reply IS NOT NULL AND created_at > ? ORDER BY created_at, message_id LIMIT 20",
+         WHERE bot_id = ? AND reply IS NOT NULL AND created_at > ? ORDER BY created_at, abs(message_id) LIMIT ?",
     )?;
-    let rows = statement.query_map(params![bot, seconds() - REPLY_LASTS], |row| {
-        Ok(Waiting {
-            key: Key {
-                bot,
-                chat: row.get(0)?,
-                message: row.get(1)?,
-            },
-            has_entry: row.get(2)?,
-            reply: row.get(3)?,
-        })
-    })?;
+    let rows = statement.query_map(
+        params![bot, seconds() - REPLY_LASTS, AT_ONCE as i64],
+        |row| {
+            Ok(Waiting {
+                key: Key {
+                    bot,
+                    chat: row.get(0)?,
+                    message: row.get(1)?,
+                },
+                has_entry: row.get(2)?,
+                reply: row.get(3)?,
+            })
+        },
+    )?;
     Ok(rows.collect::<rusqlite::Result<_>>()?)
 }
 

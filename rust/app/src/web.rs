@@ -5,6 +5,7 @@ mod access;
 mod account_form;
 mod accounts;
 mod assets;
+mod bca_job;
 mod budgets;
 mod categories;
 mod chat_job;
@@ -80,6 +81,8 @@ struct App {
     storage: Storage,
     /// The file of rules of the Gmail import.
     gmail_rules: PathBuf,
+    /// Where bank statements arrive.
+    bca_inbox: PathBuf,
     /// Wakes the worker.
     bell: worker::Bell,
     /// Wakes the thread that answers in the chat.
@@ -129,7 +132,8 @@ pub fn serve(file: &Path, config: Config) -> Result<()> {
     let storage = Storage(storage.unwrap_or_else(|| file.with_file_name("storage")));
     let rules = config.gmail.as_ref().and_then(|gmail| gmail.rules.clone());
     let rules = rules.unwrap_or_else(|| file.with_file_name("gmail.json"));
-    runtime.block_on(run(db, secret, config, storage, rules))
+    let bca_inbox = file.with_file_name("bca");
+    runtime.block_on(run(db, secret, config, storage, rules, bca_inbox))
 }
 
 /// Whether the web server on this machine answers. The container has no other program that could ask.
@@ -149,6 +153,7 @@ async fn run(
     config: Config,
     storage: Storage,
     gmail_rules: PathBuf,
+    bca_inbox: PathBuf,
 ) -> Result<()> {
     let address = SocketAddr::from((Ipv4Addr::UNSPECIFIED, config.port));
     let app = Arc::new(App {
@@ -160,6 +165,7 @@ async fn run(
         ai: config.ai.as_ref().map(Ai::new),
         storage,
         gmail_rules,
+        bca_inbox,
         bell: worker::Bell::default(),
         chat_bell: worker::Bell::default(),
         live: live::Live::default(),

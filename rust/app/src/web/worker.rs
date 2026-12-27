@@ -8,6 +8,7 @@ use rusqlite::Connection;
 use serde_json::json;
 
 use super::App;
+use super::bca_job;
 use super::chat_job;
 use super::enrich_job;
 use super::gmail_job;
@@ -21,7 +22,7 @@ use crate::model::job::{self, Job, Schedule};
 use crate::model::{rule, sync, syncs};
 
 /// The times of `config/schedule.yml` of the Rails app.
-const SCHEDULES: [Schedule; 4] = [
+const SCHEDULES: [Schedule; 5] = [
     Schedule {
         kind: "clean_syncs",
         every: 3600,
@@ -41,6 +42,12 @@ const SCHEDULES: [Schedule; 4] = [
     Schedule {
         kind: "gmail_import",
         every: 900,
+        offset: 0,
+    },
+    // Only looks into a folder.
+    Schedule {
+        kind: "bca_import",
+        every: 300,
         offset: 0,
     },
 ];
@@ -139,6 +146,7 @@ fn run(app: &App, next: &Job) -> Result<()> {
         "sync_account" => sync_account(app, next),
         "sync_family" => sync_family(app, next),
         "gmail_import" => gmail_job::run(app),
+        "bca_import" => bca_job::run(app),
         "auto_categorize" => enrich_job::run(app, next, Subject::Categories),
         "auto_detect_merchants" => enrich_job::run(app, next, Subject::Merchants),
         job::CHAT => chat_job::run(app, next),

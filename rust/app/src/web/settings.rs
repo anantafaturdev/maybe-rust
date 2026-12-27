@@ -181,6 +181,20 @@ pub fn profile_image(request: &mut Request, current: &Current) -> Result<Respons
     let Some(blob) = blob else {
         return Ok(StatusCode::NOT_FOUND.into_response());
     };
+    send_picture(request, &blob)
+}
+
+fn save_picture(request: &Request, user: &User) -> Result<bool> {
+    save_attached_picture(
+        request,
+        ("User", user.id, PROFILE_IMAGE),
+        "user[profile_image]",
+        "user[delete_profile_image]",
+    )
+}
+
+/// A stored picture as the answer.
+pub(super) fn send_picture(request: &Request, blob: &attachment::Blob) -> Result<Response> {
     let content_type = match blob.content_type.as_str() {
         "image/png" => "image/png",
         _ => "image/jpeg",
@@ -189,10 +203,16 @@ pub fn profile_image(request: &mut Request, current: &Current) -> Result<Respons
     Ok((headers, files::send(request.app.storage.open(&blob.key)?)).into_response())
 }
 
-/// Saves a new picture, or removes the old one. Returns false if the file is not a picture.
-fn save_picture(request: &Request, user: &User) -> Result<bool> {
+/// Saves a new picture from a form, or removes the old one if `delete` is ticked. Returns false if the file is not
+/// a picture.
+pub(super) fn save_attached_picture(
+    request: &Request,
+    (record_type, record, name): (&'static str, Id, &str),
+    field: &str,
+    delete: &str,
+) -> Result<bool> {
     let app = &request.app;
-    let old = match request.file("user[profile_image]") {
+    let old = match request.file(field) {
         Some(upload) => {
             // What the file says it is does not count, only what it starts with.
             let mut start = [0; 8];
@@ -212,11 +232,11 @@ fn save_picture(request: &Request, user: &User) -> Result<bool> {
                 size: upload.size,
             };
             app.db
-                .write(|db| attachment::attach(db, "User", user.id, PROFILE_IMAGE, &new))?
+                .write(|db| attachment::attach(db, record_type, record, name, &new))?
         }
-        None if request.text("user[delete_profile_image]") == "1" => app
+        None if request.text(delete) == "1" => app
             .db
-            .write(|db| attachment::detach(db, "User", user.id, Some(PROFILE_IMAGE)))?,
+            .write(|db| attachment::detach(db, record_type, record, Some(name)))?,
         None => Vec::new(),
     };
     app.storage.delete_all(&old);

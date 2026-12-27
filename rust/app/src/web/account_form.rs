@@ -7,9 +7,11 @@ use axum::response::Response;
 use super::access::missing;
 use super::layout::show_dialog;
 use super::request::{Current, Request, redirect};
+use super::settings;
 use crate::error::Result;
 use crate::id::Id;
 use crate::model::account::{self, Account, Kind};
+use crate::model::attachment;
 use crate::model::details::Details;
 use crate::model::{options, sync, valuation};
 use crate::money::{Amount, Currency};
@@ -46,6 +48,7 @@ struct Form {
     currency: Currency,
     subtype: String,
     details: Details,
+    has_logo: bool,
 }
 
 impl Form {
@@ -257,6 +260,7 @@ fn empty_form(kind: &'static Kind, current: &Current) -> Form {
         currency: Currency::new(&current.family.currency, &current.family.locale),
         subtype: String::new(),
         details: Details::empty(kind),
+        has_logo: false,
     }
 }
 
@@ -339,6 +343,7 @@ fn load(request: &Request, current: &Current) -> Result<Option<(Account, Form)>>
             currency,
             subtype: account.subtype.clone().unwrap_or_default(),
             details: Details::load(db, kind, account.detail)?,
+            has_logo: account.has_logo,
         };
         Ok(Some((account, form)))
     })
@@ -372,6 +377,15 @@ pub fn update(request: &mut Request, current: &Current) -> Result<Response> {
         let is_new = form.balance != shown_before && !account.is_linked;
         (is_new.then_some(typed), None)
     };
+    let logo = ("Account", account.id, attachment::LOGO);
+    if !settings::save_attached_picture(request, logo, "account[logo]", "account[delete_logo]")? {
+        return show_problem(
+            request,
+            current,
+            form,
+            "Logo must be a PNG or JPEG picture".into(),
+        );
+    }
     request.app.db.write(|db| {
         // Again, because it can have changed while the price was looked up.
         let Some(account) = Account::find(db, family.id, account.id)? else {
@@ -397,6 +411,25 @@ pub fn update(request: &mut Request, current: &Current) -> Result<Response> {
         None => request.notice(&format!("{} account updated", form.kind.in_message())),
     }
     redirect(&request.page_behind_or(&format!("/accounts/{}", account.id)))
+}
+
+pub fn logo(request: &mut Request, current: &Current) -> Result<Response> {
+    let id = request.text("id").parse::<Id>().ok();
+    let family = current.family.id;
+    let blob = request.app.db.read(|db| {
+        let account = match id {
+            Some(id) => Account::find(db, family, id)?,
+            None => None,
+        };
+        match account {
+            Some(account) => attachment::find(db, "Account", account.id, attachment::LOGO),
+            None => Ok(None),
+        }
+    })?;
+    match blob {
+        Some(blob) => settings::send_picture(request, &blob),
+        None => missing(request, current),
+    }
 }
 
 #[cfg(test)]

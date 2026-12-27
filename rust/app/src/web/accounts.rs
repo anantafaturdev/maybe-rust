@@ -16,6 +16,7 @@ use crate::error::Result;
 use crate::id::Id;
 use crate::model::account::{Account, KINDS, Kind as AccountKind, Status};
 use crate::model::activity::{self, Day};
+use crate::model::attachment;
 use crate::model::details::Details;
 use crate::model::entry::{self, Entry, Kind};
 use crate::model::period::Period;
@@ -377,13 +378,16 @@ pub fn toggle(request: &mut Request, current: &Current) -> Result<Response> {
 }
 
 pub fn delete(request: &mut Request, current: &Current) -> Result<Response> {
+    let mut files = Vec::new();
     let account = request.app.db.write(|db| {
         let account = find(db, request, current)?;
         if let Some(account) = account.as_ref().filter(|account| !account.is_linked) {
+            files = attachment::detach(db, "Account", account.id, None)?;
             account.delete(db)?;
         }
         Ok(account)
     })?;
+    request.app.storage.delete_all(&files);
     match account {
         None => missing(request, current),
         Some(account) if account.is_linked => {

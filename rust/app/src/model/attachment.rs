@@ -7,6 +7,7 @@ use crate::error::Result;
 use crate::id::Id;
 
 pub const PROFILE_IMAGE: &str = "profile_image";
+pub const LOGO: &str = "logo";
 
 pub struct Blob {
     pub key: String,

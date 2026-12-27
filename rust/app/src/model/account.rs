@@ -287,11 +287,15 @@ pub struct Account {
     pub status: Status,
     /// Belongs to a bank connection, which decides about its balance and its transactions.
     pub is_linked: bool,
+    /// Has a picture of its own.
+    pub has_logo: bool,
 }
 
 /// The columns that `Account::from_row` reads.
 const COLUMNS: &str = "id, coalesce(name, ''), accountable_type, subtype, coalesce(currency, 'USD'), coalesce(balance, 0),
-    coalesce(cash_balance, 0), status, plaid_account_id IS NOT NULL, accountable_id";
+    coalesce(cash_balance, 0), status, plaid_account_id IS NOT NULL, accountable_id,
+    EXISTS (SELECT 1 FROM active_storage_attachments a
+            WHERE a.record_type = 'Account' AND a.record_id = accounts.id AND a.name = 'logo')";
 
 /// What somebody typed into the form for a new account.
 pub struct New<'a> {
@@ -411,6 +415,7 @@ impl Account {
             },
             is_linked: row.get(8)?,
             detail: row.get(9)?,
+            has_logo: row.get(10)?,
         }))
     }
 

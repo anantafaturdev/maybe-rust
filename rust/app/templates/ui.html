@@ -69,9 +69,11 @@
 <a class="font-medium whitespace-nowrap rounded-lg {{ display }} px-3 py-2 text-sm text-inverse bg-inverse hover:bg-inverse-hover" data-turbo-frame="modal" href="{{ path }}">{{ crate::web::ui::icon(icon, "w-5 h-5 fg-inverse") }} {{ text }}</a>
 {% endmacro %}
 
-{# The first letter of an account, in the colour of its kind. The logos of banks came from another site. #}
+{# The picture of an account, or else its first letter in the colour of its kind. #}
 {% macro account_logo(account, size = "w-6 h-6") %}
+{% if account.has_logo %}<img src="/accounts/{{ account.id }}/logo" alt="" class="shrink-0 {{ size }} rounded-full object-cover">{% else %}
 <div style="background-color: color-mix(in oklab, {{ account.kind.color }} 10%, transparent); border-color: color-mix(in oklab, {{ account.kind.color }} 10%, transparent); color: {{ account.kind.color }};" class="flex justify-center items-center shrink-0 {{ size }} rounded-full border"><span class="text-center font-medium uppercase text-xs">{{ account.initial() }}</span></div>
+{% endif %}
 {% endmacro %}
 
 {# A small cross that deletes something, after asking. #}

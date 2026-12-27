@@ -168,6 +168,11 @@ fn takes_files(path: &str) -> bool {
     matches!(
         path.split('/').collect::<Vec<_>>().as_slice(),
         ["", "users", _]
+            | [
+                "",
+                "depositories" | "credit_cards" | "cryptos" | "investments" | "etfs",
+                _
+            ]
     )
 }
 

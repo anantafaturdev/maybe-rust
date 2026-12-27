@@ -4,7 +4,7 @@
 {% let is_change = id.is_some() %}
 {% call dialogs::modal(self.title()) %}
 {% call ui::error(problem) %}{% endcall %}
-<form class="flex flex-col gap-4 justify-between grow text-primary" data-turbo="false" action="{{ self.action() }}" method="post">
+<form class="flex flex-col gap-4 justify-between grow text-primary" data-turbo="false" enctype="multipart/form-data" action="{{ self.action() }}" method="post">
   {% if id.is_some() %}<input type="hidden" name="_method" value="patch">{% endif %}
   <input type="hidden" name="account[return_to]" value="{{ return_to }}">
   <div class="grow space-y-2">
@@ -17,6 +17,13 @@
     <div class="space-y-2">{% call fields::details(rows, currency) %}{% endcall %}</div>
     {% endif %}
     {% if !self.hint().is_empty() %}<p class="text-sm text-secondary">{{ self.hint() }}</p>{% endif %}
+    {% if id.is_some() %}
+    <div class="space-y-1">
+      <label for="account_logo" class="block text-sm text-secondary">Logo (PNG or JPEG)</label>
+      <input type="file" name="account[logo]" id="account_logo" accept="image/png, image/jpeg" class="text-sm">
+      {% if has_logo %}<label class="flex items-center gap-2 text-sm"><input type="checkbox" name="account[delete_logo]" value="1"> Remove logo</label>{% endif %}
+    </div>
+    {% endif %}
   </div>
   {% if id.is_some() %}{% call ui::submit("Update Account") %}{% endcall %}{% else %}{% call ui::submit("Create Account") %}{% endcall %}{% endif %}
 </form>

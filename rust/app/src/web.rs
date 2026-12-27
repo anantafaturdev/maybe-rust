@@ -346,6 +346,7 @@ fn account_routes() -> Router<Arc<App>> {
     }
     router
         .route("/accounts", on(GET, SignedIn(accounts::index)))
+        .route("/accounts/{id}/logo", on(GET, SignedIn(account_form::logo)))
         .route("/accounts/new", on(GET, SignedIn(account_form::kinds)))
         .route("/accounts/sync_all", on(POST, SignedIn(accounts::sync_all)))
         .route(

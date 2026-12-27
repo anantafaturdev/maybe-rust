@@ -1,5 +1,20 @@
 # BCA Rust reader — handoff (28 Dec 2026)
 
+## Status (28 Dec, 01:20 UTC)
+
+Hybrid done and validated on real BCA data:
+
+- `session.cjs` signs in with Playwright, exports private session cookies, and enforces `login.lock`.
+- `bca_fetch` loads the cookies, POSTs `menu.do?value(actions)=acctinfo` →
+  `accountstmt.do?value(actions)=acct_stmt` → `accountstmt.do?value(actions)=acctstmtview`
+  (the site needs POST, not GET; the statement form POST needs no anti-bot fields),
+  and parses the HTML with the `parse.js` rules.
+- Real container `run.sh` run produced a JSON file whose `from/to/opening/closing/rows`
+  matched `parse.js` on the real statement HTML.
+- `./test.sh` passes (existing Playwright tests plus hybrid fake-site cookie path and
+  a bad-statement error path). `scrape.js`/`parse.js` remain as the reference and
+  existing unit tests; `run.sh` now uses `entry.cjs` → `session.cjs` → `bca_fetch`.
+
 Goal: replace the existing ~500 MiB Playwright/Docker BCA statement reader in
 `rust/bca/` with a small self-contained Rust binary that logs in to BCA mobile
 banking, reads the last 7 days statement, and writes the same JSON file for the

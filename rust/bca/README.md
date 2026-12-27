@@ -1,12 +1,13 @@
 # BCA statement reader
 
-Signs in to the mobile site of BCA, reads the statement of the last 7 days, signs out, and leaves one JSON file for the app, which [adds what is new](../app/README.md#bca-statements). It is a script with a small Chromium that starts, does this once and ends. It only reads: it never opens a page for payments.
+Signs in to the mobile site of BCA, reads the statement of the last 7 days, and leaves one JSON file for the app, which [adds what is new](../app/README.md#bca-statements). A small Chromium signs in once and hands the session cookies to the Rust reader `bca_fetch`, which fetches and checks the statement; both run in one container that starts, does this once and ends. It only reads: it never opens a page for payments.
 
 ## Set up
 
 1. Build the image. The base is the image of the browser tests, because it has Playwright and only the small Chromium. The `Dockerfile` says how to use the official image instead.
 
    ```sh
+   cargo build --release
    docker build -t maybe-e2e ../e2e   # once
    docker build -t maybe-bca .
    ```
@@ -43,6 +44,7 @@ rm /var/lib/maybe-bca/login.lock
 ## What is safe
 
 - The login is only in the environment of the container. It is in no file, message or log. What the site says in a dialog is reported without the user ID, the PIN and any number.
+- The session cookies are kept in a private temporary file in the container and removed after the statement is read.
 - No page and no screenshot is saved.
 - The container runs as user 65532 with at most 500 MiB, and sees only the folder `bca` of the data volume, not the database.
 - A file has another name until it is complete.
@@ -59,4 +61,4 @@ rm /var/lib/maybe-bca/login.lock
 
 ## Test
 
-`./test.sh` runs the reader and `run.sh` against [an invented site](test/site.js) in throwaway containers. It does not open the site of the bank.
+`./test.sh` builds the Rust reader, then runs the reader and `run.sh` against [an invented site](test/site.js) in throwaway containers. It does not open the site of the bank.

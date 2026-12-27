@@ -4,6 +4,13 @@
 set -euo pipefail
 cd "$(dirname "$0")"
 
+if command -v cargo >/dev/null 2>&1; then
+  cargo build --release --quiet
+elif [ ! -x target/release/bca_fetch ]; then
+  echo "build bca_fetch first: cargo build --release" >&2
+  exit 1
+fi
+
 IMAGE=maybe-reference-bca
 WORK="$(mktemp -d)"
 export VOLUME="maybe-reference-bca-$$" STATE="$WORK/state" ENV_FILE="$WORK/login" IMAGE="$IMAGE-test" NAME="maybe-reference-bca-$$"
@@ -41,4 +48,6 @@ expect 0 0 ''
 rm "$STATE/login.lock"
 login INVENTED1 482913
 expect 0 1 '"closing"'
+login BADSUM 482913
+expect 1 1 'do not add up'
 echo "run.sh works"

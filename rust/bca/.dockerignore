@@ -1,3 +1,10 @@
 *
 !parse.js
 !scrape.js
+!session.cjs
+!entry.cjs
+!target
+target/*
+!target/release
+target/release/*
+!target/release/bca_fetch

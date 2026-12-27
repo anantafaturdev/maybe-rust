@@ -523,6 +523,34 @@ fn the_list_of_accounts() {
 }
 
 #[test]
+fn activity_has_thirty_entries_on_a_page() {
+    let many = "
+        WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 35)
+        INSERT INTO transactions (id, kind, created_at, updated_at)
+        SELECT unhex(printf('%032x', 100 + i)), 'standard', '', '' FROM n;
+        WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 35)
+        INSERT INTO entries (id, account_id, entryable_type, entryable_id, amount, currency, date, name, created_at, updated_at)
+        SELECT unhex(printf('%032x', 100 + i)), unhex(printf('%032x', 20)), 'Transaction',
+          unhex(printf('%032x', 100 + i)), 100, 'USD', '2026-01-02', printf('Entry %02d', i), '', '' FROM n;";
+    let sql = format!("{PEOPLE}{ACCOUNTS}{TRANSACTIONS}{many}");
+    let server = Server::start("activity-pages", &sql);
+    let mut browser = server.signed_in("member@one.test");
+    let account = path("/accounts", 20, "");
+    let entries = |page: &str| page.matches("data-entry-id=").count();
+
+    let first = browser.get(&account).body;
+    assert_eq!(entries(&first), 30);
+    assert!(
+        first.contains("<option value=\"30\" selected>30</option>")
+            && first.contains("page=2&#38;per_page=30")
+    );
+    let second = browser.get(&format!("{account}?page=2")).body;
+    assert_eq!(entries(&second), 7);
+    let chosen = browser.get(&format!("{account}?per_page=10")).body;
+    assert_eq!(entries(&chosen), 10);
+}
+
+#[test]
 fn accounts_of_another_household_do_not_exist() {
     let server = Server::start("strangers", PEOPLE);
     let mut owner = server.signed_in("admin@one.test");

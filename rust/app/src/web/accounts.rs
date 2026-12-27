@@ -25,6 +25,8 @@ use crate::model::{exchange_rate, options, sync};
 use crate::money::{Amount, Currency};
 
 const LIST: &str = "/accounts";
+/// Entries on a page of an account, until somebody chooses another number.
+const PAGE_SIZE: &str = "30";
 
 #[derive(Template)]
 #[template(path = "accounts/index.html")]
@@ -197,7 +199,9 @@ impl Feed<'_> {
             address.push_str("&q%5Bsearch%5D=");
             address.extend(form_urlencoded::byte_serialize(search.as_bytes()));
         }
-        let mut pages = Pages::new(request.text("page"), request.text("per_page"), address);
+        let size = request.param("per_page").unwrap_or(PAGE_SIZE);
+        let size = if size.is_empty() { PAGE_SIZE } else { size };
+        let mut pages = Pages::new(request.text("page"), size, address);
         let mut found = entry::search(db, account.id, search, pages.skipped(), pages.limit)?;
         if !pages.end_at(found.total) {
             found = entry::search(db, account.id, search, pages.skipped(), pages.limit)?;

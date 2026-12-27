@@ -267,8 +267,30 @@ fn fetch_statement(from: NaiveDate, to: NaiveDate) -> Result<Statement, Problem>
         }
     }
 
-    let html = fetch_statement_html(&agent, &base, from, to)?;
-    parse_statement(&html, from, to)
+    let result = fetch_statement_html(&agent, &base, from, to)
+        .and_then(|html| parse_statement(&html, from, to));
+    if logout(&agent, &base).is_err() {
+        eprintln!("warning: the logout failed; the session ends by itself after some minutes");
+    }
+    result
+}
+
+/// Signs out, so that BCA's one session is free again for the next run or for a person.
+fn logout(agent: &ureq::Agent, base: &str) -> Result<(), Problem> {
+    let url = format!("{base}/authentication.do?value(actions)=logout");
+    let mut response = agent
+        .get(&url)
+        .header("Referer", &format!("{base}/login.jsp"))
+        .header("Accept", "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8")
+        .header("Accept-Language", "id-ID,id;q=0.9,en;q=0.8")
+        .call()
+        .map_err(|_| "the logout did not work")?;
+    let status = response.status().as_u16();
+    let _ = response.body_mut().with_config().limit(MAX_ANSWER).read_to_string();
+    if status >= 400 {
+        return Err("the logout did not work".into());
+    }
+    Ok(())
 }
 
 fn read_response(mut response: ureq::http::Response<ureq::Body>) -> Result<(u16, String), Problem> {

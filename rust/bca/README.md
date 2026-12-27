@@ -31,7 +31,7 @@ Signs in to the mobile site of BCA, reads the statement of the last 7 days, and 
 
 `ENV_FILE`, `STATE` and `VOLUME` in front of the command change where `run.sh` looks: `/etc/maybe-bca.env`, `/var/lib/maybe-bca` and `maybe-rust_app-data`. It needs Docker 26 or newer.
 
-Do not use the site or the app of the bank with the same login at that moment, because BCA allows one session at a time.
+BCA allows one session at a time. The reader logs out when it is done. Do not use the site or the app of the bank with the same login while a run is still going. If the logout itself fails, BCA ends the session by itself after some minutes.
 
 ## After a refused login
 
@@ -44,7 +44,7 @@ rm /var/lib/maybe-bca/login.lock
 ## What is safe
 
 - The login is only in the environment of the container. It is in no file, message or log. What the site says in a dialog is reported without the user ID, the PIN and any number.
-- The session cookies are kept in a private temporary file in the container and removed after the statement is read.
+- The session cookies are kept in a private temporary file in the container and removed after the statement is read. The reader logs out after reading, including when the statement is refused, so the next login is not blocked.
 - No page and no screenshot is saved.
 - The container runs as user 65532 with at most 500 MiB, and sees only the folder `bca` of the data volume, not the database.
 - A file has another name until it is complete.

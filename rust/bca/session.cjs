@@ -1,8 +1,8 @@
 // Signs in to the mobile site of BCA once and leaves the session cookies for bca_fetch.
 //
 // It does this in a browser, because the login form needs fields that only the scripts of the page add.
-// The cookies are a secret of the run: they are written to a private file and the browser is closed without logout,
-// so bca_fetch can fetch the statement with them. It never prints or saves the user ID, the PIN or a page.
+// The cookies are a secret of the run: they are written to a private file and the browser is closed,
+// so bca_fetch can fetch the statement with them and then log out. It never prints or saves the user ID, the PIN or a page.
 'use strict';
 const fs = require('node:fs');
 const path = require('node:path');

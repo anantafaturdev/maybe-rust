@@ -33,9 +33,11 @@ async function site({ page = statement(), form = true } = {}) {
       const isRight = sent.get('user') === USER && sent.get('pin') === PIN;
       const signedIn = (request.headers.cookie || '').includes('sid=INVENTED');
       const url = new URL(request.url, 'http://fake.test');
-      const route = /^\/(?:menu|accountstmt)\.do$/.test(url.pathname)
-        ? `${url.pathname}?value(actions)=${url.searchParams.get('value(actions)')}`
-        : request.url;
+      const route = url.pathname === '/authentication.do' && url.searchParams.get('value(actions)') === 'logout'
+        ? '/logout'
+        : /^\/(?:menu|accountstmt)\.do$/.test(url.pathname)
+          ? `${url.pathname}?value(actions)=${url.searchParams.get('value(actions)')}`
+          : request.url;
       const loginPage = '<form method="post" action="/login"><input id="txt_user_id" name="user"><input id="txt_pswd" name="pin" type="password"><input type="submit" value="LOGIN"></form>';
       const formPage = form
         ? `<form name="iBankForm" method="POST">

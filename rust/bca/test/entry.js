@@ -1,7 +1,7 @@
 // What the image for testing run.sh does instead of reading the real site. The user ID says how it ends.
 'use strict';
 const { spawn } = require('node:child_process');
-const { site, statement, ROWS, USER } = require('./site.js');
+const { site, statement, ROWS, USER, PIN } = require('./site.js');
 
 function run(args) {
   return new Promise((resolve) => {
@@ -23,6 +23,12 @@ function run(args) {
   process.env.BCA_BASE = new URL(fake.url).origin;
   process.env.BCA_NOW = '2027-01-02T18:00:00Z';
   const code = await run(['/bca/entry.cjs']);
+  const shouldLogout = marker === 'BADSUM' || (marker === 'INVENTED1' && process.env.BCA_PIN === PIN);
+  const loggedOut = fake.visits.some(({ path }) => path === '/authentication.do?value(actions)=logout');
   fake.close();
+  if (shouldLogout && !loggedOut) {
+    console.error('the reader did not log out');
+    process.exit(1);
+  }
   process.exit(code);
 })();

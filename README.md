@@ -2,7 +2,22 @@
 
 A self-hosted personal finance app, rewritten in Rust. It is a fork of [Maybe Finance](https://github.com/maybe-finance/maybe) v0.6.0 and is **not affiliated with or endorsed by** Maybe Finance Inc. "Maybe" is a trademark of Maybe Finance Inc.
 
-One program in one container, with a SQLite database. No Postgres, Redis or separate worker. On the author's install, memory went from about 836 MiB (Rails, four containers) to under 10 MiB at rest.
+One program in one container, with a SQLite database. No Postgres, Redis or separate worker.
+
+## Memory use, before and after
+
+Measured with `docker stats` on the author's install (2 users, about 2,900 entries), one snapshot each, on 27 December 2026:
+
+| Container | Rails (before) | Rust (after) |
+|---|---|---|
+| Web app | 361 MiB | |
+| Background worker (Sidekiq) | 411 MiB | |
+| PostgreSQL | 60 MiB | |
+| Redis (Valkey) | 5 MiB | |
+| Single app container | | 7 MiB |
+| **Total** | **836 MiB** | **7 MiB** |
+
+About 99% less. The Rust figure was taken shortly after the start; other readings were between 4 and 7 MiB. In tests it stayed at about 12 MiB during a full sync and about 10 MiB after 600 requests.
 
 ## Features
 

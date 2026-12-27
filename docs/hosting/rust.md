@@ -7,13 +7,13 @@ the same process, and the database is a SQLite file in the data volume.
 
 - `rust/app/compose.yaml` - the compose file, one `app` service and one volume.
 - `rust/app/Dockerfile` - builds the image (distroless, static, about 29 MB).
-- `rust/app/README.md` - every setting (SMTP, Gmail, Plaid, OpenAI, ...).
+- `rust/app/README.md` - every setting (SMTP, Gmail, OpenAI, Telegram, ...).
 
 ## Start
 
 ```bash
 cd rust/app
-cp .env.example .env      # fill in what you need; at least APP_DOMAIN and HTTPS behind a proxy
+nano .env                 # at least APP_DOMAIN (without https://) behind a proxy
 docker compose up -d --build
 docker compose logs -f app
 ```
@@ -39,21 +39,24 @@ format, so going back to the previous image needs only the old tag.
 
 ## Backup and restore
 
-`rust/app/backup.sh` makes a consistent copy of the database while the app is
-running, with SQLite `VACUUM INTO` (no downtime, no half-written pages):
+`rust/app/backup.sh` makes a new folder with a consistent copy of the database
+(`app.sqlite3`), the session key (`app.sqlite3.secret`), uploaded files and the
+Gmail rules, while the app runs:
 
 ```bash
-./backup.sh /backups/maybe-$(date +%F).sqlite3
+cd rust/app
+./backup.sh /backups/maybe-$(date +%F)
 ```
 
-Restore: stop the app, copy the backup over `/data/app.sqlite3`, start again.
+The settings in `.env` are not part of it. Keep a copy of them somewhere safe.
+
+Restore into an empty volume, with the app stopped:
 
 ```bash
-docker compose stop app
-docker run --rm -v rust_app-data:/data -v /backups:/backups:ro \
-  alpine cp /backups/maybe-2026-12-26.sqlite3 /data/app.sqlite3
-docker compose start app
+docker compose -p maybe-rust down          # keeps the old volume
+docker volume rm maybe-rust_app-data       # deletes the current data: be sure
+docker volume create maybe-rust_app-data
+docker run --rm -v maybe-rust_app-data:/data -v /backups/maybe-2026-12-26:/backup:ro \
+  alpine sh -c 'cp -R /backup/. /data/ && chown -R 65532:65532 /data'
+docker compose -p maybe-rust up -d
 ```
-
-The `.secret` file is not in the backup: keep it somewhere safe or users must
-sign in again after a restore.

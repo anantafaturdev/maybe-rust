@@ -20,7 +20,7 @@ def period_total(total, classification)
 end
 
 result = Family.order(:created_at).to_h do |family|
-  # A family without a user (the live database has one: "Tokopedia", no accounts) has nothing to calculate.
+  # A family without a user has nothing to calculate.
   user = family.users.first
   next [ "#{family.name} #{family.id}", { skipped: "no users" } ] if user.nil?
   Current.session = user.sessions.new

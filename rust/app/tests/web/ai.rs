@@ -19,6 +19,14 @@ pub type Answer = (u16, &'static str, String);
 pub fn fake_ai_server(
     answer: impl Fn(&str, &Value) -> Answer + Send + 'static,
 ) -> (String, Receiver<(String, Value)>) {
+    fake_ai_server_with_key("test-key", answer)
+}
+
+/// The same, for a service with its own key.
+pub fn fake_ai_server_with_key(
+    expected_key: &'static str,
+    answer: impl Fn(&str, &Value) -> Answer + Send + 'static,
+) -> (String, Receiver<(String, Value)>) {
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     let address = format!("http://{}", listener.local_addr().unwrap());
     let (sender, asked) = channel();
@@ -40,7 +48,7 @@ pub fn fake_ai_server(
                     _ => {}
                 }
             }
-            assert_eq!(key, "Bearer test-key");
+            assert_eq!(key, format!("Bearer {expected_key}"));
             let mut body = vec![0; length];
             reader.read_exact(&mut body).unwrap();
             let body: Value = serde_json::from_slice(&body).unwrap();
@@ -232,4 +240,36 @@ fn the_fallback_model_sets_categories_when_the_first_is_busy() {
         models,
         ["test-fast", "test-fallback", "test-fast", "test-fallback"]
     );
+}
+
+#[test]
+fn the_fallback_model_can_be_at_another_service() {
+    let (address, asked) = fake_ai_server(|_, _| {
+        let body = r#"{"error":{"message":"Too many requests"}}"#;
+        (429, "application/json", body.to_owned())
+    });
+    let (fallback, fallback_asked) =
+        fake_ai_server_with_key("fallback-key", categories_and_merchants);
+    let mut env = settings(address);
+    env.extend([
+        ("OPENAI_FALLBACK_MODEL", "test-fallback".into()),
+        ("OPENAI_FALLBACK_BASE_URL", fallback),
+        ("OPENAI_FALLBACK_ACCESS_TOKEN", "fallback-key".into()),
+    ]);
+    let sql = format!("{PEOPLE}{ACCOUNTS}{TRANSACTIONS}{RULE}");
+    let server = Server::start_with("enrich-fallback-service", &sql, env);
+    let mut browser = server.signed_in("admin@one.test");
+    browser.post(&path("/rules", 70, "/apply"), &[]);
+    let found = "SELECT count(*) FROM transactions WHERE merchant_id IS NOT NULL";
+    wait(|| (server.value(found) == 1).then_some(()));
+    let primary: Vec<Value> = asked
+        .try_iter()
+        .map(|(_, body)| body["model"].clone())
+        .collect();
+    assert_eq!(primary, [json!("test-fast"), json!("test-fast")]);
+    let fallback: Vec<Value> = fallback_asked
+        .try_iter()
+        .map(|(_, body)| body["model"].clone())
+        .collect();
+    assert_eq!(fallback, [json!("test-fallback"), json!("test-fallback")]);
 }

@@ -211,7 +211,7 @@ pub fn converse(
     tools: &[Value],
     listener: &mut dyn Listener,
 ) -> Result<Vec<(Call, Value)>> {
-    let mut model = ai.model();
+    let mut model = ai.chat_model();
     let mut looked_up: Vec<(Call, Value)> = Vec::new();
     let mut rounds = 0;
     let mut is_last = false;
@@ -238,7 +238,7 @@ pub fn converse(
                 eprintln!("chat: asking the fallback model, because {}", failure.error);
                 // For the rest of this answer, so that a lookup does not go back to the model that failed.
                 model = other;
-                listener.use_model(other);
+                listener.use_model(other.name);
                 continue;
             }
             (reply, _) => reply?,

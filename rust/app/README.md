@@ -86,8 +86,10 @@ With an AI service, people can ask questions about their data in a chat, and rul
 | `OPENAI_MODEL` | `gpt-4.1` | The chat and the Telegram bot. It needs `/v1/chat/completions` with streaming and functions |
 | `OPENAI_FAST_MODEL` | `gpt-4.1-mini` | Categories and merchants. It needs `/v1/responses` with a JSON schema |
 | `OPENAI_FALLBACK_MODEL` | | Asked once when one of the others fails. It needs whatever the others need |
+| `OPENAI_FALLBACK_BASE_URL` | `OPENAI_BASE_URL` | Only if the fallback model is at another service |
+| `OPENAI_FALLBACK_ACCESS_TOKEN` | `OPENAI_ACCESS_TOKEN` | Only if the fallback model is at another service |
 
-The fallback model is asked after status 429, 408 or 5xx, a timeout, a refusal, or an answer that is of no use. It is not asked after other errors, such as a wrong key. In the chat it only steps in while nothing was shown or looked up yet, and then finishes that answer. Otherwise the answer fails as before, and Retry asks again.
+The fallback model is asked after status 429, 408 or 5xx, a timeout, a refusal, or an answer that is of no use. It is not asked after other errors, such as a wrong key. In the chat it only steps in while nothing was shown or looked up yet, and then finishes that answer. Otherwise the answer fails as before, and Retry asks again. If the fallback model is at another service, set its own address and key as well.
 
 The chat sends the question, the last 20 messages and whatever the model looks up in the data of the household: accounts, balances, income, expenses and transactions.
 

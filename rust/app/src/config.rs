@@ -45,7 +45,15 @@ pub struct Ai {
     /// For categories and merchants.
     pub fast_model: String,
     /// Asked once when one of the others fails.
-    pub fallback_model: Option<String>,
+    pub fallback: Option<Fallback>,
+}
+
+/// A fallback model, at the same service unless it has its own.
+#[derive(Clone)]
+pub struct Fallback {
+    pub token: String,
+    pub base_url: String,
+    pub model: String,
 }
 
 /// Without `Debug`, so that the token cannot end up in a message by accident.
@@ -174,12 +182,21 @@ impl Config {
             }
             None => None,
         };
-        let ai = text("OPENAI_ACCESS_TOKEN").map(|token| Ai {
-            token,
-            base_url: text("OPENAI_BASE_URL").unwrap_or_else(|| "https://api.openai.com".into()),
-            model: text("OPENAI_MODEL").unwrap_or_else(|| "gpt-4.1".into()),
-            fast_model: text("OPENAI_FAST_MODEL").unwrap_or_else(|| "gpt-4.1-mini".into()),
-            fallback_model: text("OPENAI_FALLBACK_MODEL"),
+        let ai = text("OPENAI_ACCESS_TOKEN").map(|token| {
+            let base_url =
+                text("OPENAI_BASE_URL").unwrap_or_else(|| "https://api.openai.com".into());
+            let fallback = text("OPENAI_FALLBACK_MODEL").map(|model| Fallback {
+                token: text("OPENAI_FALLBACK_ACCESS_TOKEN").unwrap_or_else(|| token.clone()),
+                base_url: text("OPENAI_FALLBACK_BASE_URL").unwrap_or_else(|| base_url.clone()),
+                model,
+            });
+            Ai {
+                token,
+                base_url,
+                model: text("OPENAI_MODEL").unwrap_or_else(|| "gpt-4.1".into()),
+                fast_model: text("OPENAI_FAST_MODEL").unwrap_or_else(|| "gpt-4.1-mini".into()),
+                fallback,
+            }
         });
         Ok(Self {
             ai,

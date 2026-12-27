@@ -6,7 +6,7 @@ use std::time::Duration;
 
 use serde_json::{Value, json};
 
-use super::ai::{Answer, fake_ai_server, settings, wait};
+use super::ai::{Answer, fake_ai_server, fake_ai_server_with_key, settings, wait};
 use super::{ACCOUNTS, Browser, PEOPLE, Server, TRANSACTIONS};
 
 const RECORDED: &str = include_str!("../data/openai/chat_answer.sse");
@@ -365,6 +365,38 @@ fn the_fallback_model_answers_when_the_first_does_not() {
         assert_eq!(models.len(), expected);
         assert!(page.contains("Failed to generate response"));
     }
+}
+
+#[test]
+fn the_fallback_model_can_be_at_another_service() {
+    let (address, asked) = fake_ai_server(|_, _| {
+        let body = r#"{"error":{"message":"Too many requests"}}"#;
+        (429, "application/json", body.to_owned())
+    });
+    let (fallback, fallback_asked) = fake_ai_server_with_key("fallback-key", recorded);
+    let mut env = settings(address);
+    env.extend([
+        ("OPENAI_FALLBACK_MODEL", "test-fallback".into()),
+        ("OPENAI_FALLBACK_BASE_URL", fallback),
+        ("OPENAI_FALLBACK_ACCESS_TOKEN", "fallback-key".into()),
+    ]);
+    let sql = format!("{PEOPLE}{ACCOUNTS}{TRANSACTIONS}{ON}");
+    let server = Server::start_with("chat-fallback-service", &sql, env);
+    let mut browser = server.signed_in("admin@one.test");
+    let chat = ask(&mut browser, "How much?");
+    settled(&server);
+    let page = browser.get(&chat).body;
+    assert!(page.contains("Your net worth is $1,000."), "{page}");
+    let primary: Vec<Value> = asked
+        .try_iter()
+        .map(|(_, body)| body["model"].clone())
+        .collect();
+    assert_eq!(primary, [json!("test-model")]);
+    let fallback: Vec<Value> = fallback_asked
+        .try_iter()
+        .map(|(_, body)| body["model"].clone())
+        .collect();
+    assert_eq!(fallback, [json!("test-fallback")]);
 }
 
 #[test]

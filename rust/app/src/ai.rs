@@ -50,6 +50,14 @@ impl Reply {
     }
 }
 
+/// A model to ask, at its own service and with its own token.
+#[derive(Clone, Copy)]
+pub struct Model<'a> {
+    pub name: &'a str,
+    token: &'a str,
+    base_url: &'a str,
+}
+
 /// Why there is no answer.
 #[derive(Debug)]
 pub struct Failure {
@@ -209,24 +217,41 @@ impl Ai {
         &self.settings.model
     }
 
+    /// The chat model at the service that is set up for it.
+    pub fn chat_model(&self) -> Model<'_> {
+        self.primary(&self.settings.model)
+    }
+
     /// The model that is asked when this one fails, if there is another one.
-    pub fn fallback_for(&self, model: &str) -> Option<&str> {
-        let fallback = self.settings.fallback_model.as_deref();
-        fallback.filter(|fallback| *fallback != model)
+    pub fn fallback_for<'a>(&'a self, model: Model<'a>) -> Option<Model<'a>> {
+        let fallback = self.settings.fallback.as_ref()?;
+        (fallback.model != model.name).then(|| Model {
+            name: &fallback.model,
+            token: &fallback.token,
+            base_url: &fallback.base_url,
+        })
+    }
+
+    fn primary<'a>(&'a self, name: &'a str) -> Model<'a> {
+        Model {
+            name,
+            token: &self.settings.token,
+            base_url: &self.settings.base_url,
+        }
     }
 
     /// Asks a chat model, and passes on the text while it is written. Without tools the model cannot ask for more.
     /// With `has_other`, the caller can ask another model, so an answer that is no help is a failure.
     pub fn chat(
         &self,
-        model: &str,
+        model: Model<'_>,
         messages: &[Value],
         tools: &[Value],
         at_most: Duration,
         has_other: bool,
         on_text: &mut dyn FnMut(&str) -> Result<()>,
     ) -> Result<Reply, Failure> {
-        let mut body = json!({ "model": model, "messages": messages, "stream": true });
+        let mut body = json!({ "model": model.name, "messages": messages, "stream": true });
         if !tools.is_empty()
             && let Some(object) = body.as_object_mut()
         {
@@ -237,7 +262,7 @@ impl Ai {
             // A stream begins soon. Nobody should wait ten minutes for the other model.
             client = client.timeout_recv_response(Some(at_most.min(Duration::from_secs(60))));
         }
-        let answer = self.post("/chat/completions", &body, client)?;
+        let answer = self.post(model, "/chat/completions", &body, client)?;
         let mut lines = BufReader::new(answer.take(MAX_ANSWER));
         let mut stream = Stream {
             has_other,
@@ -261,11 +286,11 @@ impl Ai {
         question: &Question<'_>,
         read: impl Fn(&Value) -> Option<T>,
     ) -> Result<T> {
-        let ask = |model: &str| {
+        let ask = |model: Model<'_>| {
             let answer = self.ask(model, question)?;
             read(&answer).ok_or_else(unreadable)
         };
-        let model = &self.settings.fast_model;
+        let model = self.primary(&self.settings.fast_model);
         match (ask(model), self.fallback_for(model)) {
             (Err(failure), Some(other)) if failure.is_worth_another_try => {
                 eprintln!("AI: asking the fallback model, because {}", failure.error);
@@ -275,18 +300,18 @@ impl Ai {
         }
     }
 
-    fn ask(&self, model: &str, question: &Question<'_>) -> Result<Value, Failure> {
+    fn ask(&self, model: Model<'_>, question: &Question<'_>) -> Result<Value, Failure> {
         let format = json!({
             "type": "json_schema", "name": question.name, "strict": true, "schema": question.schema
         });
         let body = json!({
-            "model": model,
+            "model": model.name,
             "input": [{ "role": "developer", "content": question.input }],
             "text": { "format": format },
             "instructions": question.instructions,
         });
         let mut text = String::new();
-        self.post("/responses", &body, http::client(question.at_most))?
+        self.post(model, "/responses", &body, http::client(question.at_most))?
             .take(MAX_ANSWER)
             .read_to_string(&mut text)
             .map_err(|_| unreachable())?;
@@ -295,18 +320,19 @@ impl Ai {
 
     fn post(
         &self,
+        model: Model<'_>,
         path: &str,
         body: &Value,
         client: ConfigBuilder<AgentScope>,
     ) -> Result<Box<dyn Read>, Failure> {
-        let base = self.settings.base_url.trim_end_matches('/');
+        let base = model.base_url.trim_end_matches('/');
         // Like the library of the Rails app: an address that already names the version keeps it.
         let version = if base.contains("/v1") { "" } else { "/v1" };
         let response = client
             .build()
             .new_agent()
             .post(format!("{base}{version}{path}"))
-            .header("Authorization", &format!("Bearer {}", self.settings.token))
+            .header("Authorization", &format!("Bearer {}", model.token))
             .header("Content-Type", "application/json")
             .send(body.to_string())
             .map_err(|_| unreachable())?;

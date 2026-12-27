@@ -52,13 +52,7 @@ async function site({ page = statement(), form = true } = {}) {
         : '<p>No dates here</p>';
       const pages = {
         '/login.jsp': loginPage,
-        '/login': isRight ? `${menu}<a href="/accounts">Informasi Rekening</a>` : `<script>alert('User ID ${sent.get('user')} / PIN salah 123')</script>`,
-        '/accounts': `${menu}<a href="/form">Mutasi Rekening</a>`,
-        '/form': `${menu}<form method="post" action="/statement">${
-          form ? `<select name="value(startDt)">${options(31)}</select><select name="value(startMt)">${options(12)}</select>
-            <select name="value(endDt)">${options(31)}</select><select name="value(endMt)">${options(12)}</select>` : ''
-        }<input type="submit" value="Lihat Mutasi Rekening"></form>`,
-        '/statement': `${menu}${page}`,
+        '/login': isRight ? `${menu}<b>MENU UTAMA</b>` : `<script>alert('User ID ${sent.get('user')} / PIN salah 123')</script>`,
         '/logout': 'Bye',
         '/menu.do?value(actions)=acctinfo': signedIn ? `${menu}<b>Informasi Rekening</b>` : loginPage,
         '/accountstmt.do?value(actions)=acct_stmt': signedIn ? `${menu}${formPage}` : loginPage,

@@ -5,6 +5,7 @@ set -euo pipefail
 cd "$(dirname "$0")"
 
 if command -v cargo >/dev/null 2>&1; then
+  cargo test --quiet
   cargo build --release --quiet
 elif [ ! -x target/release/bca_fetch ]; then
   echo "build bca_fetch first: cargo build --release" >&2
@@ -22,7 +23,7 @@ cp -R test "$WORK/context/test"
 printf 'FROM maybe-reference-bca\nCOPY test /bca/test\nENTRYPOINT ["node", "/bca/test/entry.js"]\n' >"$WORK/context/Dockerfile"
 docker build -q -t "$IMAGE" "$WORK/context" >/dev/null
 
-docker run --rm --init --network none --memory 500m --memory-swap 500m --entrypoint node "$IMAGE" --test /bca/test/scrape.test.js
+docker run --rm --init --network none --memory 500m --memory-swap 500m --entrypoint node "$IMAGE" --test /bca/test/session.test.js
 
 docker volume create "$VOLUME" >/dev/null
 docker run --rm --network none --user 0 -v "$VOLUME:/data" --entrypoint sh "$IMAGE" -c 'chown 65532:65532 /data && chmod 700 /data'

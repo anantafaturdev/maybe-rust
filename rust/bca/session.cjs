@@ -56,10 +56,11 @@ function loadPlaywright() {
 }
 
 /** Signs in and returns the cookies of the context. Leaves login.lock on a refused login. */
-async function login({ user, pin, state, url = SITE, now = new Date(), until = 120e3 }) {
+async function login({ user, pin, state, url = SITE, now = new Date(), until = 120e3, pace = 1 }) {
   const lock = path.join(state, LOCK);
   if (fs.existsSync(lock)) throw new Problem(`locked: remove ${lock} to try again`);
   let browser;
+  let stopped = false;
   let step = 'opening the login page';
   let isSent = false;
   let isIn = false;
@@ -71,7 +72,12 @@ async function login({ user, pin, state, url = SITE, now = new Date(), until = 1
 
   const work = async () => {
     const chromium = loadPlaywright();
-    browser = await chromium.launch();
+    const launched = await chromium.launch();
+    if (stopped) {
+      await launched.close().catch(() => {});
+      throw new Problem(`it was stopped, at this step: ${step}`);
+    }
+    browser = launched;
     const context = await browser.newContext({
       userAgent: USER_AGENT,
       viewport: { width: 412, height: 900 },
@@ -103,7 +109,7 @@ async function login({ user, pin, state, url = SITE, now = new Date(), until = 1
     };
 
     await page.goto(url, { waitUntil: 'load' });
-    await page.waitForTimeout(4000); // for the scripts of the page
+    await page.waitForTimeout(4000 * pace); // for the scripts of the page
     step = 'the login form';
     await page.locator('#txt_user_id').fill(user);
     await page.locator('#txt_pswd').fill(pin);
@@ -117,7 +123,7 @@ async function login({ user, pin, state, url = SITE, now = new Date(), until = 1
     isSent = true;
     await submit.click();
     for (let i = 0; i < 60 && !isIn; i++) {
-      await page.waitForTimeout(500);
+      await page.waitForTimeout(500 * pace);
       isIn = await isInPage();
     }
     if (!isIn) {
@@ -137,6 +143,7 @@ async function login({ user, pin, state, url = SITE, now = new Date(), until = 1
   } catch (error) {
     throw error instanceof Problem ? error : new Problem(`the browser failed (${error.name}) at this step: ${step}`);
   } finally {
+    stopped = true;
     clearTimeout(timer);
     process.removeAllListeners('SIGTERM');
     await browser?.close().catch(() => {});
@@ -153,6 +160,7 @@ async function run({
   url = SITE,
   now = new Date(),
   until = 120e3,
+  pace = 1,
 }) {
   const lock = path.join(state, LOCK);
   if (fs.existsSync(lock)) {
@@ -162,7 +170,7 @@ async function run({
   try {
     if (!user || !pin) throw new Problem('BCA_USER_ID and BCA_PIN are not set');
     if (!cookies) throw new Problem('no path for the session cookies was given');
-    const jar = await login({ user, pin, state, url, now, until });
+    const jar = await login({ user, pin, state, url, now, until, pace });
     fs.mkdirSync(path.dirname(cookies), { recursive: true });
     writePrivate(cookies, JSON.stringify(jar));
     console.log('The session is ready.');

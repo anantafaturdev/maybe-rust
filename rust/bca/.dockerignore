@@ -1,6 +1,4 @@
 *
-!parse.js
-!scrape.js
 !session.cjs
 !entry.cjs
 !target

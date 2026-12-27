@@ -130,6 +130,136 @@ Note: `write_file` is denied outside `/root/.hermes` and `/root/production/ootd`
    `.gitignore`), and don't forget `login.lock` semantics when replacing the
    pipeline.
 
+## Continue the work — step by step (do this, in order)
+
+Everything below assumes you are the next agent picking this up. Work in
+`/root/production/maybe-rust/rust/bca` (branch `main`). Keep the existing
+Playwright pipeline working at every point.
+
+### Step 0 — read the evidence (5 min)
+
+```sh
+cd /root/production/maybe-rust/rust/bca
+sed -n '1,220p' src/main.rs          # current Rust draft
+cat README.md                        # contract of the working reader
+sed -n '1,200p' scrape.js            # the working browser flow
+sed -n '1,160p' parse.js             # the working JSON parser
+cat /tmp/pw_post.txt                 # real browser login POST (anti-bot fields)
+```
+
+`/tmp/pw_post.txt` shows the exact browser POST body — note the
+`kBJpQCM3xB-a/-b/-c/-d/-f/-z` fields and the per-session `value(f)`. That is
+the proof that pure HTTP login is blocked. Do not waste time re-trying to
+match the login POST with ureq; it has been tried with plain PIN, RSA PIN,
+all headers, and all static fields. It fails because those hidden fields are
+produced by JS.
+
+### Step 1 — implement the hybrid (recommended, ~1–2 h)
+
+Goal: get a *working* Rust reader that produces the JSON contract, using the
+existing browser only for login/session.
+
+1. Confirm the browser flow still works (this is the known-good path):
+
+   ```sh
+   cd /root/.hermes/cache/scratch
+   timeout 120 node capture_post.cjs   # prints "MENU UTAMA" and POST body
+   ```
+
+   If it prints `MENU UTAMA` the browser + credentials are good.
+
+2. Add a small Playwright helper `rust/bca/session.cjs` that:
+   - loads `https://m.klikbca.com/login.jsp`,
+   - fills `txt_user_id` / `txt_pswd`, clicks `#btnSubmit`,
+   - waits for `MENU UTAMA`,
+   - writes the agent cookies as JSON (`context.cookies()`) to a path given by
+     argv (e.g. `/tmp/bca_cookies.json`),
+   - then exits (do NOT fetch the statement here).
+
+   Important: everything the real page does (JS + anti-bot) happens in the
+   browser; we only export the cookie jar afterwards.
+
+3. Extend `src/main.rs` to read that cookie file when `BCA_COOKIES` is set:
+   - `ureq` 3.x: build the request with a `Cookie` header from the file, or use
+     `ureq::cookies` API to insert cookies into the agent. Set the `User-Agent`
+     to the same mobile UA string the browser used.
+   - Skip the RSA login POST when cookies are supplied; call the statement URL
+     directly: `https://m.klikbca.com/accountstmt.do?value(actions)=acct_stmt`.
+   - Keep the `MENU UTAMA`-equivalent gate: the statement page body must contain
+     `Mutasi Rekening` / `PERIODE MUTASI`; if it is the redirect stub
+     (`window.location = "https://ibank.klikbca.com"`) fail fast.
+
+4. Validate the parsers on real HTML — this is the whole point:
+   - Run with cookies, save `/tmp/stmt_body.html` (the code already dumps it).
+   - Read `parse.js` and make the Rust regexes match the actual markup. Likely
+     the current `opening_re` / `closing_re` / `row_re` (4 cells) are wrong;
+     tune them against the real bytes, not guesses. The working JS parser in
+     `parse.js` is the spec: it knows the row shape, number formats, pending
+     rows (`date: null`), and the sum check.
+   - Implement the same validation the JS does: opening + rows == closing, else
+     error JSON `{version, made_at, error}`.
+   - Output path and JSON keys must match README.md exactly (the app's 5-minute
+     importer depends on it).
+
+5. Wire `run.sh`:
+   - Replace the container entrypoint step that runs `scrape.js` with:
+     `node session.cjs /tmp/bca_cookies.json && bca_fetch` (or the container
+     equivalent), inside the same hardened settings (cap-drop, no-new-privileges,
+     user 65532, 500 MiB, only the `bca/` volume subpath).
+   - Keep `flock` and `login.lock` semantics exactly: lock written before login,
+     removed only on success; refused login leaves it and blocks further runs.
+   - Keep one login attempt per run.
+
+6. Test:
+   - `./test.sh` must still pass (it runs against `test/site.js`, no bank).
+   - Add/adjust a test for the cookie-in path and the error JSON path.
+   - Run once on real data, then diff the JSON against the last Playwright output
+     in `/var/lib/maybe-bca/` (same rows, same totals).
+   - Only after a clean diff: commit, push, then change cron to the Rust path.
+
+### Step 2 — optional: shrink the browser
+
+Once the hybrid works, the remaining size is the Chromium. Options:
+- keep the existing e2e image (works today),
+- try `playwright-core` + a system chromium, or a minimal Chromium build,
+- or return to the "pure Rust with embedded JS engine" idea only if it is worth
+  it; it is not required for correctness.
+
+### Step 3 — cleanup and delivery
+
+```sh
+cd /root/production/maybe-rust
+git rm -r --cached rust/bca/target
+printf 'target/\n' >> rust/bca/.gitignore
+git add -A rust/bca && git commit -m "bca_fetch: hybrid session + validated parser"
+git push origin main
+```
+
+Also verify:
+- `rust/bca/run.sh` still respects `ENV_FILE`/`STATE`/`VOLUME` overrides.
+- no credential strings in `git diff` before pushing.
+- `login.lock` behaviour documented in README stays true.
+
+### If something goes wrong
+
+| Symptom | Meaning | Fix |
+|---|---|---|
+| `login status 200, MENU UTAMA: false` | pure HTTP login still blocked | expected — use Step 1 hybrid |
+| statement body is 13749 bytes, contains `window.location` | no valid session cookie | re-export cookies / check cookie path & UA |
+| JSON has empty opening/closing/rows | parsers don't match real HTML | tune regexes against `/tmp/stmt_body.html` and mirror `parse.js` |
+| `login.lock` exists and nothing runs | previous login refused | check credentials in browser first, then `rm /var/lib/maybe-bca/login.lock` |
+| build error about `num` | `BigUint` import | use `rsa::BigUint` (rsa 0.9 re-exports it) |
+| build error about `from_public_key_der` | wrong rsa API | use manual DER offsets + `RsaPublicKey::new(n, e)` |
+
+### Definition of done
+
+- `./test.sh` passes.
+- One real run produces JSON identical in structure and totals to the
+  Playwright reader's output.
+- Cron runs use the new path, the old Playwright-only path is removed only
+  after a successful real comparison.
+- `git status` clean, changes pushed to origin `main`.
+
 ## Safety rules (do not break)
 
 - Keep the Playwright pipeline untouched and working until the Rust reader is

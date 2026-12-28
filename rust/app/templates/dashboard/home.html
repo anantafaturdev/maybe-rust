@@ -7,7 +7,6 @@
     <p class="text-sm lg:text-base text-secondary">Here's what's happening with your finances</p>
   </div>
   {% call ui::primary_link("plus", "New", "/accounts/new", "hidden lg:inline-flex items-center gap-1") %}{% endcall %}
-  <a class="font-medium whitespace-nowrap inline-flex items-center gap-1 rounded-full lg:hidden justify-center w-9 h-9 text-sm bg-inverse hover:bg-inverse-hover" data-turbo-frame="modal" href="/accounts/new" aria-label="New">{{ crate::web::ui::icon("plus", "w-5 h-5 fg-inverse") }}</a>
 </div>
 
 <div class="w-full space-y-6 pb-24">
@@ -17,9 +16,12 @@
   <section class="bg-container py-4 rounded-xl shadow-border-xs">
     {% let trend = net_worth.trend() %}
     <div id="net-worth-chart">
-      <div class="flex justify-between gap-4 px-4">
-        <div class="space-y-2">
+      <div class="px-4">
+        <div class="flex justify-between items-center gap-4">
           <p class="text-sm text-secondary font-medium">Net Worth</p>
+          <form data-controller="auto-submit-form" action="/" method="get">{% call parts::period_select("period", period.key) %}{% endcall %}</form>
+        </div>
+        <div class="space-y-2">
           <p class="text-primary -space-x-0.5 text-3xl font-medium">{{ trend.current() }}</p>
           <p class="text-sm" style="color: {{ trend.color() }}">
             {% if trend.is_flat() %}
@@ -31,11 +33,12 @@
             {% endif %}
           </p>
         </div>
-        <form data-controller="auto-submit-form" action="/" method="get">{% call parts::period_select("period", period.key) %}{% endcall %}</form>
       </div>
       <div id="netWorthChart" class="w-full flex-1 min-h-52" data-controller="time-series-chart" data-time-series-chart-data-value='{{ net_worth.json()|safe }}'></div>
     </div>
   </section>
+
+  {% include "dashboard/month.html" %}
 
   <section>
     <div class="space-y-4" id="balance-sheet">

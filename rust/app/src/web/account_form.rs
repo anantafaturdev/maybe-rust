@@ -339,7 +339,7 @@ fn load(request: &Request, current: &Current) -> Result<Option<(Account, Form)>>
             problem: String::new(),
             return_to: String::new(),
             name: account.name.clone(),
-            balance: account.balance.for_field(&currency),
+            balance: account.balance.in_field(&currency),
             currency,
             subtype: account.subtype.clone().unwrap_or_default(),
             details: Details::load(db, kind, account.detail)?,

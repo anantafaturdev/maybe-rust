@@ -8,7 +8,7 @@ test("add income, edit every detail, then delete it", async ({ usd: page }) => {
   await addTransaction(page, { name: "Freelance work", amount: 1500, account: SMALL_ACCOUNT, income: true, date: day(1) });
   await find(page, { "q[search]": "Freelance work" });
   // This install's form always writes rupiah, in every household.
-  await expect(row(page, "Freelance work")).toContainText("Rp1.500,00");
+  await expect(row(page, "Freelance work")).toContainText("Rp1.500");
 
   await page.getByRole("link", { name: "Freelance work" }).click();
   const saved = () => page.waitForResponse((r) => r.request().method() !== "GET" && r.url().includes("/transactions/") && r.ok());

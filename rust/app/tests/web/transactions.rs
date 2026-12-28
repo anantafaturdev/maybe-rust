@@ -34,7 +34,7 @@ fn send(browser: &mut Browser, path: &str, headers: &str, form: &[(&str, &str)])
 /// The names in the list, from top to bottom.
 fn names(page: &str) -> Vec<&str> {
     let rows = page
-        .split("data-turbo-prefetch=\"false\" href=\"/trans")
+        .split("data-turbo-frame=\"drawer\" data-turbo-prefetch=\"false\" href=\"/trans")
         .skip(1);
     let name = |row: &str| row.split_once('>').unwrap().1.len();
     rows.map(|row| {
@@ -110,6 +110,57 @@ fn the_list_has_filters_and_remembers_them() {
     assert_eq!(other.get("/transactions").status, 200);
     browser.get("/transactions?clear_filters=true");
     assert_eq!(browser.get("/transactions").status, 200);
+}
+
+#[test]
+fn the_form_starts_with_the_last_account_and_suggests_categories() {
+    let server = start("suggest", "");
+    let mut browser = server.signed_in("member@one.test");
+    let (account, category) = (id(20), id(50));
+    let chosen = format!("<option value=\"{account}\" selected>");
+    let new = |browser: &mut Browser| browser.send("GET", "/transactions/new", FRAME, "").body;
+    let suggested = |browser: &mut Browser, query: &str| {
+        let page = browser.get(&format!("/transactions/suggestion?{query}"));
+        assert_eq!(page.status, 200);
+        page.body
+    };
+    assert!(!new(&mut browser).contains(&chosen));
+    let none = r#"{"category":null}"#;
+    assert_eq!(suggested(&mut browser, "nature=outflow&name=coffee"), none);
+
+    let form = [
+        ("entry[nature]", "outflow"),
+        ("entry[name]", "Coffee"),
+        ("entry[account_id]", account.as_str()),
+        ("entry[amount]", "28.000"),
+        ("entry[date]", "2026-01-05"),
+        ("entry[category_id]", category.as_str()),
+    ];
+    assert_eq!(browser.post("/transactions", &form).status, 303);
+    // A suggestion that is asked for late does not take the message away.
+    suggested(&mut browser, "nature=outflow&name=coffee");
+    assert!(
+        browser
+            .get("/transactions")
+            .body
+            .contains("Transaction created")
+    );
+
+    assert!(new(&mut browser).contains(&chosen));
+    let found = format!(r#"{{"category":"{category}"}}"#);
+    assert_eq!(
+        suggested(&mut browser, "nature=outflow&name=+COFFEE"),
+        found
+    );
+    // An expense says nothing about income, and another household sees nothing.
+    assert_eq!(suggested(&mut browser, "nature=inflow&name=coffee"), none);
+    assert_eq!(suggested(&mut browser, "nature=outflow&name="), none);
+    let mut other = server.signed_in("admin@two.test");
+    assert_eq!(suggested(&mut other, "nature=outflow&name=coffee"), none);
+    assert!(!new(&mut other).contains(&account));
+    // Pages have no cents for whole rupiah.
+    let page = browser.get("/transactions").body;
+    assert!(page.contains("-Rp28.000<") && page.contains("Mon, Jan 5"));
 }
 
 #[test]

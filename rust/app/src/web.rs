@@ -394,6 +394,10 @@ fn transaction_routes() -> Router<Arc<App>> {
             on(GET, SignedIn(transaction_form::new)),
         )
         .route(
+            "/transactions/suggestion",
+            on(GET, SignedIn(transaction_form::suggest)),
+        )
+        .route(
             "/transactions/reorder",
             on(POST, SignedIn(transactions::reorder)),
         )

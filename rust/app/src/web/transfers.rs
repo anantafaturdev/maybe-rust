@@ -44,6 +44,8 @@ struct Drawer<'a> {
 struct NewDialog<'a> {
     request: &'a Request,
     accounts: Vec<Choice>,
+    /// Whether the field for the amount shows points between thousands, as people write rupiah.
+    has_groups: bool,
     today: Date,
     problem: &'a str,
 }
@@ -79,7 +81,7 @@ impl Drawer<'_> {
     /// Positive, unless the minus is asked for.
     fn money(&self, side: &Side, sign: &str) -> String {
         let currency = Currency::new(&side.currency, self.locale);
-        format!("{sign}{}", side.amount.abs().format(&currency))
+        format!("{sign}{}", side.amount.abs().shown(&currency))
     }
 
     fn date(&self, side: &Side) -> String {
@@ -105,6 +107,7 @@ fn show_new(request: &Request, current: &Current, problem: &str) -> Result<Respo
     let dialog = NewDialog {
         request,
         accounts: choices(accounts),
+        has_groups: current.family.currency == "IDR",
         today: current.family.today(),
         problem,
     };
@@ -259,7 +262,7 @@ fn side(db: &Connection, current: &Current, entry: &str) -> Result<Option<Side>>
 }
 
 fn describe(side: &Side, locale: &str) -> String {
-    let money = side.amount.format(&Currency::new(&side.currency, locale));
+    let money = side.amount.shown(&Currency::new(&side.currency, locale));
     let (date, account, name) = (side.date, &side.account.name, &side.name);
     format!("{date} • {money} • {account} • {name}")
 }

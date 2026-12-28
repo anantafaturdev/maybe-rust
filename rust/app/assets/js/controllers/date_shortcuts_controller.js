@@ -1,34 +1,49 @@
 import { Controller } from "@hotwired/stimulus";
 
-function toLocalDateString(date) {
-  const year = date.getFullYear();
-  const month = String(date.getMonth() + 1).padStart(2, "0");
-  const day = String(date.getDate()).padStart(2, "0");
-  return `${year}-${month}-${day}`;
-}
-
+// Connects to data-controller="date-shortcuts"
+// Buttons for the usual dates, and one that has the field for all others.
 export default class extends Controller {
-  static targets = ["date"];
+  static targets = ["date", "shortcut", "other", "text"];
 
-  handleChange(event) {
-    const target = event.target;
-    if (!target.value) return;
-    this.dateTarget.value = target.value;
+  connect() {
+    this.show();
   }
 
-  handleClick(event) {
-    const btn = event.target;
-    const { value } = btn.dataset;
-    if (!value) return;
-    const today = new Date();
-    const mapping = {
-      today: toLocalDateString(today),
-      "1_day_ago": toLocalDateString(new Date(today.getTime() - 86400000)),
-      "2_days_ago": toLocalDateString(new Date(today.getTime() - 2 * 86400000)),
-    };
-    const iso = mapping[value.toLowerCase()];
-    if (iso) {
-      this.dateTarget.value = iso;
+  choose({ currentTarget }) {
+    this.dateTarget.value = currentTarget.dataset.value;
+    this.show();
+  }
+
+  // Phones open their calendar on a tap. Other browsers only do that on the small icon in the field.
+  open() {
+    if (!window.matchMedia("(hover: hover)").matches) return;
+    try {
+      this.dateTarget.showPicker();
+    } catch {
+      // The date can still be typed.
     }
+  }
+
+  show() {
+    const { value } = this.dateTarget;
+    let isShortcut = false;
+    for (const shortcut of this.shortcutTargets) {
+      const isChosen = shortcut.dataset.value === value;
+      shortcut.setAttribute("aria-pressed", isChosen);
+      isShortcut ||= isChosen;
+    }
+    const isOther = value !== "" && !isShortcut;
+    this.otherTarget.toggleAttribute("data-active", isOther);
+    this.textTarget.textContent = isOther ? this.#written(value) : "Pick a date";
+  }
+
+  #written(value) {
+    const [year, month, day] = value.split("-").map(Number);
+    const isThisYear = value.slice(0, 4) === this.dateTarget.max.slice(0, 4);
+    return new Date(year, month - 1, day).toLocaleDateString("en-US", {
+      month: "short",
+      day: "numeric",
+      year: isThisYear ? undefined : "numeric",
+    });
   }
 }

@@ -10,12 +10,12 @@
     {% if account.kind.has_trades() %}
     <p>This will {% if entry.is_some() %}update{% else %}set{% endif %} the account value on <span class="font-medium text-primary">{{ crate::web::ui::long_date(date) }}</span> to:</p>
     <div class="bg-container rounded-lg p-4 space-y-2 border border-primary">
-      <div class="flex justify-between"><span>Total account value</span><span class="font-medium text-primary">{{ preview.total.format(currency) }}</span></div>
-      <div class="flex justify-between text-xs"><span>Holdings value</span><span>{{ (preview.total - preview.cash).format(currency) }}</span></div>
-      <div class="flex justify-between text-xs"><span>Brokerage cash</span><span class="{% if preview.cash < Amount::ZERO %}text-red-500{% else %}text-green-500{% endif %}">{{ preview.cash.format(currency) }}</span></div>
+      <div class="flex justify-between"><span>Total account value</span><span class="font-medium text-primary">{{ preview.total.shown(currency) }}</span></div>
+      <div class="flex justify-between text-xs"><span>Holdings value</span><span>{{ (preview.total - preview.cash).shown(currency) }}</span></div>
+      <div class="flex justify-between text-xs"><span>Brokerage cash</span><span class="{% if preview.cash < Amount::ZERO %}text-red-500{% else %}text-green-500{% endif %}">{{ preview.cash.shown(currency) }}</span></div>
     </div>
     {% else %}
-    <p>{% if entry.is_some() %}Update{% else %}Set{% endif %} {{ self.what() }} on <span class="font-medium text-primary">{{ crate::web::ui::long_date(date) }}</span> to <span class="font-medium text-primary">{{ preview.total.format(currency) }}</span>.</p>
+    <p>{% if entry.is_some() %}Update{% else %}Set{% endif %} {{ self.what() }} on <span class="font-medium text-primary">{{ crate::web::ui::long_date(date) }}</span> to <span class="font-medium text-primary">{{ preview.total.shown(currency) }}</span>.</p>
     {% endif %}
     <p>All future transactions and balances will be recalculated based on this {% if entry.is_some() %}change{% else %}update{% endif %}.</p>
   </div>

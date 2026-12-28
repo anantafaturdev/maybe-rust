@@ -2,7 +2,8 @@
 
 use askama::Template;
 use axum::http::StatusCode;
-use axum::response::Response;
+use axum::http::header::CONTENT_TYPE;
+use axum::response::{IntoResponse, Response};
 use jiff::civil::Date;
 use rusqlite::Connection;
 
@@ -17,6 +18,7 @@ use crate::model::account::{Account, Status, manual_accounts};
 use crate::model::entry::{self, Entry, Kind};
 use crate::model::label::{self, Category, Choice};
 use crate::model::options::CURRENCIES;
+use crate::model::session;
 use crate::model::transaction::{self, Changes, is_possible};
 use crate::money::{Amount, Currency};
 
@@ -36,6 +38,8 @@ struct NewDialog<'a> {
     /// Given by the page of an account. Otherwise it is chosen in the form.
     account: Option<Account>,
     accounts: Vec<Choice>,
+    /// The account of the last transaction, if it can still be chosen.
+    last_account: Option<Id>,
     categories: Vec<Choice>,
     today: Date,
     problem: &'a str,
@@ -94,6 +98,24 @@ impl NewDialog<'_> {
         ids(self.request, name)
     }
 
+    /// Starts with the account that was used last.
+    fn chosen_account(&self) -> Vec<Id> {
+        match self.is_last_account() {
+            true => self.last_account.into_iter().collect(),
+            false => self.chosen("entry[account_id]"),
+        }
+    }
+
+    fn is_last_account(&self) -> bool {
+        self.last_account.is_some() && self.request.param("entry[account_id]").is_none()
+    }
+
+    /// Those that have a button.
+    fn usual_dates(&self) -> [(Date, &'static str); 2] {
+        let yesterday = self.today.yesterday().unwrap_or(self.today);
+        [(self.today, "Today"), (yesterday, "Yesterday")]
+    }
+
     fn open_tab(&self) -> &'static str {
         if self.is_income { "Income" } else { "Expense" }
     }
@@ -131,7 +153,7 @@ impl Drawer<'_> {
     }
 
     fn amount(&self) -> String {
-        self.entry.amount.abs().for_field(self.currency)
+        self.entry.amount.abs().in_field(self.currency)
     }
 
     /// A bank decides about its transactions.
@@ -170,6 +192,8 @@ fn show_new(request: &Request, current: &Current, problem: &str) -> Result<Respo
         let accounts = manual_accounts(db, family)?;
         let mut categories = label::categories(db, family)?;
         categories.retain(|category| category.is_income == is_income);
+        let last = session::last_account(db, current.session)?;
+        let last = last.filter(|last| accounts.iter().any(|account| account.id == *last));
         Ok(NewDialog {
             request,
             is_income,
@@ -178,6 +202,7 @@ fn show_new(request: &Request, current: &Current, problem: &str) -> Result<Respo
                 .transpose()?
                 .flatten(),
             accounts: choices(accounts),
+            last_account: last,
             categories: choices(categories),
             today: current.family.today(),
             problem,
@@ -251,12 +276,28 @@ pub fn create(request: &mut Request, current: &Current) -> Result<Response> {
         category: request.text("entry[category_id]").parse().ok().map(Some),
         ..Changes::default()
     };
-    request
-        .app
-        .db
-        .write(|db| transaction::add(db, family, &new, &changes))?;
+    request.app.db.write(|db| {
+        transaction::add(db, family, &new, &changes)?;
+        session::set_last_account(db, current.session, new.account)
+    })?;
     request.notice("Transaction created");
     leave(request, &request.page_behind_or(LIST))
+}
+
+/// Asked by transaction_form_controller.js while somebody writes the description of a new transaction.
+pub fn suggest(request: &mut Request, current: &Current) -> Result<Response> {
+    // It can arrive after the form was sent, and the message is for the next page.
+    request.keep_flash();
+    let name = request.text("name").trim();
+    let is_income = request.text("nature") == "inflow";
+    let family = current.family.id;
+    let category = request
+        .app
+        .db
+        .read(|db| transaction::usual_category(db, family, name, is_income))?;
+    let category = category.map(|category| category.to_string());
+    let json = serde_json::json!({ "category": category }).to_string();
+    Ok(([(CONTENT_TYPE, "application/json")], json).into_response())
 }
 
 /// The transaction whose entry is in the address.
@@ -496,7 +537,9 @@ pub fn update(request: &mut Request, current: &Current) -> Result<Response> {
     if let Some(offer) = offer {
         actions += &replace("cta", &offer);
     }
-    if moved {
+    // The home page has other rows and sums, which the new row above does not replace.
+    let is_home = behind.split('?').next() == Some("/");
+    if moved || is_home {
         actions += r#"<turbo-stream action="reload_on_close"></turbo-stream>"#;
     }
     Ok(ui::stream(&actions))

@@ -13,6 +13,8 @@ mod bca;
 mod chats;
 #[path = "web/gmail.rs"]
 mod gmail;
+#[path = "web/home.rs"]
+mod home;
 #[path = "web/leftovers.rs"]
 mod leftovers;
 #[path = "web/limits.rs"]
@@ -464,6 +466,13 @@ fn cookies_and_forms_are_protected() {
         413
     );
     assert_eq!(browser.get("/assets/../web-protection.sqlite3").status, 404);
+    // Pages only name their icons. The file with all of them can be kept forever, because its name changes with it.
+    let page = browser.get("/").body;
+    let (_, rest) = page.split_once("<use href=\"/assets/icons-").unwrap();
+    let (name, _) = rest.split_once('#').unwrap();
+    let icons = browser.get(&format!("/assets/icons-{name}"));
+    assert_eq!(icons.status, 200);
+    assert!(icons.body.contains(r#"<symbol id="pie-chart""#));
 }
 
 #[test]
@@ -1096,13 +1105,14 @@ fn missing_exchange_rates_are_shown() {
         .collect();
     assert_eq!(
         notices.len(),
-        2,
-        "one for the balances and one for the cash flow"
+        3,
+        "one for the balances, one for the spending of this month and one for the cash flow"
     );
     let text = |currency| {
         format!("Exchange rates to USD are missing. Some amounts in {currency} are counted 1:1.")
     };
     assert!(notices[0].contains(&text("EUR")) && notices[1].contains(&text("GBP")));
+    assert!(notices[2].contains(&text("GBP")));
 
     // Rates on or before every day, but none for the day of the transaction.
     let db = Database::open(&server.file).unwrap();
@@ -1115,7 +1125,7 @@ fn missing_exchange_rates_are_shown() {
     db.writer.execute_batch(&rates).unwrap();
     db.close().unwrap();
     let body = browser.get("/").body;
-    assert_eq!(body.matches("missing-rates").count(), 1);
+    assert_eq!(body.matches("missing-rates").count(), 2);
     assert!(body.contains(&text("GBP")) && body.contains("$1,034.50"));
 
     let other = server.signed_in("admin@two.test").get("/");
@@ -1137,7 +1147,7 @@ fn tabs_and_sidebars_are_remembered() {
         page.body
             .contains(r#"<div data-id="liability" data-DS--tabs-target="panel" class="hidden">"#)
     );
-    assert_eq!(left(&page), "w-full");
+    assert_eq!(left(&page), "lg:w-full");
 
     let tab = "current_session%5Btab_key%5D=account_sidebar_tab&current_session%5Btab_value%5D=";
     for (value, wanted) in [
@@ -1155,7 +1165,7 @@ fn tabs_and_sidebars_are_remembered() {
     let answer = browser.send("PATCH", &path, headers, "user%5Bshow_sidebar%5D=false");
     assert_eq!((answer.status, answer.body.as_str()), (200, ""));
     let page = server.signed_in("admin@one.test").get("/");
-    assert_eq!(left(&page), "w-0");
+    assert_eq!(left(&page), "lg:w-0");
     assert!(
         page.body
             .contains(r#"<div data-id="asset" data-DS--tabs-target="panel">"#)

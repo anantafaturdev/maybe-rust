@@ -2,7 +2,7 @@ import { Controller } from "@hotwired/stimulus";
 
 // Connects to data-controller="dialog"
 export default class extends Controller {
-  static targets = ["leftSidebar", "rightSidebar", "mobileSidebar"];
+  static targets = ["leftSidebar", "rightSidebar"];
   static classes = [
     "expandedSidebar",
     "collapsedSidebar",
@@ -11,21 +11,21 @@ export default class extends Controller {
   ];
 
   openMobileSidebar() {
-    this.mobileSidebarTarget.classList.remove("hidden");
+    this.leftSidebarTarget.classList.remove("max-lg:hidden");
   }
 
   closeMobileSidebar() {
-    this.mobileSidebarTarget.classList.add("hidden");
+    this.leftSidebarTarget.classList.add("max-lg:hidden");
   }
 
   toggleLeftSidebar() {
-    const isOpen = this.leftSidebarTarget.classList.contains("w-full");
+    const isOpen = this.leftSidebarTarget.classList.contains(this.expandedSidebarClass);
     this.#updateUserPreference("show_sidebar", !isOpen);
     this.#toggleSidebarWidth(this.leftSidebarTarget, isOpen);
   }
 
   toggleRightSidebar() {
-    const isOpen = this.rightSidebarTarget.classList.contains("w-full");
+    const isOpen = this.rightSidebarTarget.classList.contains(this.expandedSidebarClass);
     this.#updateUserPreference("show_ai_sidebar", !isOpen);
     this.#toggleSidebarWidth(this.rightSidebarTarget, isOpen);
   }

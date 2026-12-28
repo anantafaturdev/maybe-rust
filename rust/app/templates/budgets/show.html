@@ -7,7 +7,7 @@
 {% endmacro %}
 
 {% macro outline_link(text, path) %}
-<a class="font-medium whitespace-nowrap rounded-lg px-3 py-2 text-sm text-primary border border-secondary hover:bg-surface-hover" href="{{ path }}">{{ text }}</a>
+<a class="font-medium whitespace-nowrap rounded-lg px-2.5 lg:px-3 py-2 text-sm text-primary border border-secondary hover:bg-surface-hover" href="{{ path }}">{{ text }}{{ caller() }}</a>
 {% endmacro %}
 
 {% macro small_link(text, icon, path) %}
@@ -90,7 +90,8 @@
     <div data-donut-chart-target="defaultContent" class="flex flex-col items-center">
       {% if self.view.budget.is_planned() %}
       <div class="text-gray-600 text-sm mb-2"><span>Spent</span></div>
-      <div class="mb-2 text-3xl font-medium {% if self.view.is_negative(self.view.budget.left_to_spend()) %}text-red-500{% else %}text-primary{% endif %}">{{ self.view.money(self.view.budget.spent()) }}</div>
+      {% let spent = self.view.money(self.view.budget.spent()) %}
+      <div class="mb-2 {{ self.size(spent.as_str()) }} font-medium whitespace-nowrap {% if self.view.is_negative(self.view.budget.left_to_spend()) %}text-red-500{% else %}text-primary{% endif %}">{{ spent }}</div>
       {% call small_link(format!("of {}", self.view.money(self.view.budget.planned_or_zero())), "pencil", self.view.budget.edit_path()) %}{% endcall %}
       {% else %}
       <div class="text-subdued text-3xl mb-2"><span>{{ self.view.money(crate::money::Amount::ZERO) }}</span></div>
@@ -104,59 +105,60 @@
           <div class="w-1 h-3 rounded-xl" style="background-color: {{ part.color }}"></div>
           <p class="text-sm text-secondary">{{ part.name }}</p>
         </div>
-        <p class="text-3xl font-medium {% if self.view.is_negative(part.left()) %}text-red-500{% else %}text-primary{% endif %}">{{ self.view.money(part.spent) }}</p>
+        {% let part_spent = self.view.money(part.spent) %}
+        <p class="{{ self.size(part_spent.as_str()) }} font-medium whitespace-nowrap {% if self.view.is_negative(part.left()) %}text-red-500{% else %}text-primary{% endif %}">{{ part_spent }}</p>
         {% call small_link(format!("of {}", self.view.whole(part.planned)), "pencil", self.view.budget.categories_path()) %}{% endcall %}
       </div>
     </div>
     {% endfor %}
     <div id="segment_unused" class="hidden">
       <p class="text-sm text-secondary text-center mb-2">Unused</p>
-      <p class="text-3xl font-medium text-primary">{{ self.view.money(self.view.budget.left_to_spend()) }}</p>
+      {% let unused = self.view.money(self.view.budget.left_to_spend()) %}
+      <p class="{{ self.size(unused.as_str()) }} font-medium whitespace-nowrap text-primary">{{ unused }}</p>
     </div>
   </div>
 </div>
 {% endmacro %}
 
 {% macro line(part) %}
-<a class="group w-full p-4 flex items-center gap-3 bg-container" data-turbo-frame="drawer" href="{{ self.view.budget.categories_path() }}/{{ part.key() }}">
+<a class="group w-full min-w-0 py-3 lg:p-4 flex items-center gap-3 bg-container" data-turbo-frame="drawer" href="{{ self.view.budget.categories_path() }}/{{ part.key() }}">
   {% if self.view.budget.is_planned() %}
-  <div class="w-10 h-10 group-hover:scale-105 transition-all duration-300">{% call parts::ring(part) %}{% endcall %}</div>
+  <div class="w-10 h-10 shrink-0 group-hover:scale-105 transition-all duration-300">{% call parts::ring(part) %}{% endcall %}</div>
   {% else %}
-  <div class="w-8 h-8 group-hover:scale-105 transition-all duration-300 rounded-full flex justify-center items-center" style="color: {{ part.color }}">{{ crate::web::ui::icon(part.icon.as_str(), "w-5 h-5 text-current") }}</div>
+  <div class="w-8 h-8 shrink-0 group-hover:scale-105 transition-all duration-300 rounded-full flex justify-center items-center" style="color: {{ part.color }}">{{ crate::web::ui::icon(part.icon.as_str(), "w-5 h-5 text-current") }}</div>
   {% endif %}
-  <div>
-    <p class="text-sm font-medium text-primary">{{ part.name }}</p>
-    {% if !self.view.budget.is_planned() %}<p class="text-sm text-secondary font-medium">{{ self.view.money(part.usual.median) }} avg</p>
-    {% else if self.view.is_negative(part.left()) %}<p class="text-sm font-medium text-red-500">{{ self.view.positive(part.left()) }} over</p>
-    {% else if part.left().is_zero() && self.view.is_positive(part.planned) %}<p class="text-sm font-medium text-orange-500">{{ self.view.money(part.left()) }} left</p>
-    {% else %}<p class="text-sm text-secondary font-medium">{{ self.view.money(part.left()) }} left</p>{% endif %}
+  <div class="min-w-0">
+    <p class="text-sm font-medium text-primary truncate">{{ part.name }}</p>
+    {% if !self.view.budget.is_planned() %}<p class="text-xs lg:text-sm text-secondary font-medium whitespace-nowrap">{{ self.view.money(part.usual.median) }} avg</p>
+    {% else if self.view.is_negative(part.left()) %}<p class="text-xs lg:text-sm font-medium text-red-500 whitespace-nowrap">{{ self.view.positive(part.left()) }} over</p>
+    {% else if part.left().is_zero() && self.view.is_positive(part.planned) %}<p class="text-xs lg:text-sm font-medium text-orange-500 whitespace-nowrap">{{ self.view.money(part.left()) }} left</p>
+    {% else %}<p class="text-xs lg:text-sm text-secondary font-medium whitespace-nowrap">{{ self.view.money(part.left()) }} left</p>{% endif %}
   </div>
-  <div class="ml-auto text-right">
+  <div class="ml-auto shrink-0 text-right">
     <p class="text-sm font-medium text-primary">{{ self.view.money(part.spent) }}</p>
-    {% if self.view.budget.is_planned() %}<p class="text-sm text-secondary">from {{ self.view.money(part.planned) }}</p>{% endif %}
+    {% if self.view.budget.is_planned() %}<p class="text-xs lg:text-sm text-secondary">from {{ self.view.money(part.planned) }}</p>{% endif %}
   </div>
 </a>
 {% endmacro %}
 
 {% block content %}
 <div class="pb-12">
-  <div class="flex items-center gap-1 mb-4">
-    <div class="flex items-center gap-2">
-      {% call arrow(previous, "chevron-left", "Previous month") %}{% endcall %}
-      {% call arrow(next, "chevron-right", "Next month") %}{% endcall %}
-    </div>
+  <div class="flex items-center lg:gap-1 mb-4">
+    {% call arrow(previous, "chevron-left", "Previous month") %}{% endcall %}
+    <div class="max-lg:order-1 lg:ml-1">{% call arrow(next, "chevron-right", "Next month") %}{% endcall %}</div>
     <div data-controller="DS--menu" data-DS--menu-placement-value="bottom-end" data-DS--menu-offset-value="12">
-      <button type="button" class="flex items-center gap-1 hover:bg-alpha-black-25 cursor-pointer rounded-md p-2" data-DS--menu-target="button"><span class="text-primary font-medium text-lg lg:text-base">{{ self.view.budget.name() }}</span> {{ crate::web::ui::icon("chevron-down", "w-5 h-5 fg-gray") }}</button>
+      <button type="button" class="flex items-center gap-1 hover:bg-alpha-black-25 cursor-pointer rounded-md px-1 py-2 lg:px-2" data-DS--menu-target="button"><span class="text-primary font-medium text-base whitespace-nowrap">{% if today.is_some() %}<span class="lg:hidden">{{ self.short_name() }}</span><span class="max-lg:hidden">{{ self.view.budget.name() }}</span>{% else %}{{ self.view.budget.name() }}{% endif %}</span> {{ crate::web::ui::icon("chevron-down", "w-5 h-5 fg-gray") }}</button>
       <div data-DS--menu-target="content" class="px-2 lg:px-0 max-w-full hidden z-50"><div class="mx-auto min-w-[200px] shadow-border-xs bg-container rounded-lg">{% include "budgets/picker.html" %}</div></div>
     </div>
-    <div class="ml-auto flex items-center gap-2">
-      {% call outline_link("Compare months", "/budget_compare") %}{% endcall %}
-      {% call outline_link("Today", today) %}{% endcall %}
+    <div class="ml-auto max-lg:order-2 flex items-center gap-1.5 lg:gap-2">
+      {% call outline_link("Compare", "/budget_compare") %}<span class="max-lg:sr-only"> months</span>{% endcall %}
+      {% if let Some(today) = today %}{% call outline_link("Today", today) %}{% endcall %}{% endif %}
     </div>
   </div>
 
-  <div class="flex flex-col items-start gap-4 md:flex-row">
-    <div class="w-full md:max-w-[300px] space-y-4">
+  {# The space next to the open sidebars decides about the columns: one, or two for the summary, or two for all. #}
+  <div class="@container"><div class="flex flex-col items-start gap-4 @min-[44rem]:flex-row">
+    <div class="w-full @min-[44rem]:max-w-[300px] grid gap-4 grid-cols-1 @min-[32rem]:grid-cols-2 @min-[44rem]:grid-cols-1">
       <div class="h-[300px] bg-container rounded-xl shadow-border-xs p-8">
         {% if self.view.is_negative(self.view.budget.left_to_allocate()) %}
         <div class="flex flex-col gap-4 items-center justify-center h-full">
@@ -181,36 +183,36 @@
       {% endif %}
     </div>
 
-    <div class="w-full grow bg-container rounded-xl shadow-border-xs p-4">
-      <div class="flex items-center justify-between mb-4">
+    <div class="w-full min-w-0 grow bg-container rounded-xl shadow-border-xs p-4">
+      <div class="flex items-center justify-between mb-2 lg:mb-4">
         <h2 class="text-lg font-medium">Categories</h2>
         {% if self.view.budget.is_planned() %}<a class="font-medium whitespace-nowrap inline-flex items-center gap-1 rounded-lg px-3 py-2 text-sm text-primary bg-gray-50 theme-dark:bg-gray-700 hover:bg-gray-100 theme-dark:hover:bg-gray-600" href="{{ self.view.budget.categories_path() }}">{{ crate::web::ui::icon("settings-2", "w-5 h-5 fg-gray") }} Edit</a>{% endif %}
       </div>
-      <div class="bg-container-inset rounded-xl p-1">
-        <div class="flex items-center gap-1.5 px-4 py-2 text-xs font-medium text-secondary uppercase">
+      <div class="lg:bg-container-inset lg:rounded-xl lg:p-1">
+        <div class="hidden lg:flex items-center gap-1.5 px-4 py-2 text-xs font-medium text-secondary uppercase">
           <p>Categories</p><span class="text-subdued">&middot;</span><p>{{ self.view.rows().len() }}</p><p class="ml-auto">Amount</p>
         </div>
-        <div class="bg-container py-1 shadow-border-xs rounded-md">
+        <div class="bg-container lg:py-1 lg:shadow-border-xs lg:rounded-md">
           {% if self.view.rows().is_empty() %}
           <div class="py-8">{% call parts::no_categories() %}{% endcall %}</div>
           {% else %}
           {% for part in self.view.rows() %}
           {% if part.parent.is_some() %}
           <div class="w-full flex items-center -mt-4">
-            <div class="ml-8 flex items-center justify-center text-subdued">{{ crate::web::ui::icon("corner-down-right", "w-5 h-5 text-current") }}</div>
+            <div class="ml-2 mr-2 lg:ml-8 lg:mr-0 flex items-center justify-center text-subdued">{{ crate::web::ui::icon("corner-down-right", "w-5 h-5 text-current") }}</div>
             {% call line(part) %}{% endcall %}
           </div>
           {% else %}
-          {% if !loop.first %}<hr class="border-divider mx-4">{% endif %}
+          {% if !loop.first %}<hr class="border-divider lg:mx-4">{% endif %}
           {% call line(part) %}{% endcall %}
           {% endif %}
           {% endfor %}
-          <hr class="border-divider mx-4">
+          <hr class="border-divider lg:mx-4">
           {% if let Some(part) = self.view.uncategorized() %}{% call line(part) %}{% endcall %}{% endif %}
           {% endif %}
         </div>
       </div>
     </div>
-  </div>
+  </div></div>
 </div>
 {% endblock %}

@@ -1,4 +1,4 @@
-// Configure your import map in config/importmap.rb. Read more: https://github.com/rails/importmap-rails
+// The first script of every page. See build.mjs.
 import "@hotwired/turbo-rails";
 import "controllers";
 

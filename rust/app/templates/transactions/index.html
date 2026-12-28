@@ -3,74 +3,100 @@
 {% import "transactions/parts.html" as parts %}
 {% import "dashboard/parts.html" as dashboard %}
 {% block content %}
-<div class="space-y-4 pb-20 flex flex-col">
-  <header class="flex justify-between items-center text-primary font-medium">
-    <h1 class="text-xl">Transactions</h1>
+{% let outline = "font-medium whitespace-nowrap inline-flex items-center gap-1.5 rounded-lg px-3 py-2 text-sm text-primary border border-secondary bg-container hover:bg-surface-hover" %}
+<div class="group/select space-y-4 pb-20 flex flex-col" data-controller="bulk-select live-search" data-action="live-search:shown->bulk-select#refresh" data-bulk-select-singular-label-value="transaction" data-bulk-select-plural-label-value="transactions" data-bulk-select-currency-value="{{ currency.for_scripts() }}">
+  <header class="flex justify-between items-center gap-2 text-primary font-medium max-lg:group-data-selecting/select:hidden">
+    <h1 class="text-xl">Transactions <span id="transaction-count" class="lg:hidden text-secondary" data-live-search-target="part">{{ totals.count }}</span></h1>
     <div class="flex items-center gap-2">
+      <button type="button" class="lg:hidden {{ outline }}" data-action="bulk-select#start">Select</button>
       {% call ui::menu("transactions-menu") %}
         {% call ui::menu_link("plus", "New rule", "/rules/new?resource_type=transaction") %}{% endcall %}
         {% for (text, path, icon) in [("Edit rules", "/rules", "git-branch"), ("Edit categories", "/categories", "shapes"), ("Edit merchants", "/family_merchants", "store")] %}
         <div class="px-1"><a class="flex items-center gap-2 p-2 rounded-md w-full hover:bg-container-hover" data-turbo-frame="_top" href="{{ path }}">{{ crate::web::ui::icon(icon, "w-5 h-5 fg-gray") }}<span class="text-sm text-primary">{{ text }}</span></a></div>
         {% endfor %}
       {% endcall %}
-      {% call ui::primary_link("plus", "New transaction", "/transactions/new", "hidden md:inline-flex items-center gap-1") %}{% endcall %}
-      <a class="inline-flex md:hidden items-center justify-center w-9 h-9 rounded-full bg-inverse hover:bg-inverse-hover" aria-label="New transaction" data-turbo-frame="modal" href="/transactions/new">{{ crate::web::ui::icon("plus", "w-5 h-5 fg-inverse") }}</a>
+      {# On phones, the bar at the bottom has this. #}
+      {% call ui::primary_link("plus", "New transaction", "/transactions/new", "hidden lg:inline-flex items-center gap-1") %}{% endcall %}
+    </div>
+  </header>
+  {# While somebody selects on a phone. #}
+  <header class="hidden max-lg:group-data-selecting/select:flex justify-between items-center gap-2 text-primary font-medium">
+    <h1 class="text-xl" aria-live="polite" data-bulk-select-target="count">0 selected</h1>
+    <div class="flex items-center gap-2">
+      <button type="button" class="{{ outline }}" data-bulk-select-target="all" data-action="bulk-select#toggleAll">Select all</button>
+      <button type="button" class="font-medium whitespace-nowrap rounded-lg px-3 py-2 text-sm text-inverse bg-inverse hover:bg-inverse-hover" data-action="bulk-select#stop">Done</button>
     </div>
   </header>
 
-  {# The space next to the open sidebars decides how large these can be. #}
-  <div class="@container"><div class="grid grid-cols-1 md:grid-cols-3 bg-container rounded-xl shadow-border-xs md:divide-x divide-y md:divide-y-0 divide-alpha-black-100 theme-dark:divide-alpha-white-200">
-    <div class="p-4 space-y-2"><p class="text-sm text-secondary">Total transactions</p><p class="text-primary font-medium text-base @2xl:text-xl whitespace-nowrap" id="total-transactions">{{ totals.count }}</p></div>
-    <div class="p-4 space-y-2"><p class="text-sm text-secondary">Income</p><p class="text-primary font-medium text-base @2xl:text-xl whitespace-nowrap" id="total-income">{{ self.money(totals.income) }}</p></div>
-    <div class="p-4 space-y-2"><p class="text-sm text-secondary">Expenses</p><p class="text-primary font-medium text-base @2xl:text-xl whitespace-nowrap" id="total-expense">{{ self.money(totals.expense) }}</p></div>
-  </div></div>
-  {% call dashboard::missing_rates(totals.missing, currency.code) %}{% endcall %}
+  <div id="transaction-totals" class="space-y-4" data-live-search-target="part">
+    {# The space next to the open sidebars decides how large these can be. #}
+    <div class="@container"><div class="grid grid-cols-2 lg:grid-cols-3 bg-container rounded-xl shadow-border-xs divide-x divide-alpha-black-100 theme-dark:divide-alpha-white-200">
+      <div class="hidden lg:block p-4 space-y-2"><p class="text-sm text-secondary">Total transactions</p><p class="text-primary font-medium text-base @2xl:text-xl whitespace-nowrap" id="total-transactions">{{ totals.count }}</p></div>
+      <div class="px-4 py-3 lg:p-4 lg:space-y-2"><p class="text-xs lg:text-sm text-secondary">Income</p><p class="text-primary font-medium text-base @2xl:text-xl whitespace-nowrap" id="total-income">{{ self.money(totals.income) }}</p></div>
+      <div class="px-4 py-3 lg:p-4 lg:space-y-2"><p class="text-xs lg:text-sm text-secondary">Expenses</p><p class="text-primary font-medium text-base @2xl:text-xl whitespace-nowrap" id="total-expense">{{ self.money(totals.expense) }}</p></div>
+    </div></div>
+    {% call dashboard::missing_rates(totals.missing, currency.code) %}{% endcall %}
+  </div>
 
   {# The page remembers its filters, so links to it must not be loaded before somebody clicks on them. #}
-  <div id="transactions" data-turbo-prefetch="false" data-controller="bulk-select day-reorder" data-day-reorder-url-value="/transactions/reorder" data-bulk-select-singular-label-value="transaction" data-bulk-select-plural-label-value="transactions" class="flex flex-col bg-container rounded-xl shadow-border-xs p-4">
+  <div id="transactions" data-turbo-prefetch="false" data-controller="day-reorder" data-day-reorder-url-value="/transactions/reorder" class="flex flex-col lg:bg-container lg:rounded-xl lg:shadow-border-xs lg:p-4">
     {% include "transactions/filters.html" %}
 
-    <div id="entry-selection-bar" data-bulk-select-target="selectionBar" class="flex justify-center hidden">
-      <div class="fixed bottom-30 md:bottom-6 z-10 flex items-center justify-between rounded-xl bg-gray-900 px-4 text-sm text-white md:w-[420px] w-[90%] py-1.5">
+    <turbo-frame id="bulk_transaction_edit_drawer"></turbo-frame>
+    <div id="entry-selection-bar" data-bulk-select-target="selectionBar" class="hidden"><div class="hidden lg:flex justify-center">
+      <div class="fixed bottom-6 z-10 flex items-center justify-between rounded-xl bg-gray-900 px-4 text-sm text-white w-[420px] py-1.5">
         <div class="flex items-center gap-2">
           <input type="checkbox" id="entry_selection" aria-label="Select none" checked class="checkbox checkbox--dark" data-action="bulk-select#deselectAll">
           <p data-bulk-select-target="selectionBarText"></p>
         </div>
         <div class="flex items-center gap-1 text-secondary">
-          <turbo-frame id="bulk_transaction_edit_drawer"></turbo-frame>
           <a class="p-1.5 group hover:bg-inverse flex items-center justify-center rounded-md" title="Edit" data-turbo-frame="bulk_transaction_edit_drawer" href="/transactions/bulk_update/new">{{ crate::web::ui::icon("pencil-line", "w-5 h-5 fg-gray group-hover:text-inverse") }}</a>
-          <form action="/transactions/bulk_deletion" method="post" data-turbo-frame="_top" data-turbo-confirm="{{ crate::web::ui::confirm("Delete transactions?", "Are you sure you want to delete the selected transactions? This is not reversible.", "Delete transactions", "destructive") }}"><button type="button" title="Delete" class="p-1.5 group hover:bg-inverse flex items-center justify-center rounded-md" data-bulk-select-scope-param="bulk_delete" data-action="bulk-select#submitBulkRequest">{{ crate::web::ui::icon("trash-2", "w-5 h-5 fg-gray group-hover:text-inverse") }}</button></form>
+          {% call deletion("p-1.5 group hover:bg-inverse flex items-center justify-center rounded-md") %}{{ crate::web::ui::icon("trash-2", "w-5 h-5 fg-gray group-hover:text-inverse") }}{% endcall %}
+        </div>
+      </div>
+    </div></div>
+    {# Covers the navigation of phones while somebody selects. #}
+    <div id="phone-selection-bar" class="hidden max-lg:group-data-selecting/select:block fixed inset-x-0 bottom-0 z-20 bg-container border-t border-tertiary pb-[env(safe-area-inset-bottom)]">
+      <div class="h-18 px-4 flex items-center justify-between gap-2 text-primary inert:opacity-50" data-bulk-select-target="actions" inert>
+        <p class="font-medium truncate" data-bulk-select-target="sum"></p>
+        <div class="flex items-center gap-2">
+          <a class="{{ outline }}" data-turbo-frame="bulk_transaction_edit_drawer" href="/transactions/bulk_update/new">{{ crate::web::ui::icon("pencil-line", "w-4 h-4 text-current") }} Edit</a>
+          {% call deletion("font-medium whitespace-nowrap inline-flex items-center gap-1.5 rounded-lg px-3 py-2 text-sm text-destructive border border-secondary hover:bg-surface-hover") %}{{ crate::web::ui::icon("trash-2", "w-4 h-4 text-current") }} Delete{% endcall %}
         </div>
       </div>
     </div>
 
-    {% if days.is_empty() %}
-    <div class="flex flex-col items-center justify-center py-40"><p class="text-secondary mb-2">No entries found</p><p class="text-subdued max-w-xs text-center">Try adding an entry, editing filters or refining your search</p></div>
-    {% else %}
-    <div class="grow overflow-y-auto">
-      <div class="grid-cols-12 bg-container-inset rounded-xl px-5 py-3 text-xs uppercase font-medium text-secondary items-center mb-4 hidden md:grid">
-        <div class="pl-0.5 col-span-8 lg:col-span-6 flex items-center gap-4"><input type="checkbox" id="selection_entry" aria-label="Select all" class="checkbox checkbox--light" data-action="bulk-select#togglePageSelection"><p>transaction</p></div>
-        <p class="hidden lg:block col-span-3">category</p>
-        <p class="col-span-4 lg:col-span-3 justify-self-end">amount</p>
+    <div id="transaction-list" class="transition-opacity aria-busy:opacity-60" data-live-search-target="part list" data-action="click->bulk-select#pick:capture">
+      {% if days.is_empty() %}
+      <div class="flex flex-col items-center justify-center py-20 lg:py-40"><p class="text-secondary mb-2">No entries found</p><p class="text-subdued max-w-xs text-center">Try adding an entry, editing filters or refining your search</p></div>
+      {% else %}
+      <div class="hidden lg:flex items-center gap-3 bg-container-inset rounded-xl px-5 py-3 text-xs uppercase font-medium text-secondary mb-4">
+        <input type="checkbox" id="selection_entry" aria-label="Select all" class="checkbox checkbox--light" data-bulk-select-target="page" data-action="bulk-select#togglePageSelection">
+        <p class="grow">transaction</p>
+        <p class="w-36">category</p>
+        <p class="w-32 text-right">amount</p>
       </div>
-      <div class="md:hidden text-xs uppercase font-medium text-secondary mb-2 px-2"><input type="checkbox" id="selection_entry" aria-label="Select all" class="checkbox checkbox--light mr-2 ml-1" data-action="bulk-select#togglePageSelection"> <span>transaction</span></div>
-      <div class="space-y-6">
+      <div class="space-y-4 lg:space-y-6">
         {% for day in days %}
-        <div id="entry-group-{{ day.date }}" class="bg-container-inset rounded-xl p-1 w-full" data-bulk-select-target="group">
-          <div class="py-2 px-4 flex items-center justify-between font-medium text-xs text-secondary">
-            <div class="flex pl-0.5 items-center gap-4">
-              <input type="checkbox" id="selection_entry_{{ day.date }}" aria-label="Select {{ crate::web::ui::long_date(day.date) }}" class="checkbox checkbox--light" data-action="bulk-select#toggleGroupSelection">
-              <p class="uppercase space-x-1.5"><span>{{ crate::web::ui::long_date(day.date) }}</span> <span>&middot;</span> <span>{{ day.rows.len() }}</span></p>
+        <div id="entry-group-{{ day.date }}" class="lg:bg-container-inset lg:rounded-xl lg:p-1 w-full" data-bulk-select-target="group">
+          <div class="pb-1.5 px-1 lg:py-2 lg:px-4 flex items-center justify-between font-medium text-xs text-secondary">
+            <div class="flex items-center gap-3">
+              <input type="checkbox" id="selection_entry_{{ day.date }}" aria-label="Select {{ crate::web::ui::long_date(day.date) }}" class="checkbox checkbox--light max-lg:hidden" data-action="bulk-select#toggleGroupSelection">
+              <p>{{ day.title }}<span class="max-lg:hidden"> &middot; {{ day.rows.len() }}</span></p>
             </div>
             <div id="entry-group-{{ day.date }}-totals">{{ day.totals }}</div>
           </div>
-          <div class="bg-container shadow-border-xs rounded-lg">{% for row in day.rows %}{{ row|safe }}{% endfor %}</div>
+          <div class="bg-container shadow-border-xs rounded-xl lg:rounded-lg max-lg:divide-y divide-alpha-black-50 theme-dark:divide-alpha-white-50">{% for row in day.rows %}{{ row|safe }}{% endfor %}</div>
         </div>
         {% endfor %}
       </div>
+      {% endif %}
+      <div class="pt-4">{% include "layouts/pages.html" %}</div>
     </div>
-    {% endif %}
-    <div class="pt-4">{% include "layouts/pages.html" %}</div>
   </div>
 </div>
 {% endblock %}
+
+{% macro deletion(classes) %}
+<form action="/transactions/bulk_deletion" method="post" data-turbo-frame="_top" data-turbo-confirm="{{ crate::web::ui::confirm("Delete transactions?", "Are you sure you want to delete the selected transactions? This is not reversible.", "Delete transactions", "destructive") }}"><button type="button" title="Delete" class="{{ classes }}" data-bulk-select-scope-param="bulk_delete" data-action="bulk-select#submitBulkRequest">{{ caller() }}</button></form>
+{% endmacro %}

@@ -1,6 +1,13 @@
 import { Controller } from "@hotwired/stimulus";
 import * as d3 from "d3";
 import { sankey, sankeyLinkHorizontal } from "d3-sankey";
+import { shown } from "services/money";
+
+// Half of the height that a finger needs.
+const TOUCH_RADIUS = 22;
+
+// The category of a node, or of the band to or from it. "Cash Flow" and "Surplus" have no address and are none.
+const categoryOf = (d) => [d, d.source, d.target].find((node) => node?.path);
 
 // Connects to data-controller="sankey-chart"
 export default class extends Controller {
@@ -8,13 +15,18 @@ export default class extends Controller {
     data: Object,
     nodeWidth: { type: Number, default: 15 },
     nodePadding: { type: Number, default: 20 },
-    currencySymbol: { type: String, default: "$" }
+    // How amounts are written.
+    currency: Object,
   };
 
   connect() {
-    this.resizeObserver = new ResizeObserver(() => this.#draw());
-    this.resizeObserver.observe(this.element);
     this.#draw();
+    // It also reports the first size, which is drawn already. Drawing again would take the focus and a tap away.
+    this.resizeObserver = new ResizeObserver(() => {
+      const { clientWidth, clientHeight } = this.element;
+      if (clientWidth !== this.drawnWidth || clientHeight !== this.drawnHeight) this.#draw();
+    });
+    this.resizeObserver.observe(this.element);
   }
 
   disconnect() {
@@ -25,6 +37,9 @@ export default class extends Controller {
     const { nodes = [], links = [] } = this.dataValue || {};
 
     if (!nodes.length || !links.length) return;
+
+    this.drawnWidth = this.element.clientWidth;
+    this.drawnHeight = this.element.clientHeight;
 
     // Clear previous SVG
     d3.select(this.element).selectAll("svg").remove();
@@ -91,7 +106,7 @@ export default class extends Controller {
     });
 
     // Draw links
-    svg
+    const link = svg
       .append("g")
       .attr("fill", "none")
       .selectAll("path")
@@ -107,9 +122,11 @@ export default class extends Controller {
         return path;
       })
       .attr("stroke", (d, i) => `url(#link-gradient-${d.source.index}-${d.target.index}-${i})`)
-      .attr("stroke-width", (d) => Math.max(1, d.width))
+      .attr("stroke-width", (d) => Math.max(1, d.width));
+
+    link
       .append("title")
-      .text((d) => `${nodes[d.source.index].name} → ${nodes[d.target.index].name}: ${this.currencySymbolValue}${Number.parseFloat(d.value).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })} (${d.percentage}%)`);
+      .text((d) => `${nodes[d.source.index].name} → ${nodes[d.target.index].name}: ${shown(d.value, this.currencyValue)} (${d.percentage}%)`);
 
     // Draw nodes
     const node = svg
@@ -198,7 +215,60 @@ export default class extends Controller {
           .style("font-size", "0.65rem"); // Explicitly set smaller font size
 
         financialDetailsTspan.append("tspan")
-          .text(stimulusControllerInstance.currencySymbolValue + Number.parseFloat(d.value).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 }));
+          .text(shown(d.value, stimulusControllerInstance.currencyValue));
       });
+
+    this.#makeClickable(node, link);
   }
-} 
+
+  // Everything that belongs to a category opens its transactions. Only its node can have the focus, so that nobody
+  // has to go through each category twice.
+  #makeClickable(node, link) {
+    const nodes = node.filter(categoryOf);
+    const parts = d3.selectAll([...nodes, ...link.filter(categoryOf)]);
+    const all = d3.selectAll([...node, ...link]).classed("transition-opacity", true);
+    const open = (d) => Turbo.visit(categoryOf(d).path);
+    const highlight = (category) => all.classed("opacity-40", (d) => category && categoryOf(d) !== category);
+
+    parts
+      .classed("cursor-pointer", true)
+      .on("click", (_event, d) => open(d))
+      .on("pointerenter", (_event, d) => highlight(categoryOf(d)))
+      .on("pointerleave", () => highlight(null));
+
+    nodes
+      .attr("tabindex", 0)
+      .attr("role", "link")
+      .attr("aria-label", (d) => `${d.name}: ${shown(d.value, this.currencyValue)}. Show transactions`)
+      .on("focus", (_event, d) => highlight(d))
+      .on("blur", () => highlight(null))
+      .on("keydown", (event, d) => {
+        if (event.key === "Enter") open(d);
+      });
+
+    // An invisible area behind the node and its label, because a small category is only a thin line.
+    const everyNode = node.data();
+    nodes.each(function (d) {
+      const { x, width } = this.getBBox();
+      const [top, bottom] = touchArea(d, everyNode);
+      d3.select(this)
+        .insert("rect", ":first-child")
+        .attr("x", x)
+        .attr("y", top)
+        .attr("width", width)
+        .attr("height", bottom - top)
+        .attr("fill", "transparent");
+    });
+  }
+}
+
+// From where to where a node can be touched: large enough for a finger, but not closer to another node.
+function touchArea(node, nodes) {
+  const middle = (d) => (d.y0 + d.y1) / 2;
+  const center = middle(node);
+  const others = nodes.filter((d) => d !== node && d.x0 === node.x0);
+  const borders = others.map((d) => (middle(d) + center) / 2);
+  const top = Math.max(Math.min(node.y0, center - TOUCH_RADIUS), ...borders.filter((y) => y < center));
+  const bottom = Math.min(Math.max(node.y1, center + TOUCH_RADIUS), ...borders.filter((y) => y >= center));
+  return [top, bottom];
+}

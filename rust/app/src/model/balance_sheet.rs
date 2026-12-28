@@ -118,7 +118,7 @@ impl Side {
             let rows = matching.into_iter().map(|(converted, account)| {
                 let currency = Currency::new(&account.currency, &family.locale);
                 Row {
-                    balance: account.balance.format(&currency),
+                    balance: account.balance.shown(&currency),
                     weight: Weight::new(converted, total),
                     account,
                 }
@@ -126,7 +126,7 @@ impl Side {
             groups.push(Group {
                 kind,
                 total: group_total,
-                total_text: group_total.format(&Currency::new(&family.currency, &family.locale)),
+                total_text: group_total.shown(&Currency::new(&family.currency, &family.locale)),
                 weight: Weight::new(group_total, total),
                 accounts: rows.collect(),
             });

@@ -88,6 +88,57 @@ pub fn month_named(name: &str) -> Option<Date> {
     Date::strptime("%d-%b-%Y", format!("01-{name}")).ok()
 }
 
+/// What the database has of a budget: its id, the planned spending, the expected income, and the currency.
+type Saved = (Id, Option<Amount>, Option<Amount>, String);
+
+fn saved(db: &Connection, family: Id, month: Date) -> Result<Option<Saved>> {
+    let (start, end) = (month.first_of_month(), month.last_of_month());
+    Ok(db
+        .query_row(
+            "SELECT id, budgeted_spending, expected_income, currency FROM budgets
+             WHERE family_id = ? AND start_date = ? AND end_date = ?",
+            params![family, start.to_string(), end.to_string()],
+            |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?)),
+        )
+        .optional()?)
+}
+
+fn whole_month(month: Date) -> Period {
+    let start = month.first_of_month();
+    Period {
+        start,
+        end: month.last_of_month(),
+        ..Period::new("current_month", start)
+    }
+}
+
+/// How much of the plan for a month is spent, for the home page. Unlike `Budget::open`, this only reads.
+pub struct Plan {
+    pub planned: Amount,
+    pub spent: Amount,
+    pub currency: Currency,
+}
+
+impl Plan {
+    /// None if nobody made a plan.
+    pub fn load(db: &Connection, family: &Family, month: Date) -> Result<Option<Self>> {
+        let Some((_, Some(planned), _, currency)) = saved(db, family.id, month)? else {
+            return Ok(None);
+        };
+        let actual = Cashflow::load(db, family, &whole_month(month))?;
+        Ok(Some(Self {
+            planned,
+            spent: actual.spent(),
+            currency: Currency::new(&currency, &family.locale),
+        }))
+    }
+
+    /// Less than zero if too much was spent.
+    pub fn left(&self) -> Amount {
+        self.planned - self.spent
+    }
+}
+
 /// How many percent of the whole a part is. Zero if there is no whole.
 pub fn percent(part: impl Borrow<Amount>, whole: impl Borrow<Amount>) -> f64 {
     let (part, whole) = (*part.borrow(), *whole.borrow());
@@ -103,24 +154,9 @@ impl Budget {
         if !Range::load(db, family)?.has(month) {
             return Ok(None);
         }
-        let (start, end) = (month.first_of_month(), month.last_of_month());
-        let find = || {
-            db.query_row(
-                "SELECT id, budgeted_spending, expected_income, currency FROM budgets
-                 WHERE family_id = ? AND start_date = ? AND end_date = ?",
-                params![family.id, start.to_string(), end.to_string()],
-                |row| {
-                    Ok((
-                        row.get::<_, Id>(0)?,
-                        row.get(1)?,
-                        row.get(2)?,
-                        row.get::<_, String>(3)?,
-                    ))
-                },
-            )
-            .optional()
-        };
-        let found = match find()? {
+        let period = whole_month(month);
+        let (start, end) = (period.start, period.end);
+        let found = match saved(db, family.id, month)? {
             Some(found) => Some(found),
             None => {
                 db.execute(
@@ -128,7 +164,7 @@ impl Budget {
                      VALUES (?1, ?2, ?3, ?4, ?5, ?5)",
                     params![family.id, start.to_string(), end.to_string(), family.currency, now()],
                 )?;
-                find()?
+                saved(db, family.id, month)?
             }
         };
         let (id, planned, expected, currency) = found.ok_or("the new budget is gone")?;
@@ -144,11 +180,6 @@ impl Budget {
             params![id, family.id],
         )?;
 
-        let period = Period {
-            start,
-            end,
-            ..Period::new("current_month", start)
-        };
         let actual = Cashflow::load(db, family, &period)?;
         let usual = Months::load(db, family)?;
         let mut categories = label::categories(db, family.id)?;
@@ -258,7 +289,7 @@ impl Budget {
     }
 
     pub fn spent(&self) -> Amount {
-        self.actual.expense.iter().map(|total| total.amount).sum()
+        self.actual.spent()
     }
 
     pub fn left_to_spend(&self) -> Amount {
@@ -387,7 +418,7 @@ impl Part {
             let currency: Option<String> = row.get(3)?;
             let currency = currency.as_deref().unwrap_or(&family.currency);
             let currency = Currency::new(currency, &family.locale);
-            Ok((to_date(row, 0)?, row.get(1)?, amount.format(&currency)))
+            Ok((to_date(row, 0)?, row.get(1)?, amount.shown(&currency)))
         })?;
         Ok(rows.collect::<rusqlite::Result<_>>()?)
     }

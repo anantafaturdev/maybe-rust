@@ -11,7 +11,7 @@ test("transaction form: amounts as written in Indonesia", async ({ idr: page }) 
   const form = await openForm(page);
   const amount = form.locator("input[name='entry[amount]']");
   for (const [typed, expected] of [
-    ["Rp32.200", "32200"], ["Rp 1.250.000,50", "1250000.50"], ["32,200", "32200"], ["10,5", "10.5"], ["1.250.000", "1250000"], ["Rp. 32.200,-", "32200"], ["24400", "24400"],
+    ["Rp32.200", "32.200"], ["Rp 1.250.000,50", "1.250.000,50"], ["32,200", "32.200"], ["10,5", "10,5"], ["1.250.000", "1.250.000"], ["Rp. 32.200,-", "32.200"], ["24400", "24.400"],
   ]) {
     await amount.fill(typed);
     await amount.blur();
@@ -21,7 +21,7 @@ test("transaction form: amounts as written in Indonesia", async ({ idr: page }) 
   await form.getByLabel("Description").fill("Desimal");
   await form.getByLabel(label("Account")).selectOption({ label: "Bank Utama" });
   await amount.fill("Rp 1.250.000,50");
-  await expectMessage(page, "Transaction created", () => form.getByRole("button", { name: "Add transaction" }).click());
+  await expectMessage(page, "Transaction created", () => form.getByRole("button", { name: "Add expense" }).click());
   await page.goto("/transactions?q[search]=Desimal");
   await expect(row(page, "Desimal")).toContainText(/1[.,]250[.,]000[.,]50/);
 });
@@ -30,10 +30,15 @@ test("transaction form: date shortcuts, and it stays open when clicking outside"
   const form = await openForm(page);
   const date = form.getByLabel("Date");
   await expect(date).toHaveValue(day());
-  for (const [button, daysAgo] of [["2 days ago", 2], ["1 day ago", 1], ["Today", 0]]) {
-    await form.getByRole("button", { name: button }).click();
+  for (const [name, daysAgo] of [["Yesterday", 1], ["Today", 0]]) {
+    const button = form.getByRole("button", { name });
+    await button.click();
     await expect(date).toHaveValue(day(daysAgo));
+    await expect(button).toHaveAttribute("aria-pressed", "true");
   }
+  await date.fill(day(3));
+  await expect(form.getByRole("button", { name: "Today" })).toHaveAttribute("aria-pressed", "false");
+  await expect(form.getByText("Pick a date")).toHaveCount(0); // it shows the date
   await page.mouse.click(5, 5);
   await expect(form).toBeVisible();
   await page.keyboard.press("Escape");

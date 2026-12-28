@@ -208,11 +208,11 @@ impl<'a> Trend<'a> {
     }
 
     pub fn value(&self) -> String {
-        (self.current - self.previous).format(self.currency)
+        (self.current - self.previous).shown(self.currency)
     }
 
     pub fn current(&self) -> String {
-        self.current.format(self.currency)
+        self.current.shown(self.currency)
     }
 
     pub fn is_flat(&self) -> bool {
@@ -286,7 +286,7 @@ impl<'a> Trend<'a> {
 
 /// The codes and symbols are from our own list, and contain nothing that JSON has to escape.
 fn money(amount: Amount, currency: &Currency) -> impl fmt::Display {
-    let formatted = amount.format(currency);
+    let formatted = amount.shown(currency);
     let code = currency.code.clone();
     fmt::from_fn(move |f| {
         write!(

@@ -1,7 +1,7 @@
 {% import "ui.html" as ui %}
-{# The list of accounts next to the page. It is in every page twice, because on phones it covers the page. #}
+{# The list of accounts next to the page. On phones it covers the page. #}
 
-{% macro tabs(layout, path, prefix) %}
+{% macro tabs(layout, path) %}
 <div id="account-sidebar-tabs">
   <div data-controller="DS--tabs" data-testid="account-sidebar-tabs" data-DS--tabs-session-key-value="account_sidebar_tab" data-DS--tabs-nav-btn-active-class="bg-white theme-dark:bg-gray-700 text-primary shadow-sm" data-DS--tabs-nav-btn-inactive-class="text-secondary hover:bg-surface-inset-hover">
     <nav class="flex bg-surface-inset p-1 rounded-lg mb-4">
@@ -15,7 +15,7 @@
         {% call new_link(tab.new, "/accounts/new", tab.new_query) %}{% endcall %}
         <div>
           {% for group in tab.groups %}
-          <div id="{{ prefix }}{{ tab.id }}_{{ group.kind.key }}">{% call group(group, path) %}{% endcall %}</div>
+          <div id="{{ tab.id }}_{{ group.kind.key }}">{% call group(group, path) %}{% endcall %}</div>
           {% endfor %}
         </div>
       </div>

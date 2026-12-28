@@ -63,3 +63,22 @@ pub fn set_account_tab(db: &Connection, id: Id, tab: &str) -> Result<()> {
     )?;
     Ok(())
 }
+
+/// The account of the last transaction that was added with the form.
+pub fn last_account(db: &Connection, id: Id) -> Result<Option<Id>> {
+    let account: Option<String> = db.query_row(
+        "SELECT data ->> '$.last_account' FROM sessions WHERE id = ?",
+        [id],
+        |row| row.get(0),
+    )?;
+    Ok(account.and_then(|account| account.parse().ok()))
+}
+
+pub fn set_last_account(db: &Connection, id: Id, account: Id) -> Result<()> {
+    db.execute(
+        "UPDATE sessions SET updated_at = ?3, data = json_patch(coalesce(data, '{}'),
+             json_object('last_account', ?2)) WHERE id = ?1",
+        params![id, account.to_string(), now()],
+    )?;
+    Ok(())
+}

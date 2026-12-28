@@ -67,6 +67,8 @@ struct Index<'a> {
 
 struct Day<'a> {
     date: Date,
+    /// The date as the list shows it.
+    title: String,
     rows: Vec<Row<'a>>,
     /// One for each currency, from the view of the accounts.
     totals: String,
@@ -76,13 +78,13 @@ struct Day<'a> {
 #[derive(Template)]
 #[template(path = "transactions/row.html")]
 pub struct Row<'a> {
-    entry: &'a Entry,
-    account: &'a Account,
+    pub entry: &'a Entry,
+    pub account: &'a Account,
     locale: &'a str,
     /// In the list of all accounts, not in the one of a single account.
     is_global: bool,
-    kind: &'a str,
-    category: Option<&'a Category>,
+    pub kind: &'a str,
+    pub category: Option<&'a Category>,
     transfer: Option<&'a Transfer>,
 }
 
@@ -137,19 +139,30 @@ impl<'a> Row<'a> {
         })
     }
 
-    fn amount(&self) -> String {
+    pub fn amount(&self) -> String {
         let currency = Currency::new(&self.entry.currency, self.locale);
         if self.is_global && transaction::is_transfer(self.kind) {
-            return format!("+/- {}", self.entry.amount.abs().format(&currency));
+            return format!("+/- {}", self.entry.amount.abs().shown(&currency));
         }
-        (-self.entry.amount).format(&currency)
+        (-self.entry.amount).shown(&currency)
     }
 
-    fn is_inflow(&self) -> bool {
+    /// The plain number, with a minus for money that leaves the account. bulk_select_controller.js adds them up.
+    fn number(&self) -> String {
+        let currency = Currency::new(&self.entry.currency, self.locale);
+        (-self.entry.amount).for_field(&currency)
+    }
+
+    /// Its date, for lists without a title for each day.
+    pub fn day(&self, today: &Date) -> String {
+        ui::short_date(self.entry.date, *today)
+    }
+
+    pub fn is_inflow(&self) -> bool {
         self.entry.amount < Amount::ZERO
     }
 
-    fn path(&self) -> String {
+    pub fn path(&self) -> String {
         match self.transfer {
             Some(transfer) => format!("/transfers/{}", transfer.id),
             None => format!("{LIST}/{}", self.entry.id),
@@ -157,14 +170,14 @@ impl<'a> Row<'a> {
     }
 
     /// Of the transfers, only payments of a loan have a category.
-    fn has_menu(&self) -> bool {
+    pub fn has_menu(&self) -> bool {
         self.transfer.is_none() || self.kind == "loan_payment"
     }
 }
 
 impl Index<'_> {
     fn money(&self, amount: impl Borrow<Amount>) -> String {
-        amount.borrow().format(&self.currency)
+        amount.borrow().shown(&self.currency)
     }
 
     fn typed(&self, name: &str) -> &str {
@@ -260,7 +273,7 @@ pub fn index(request: &mut Request, current: &Current) -> Result<Response> {
             filter: &filter,
             totals,
             currency: Currency::new(&family.currency, &family.locale),
-            days: days(&entries, &accounts, &family.locale),
+            days: days(&entries, &accounts, &family.locale, family.today()),
             accounts: &accounts,
             categories: label::categories(db, family.id)?,
             merchants: label::used_merchants(db, family.id)?,
@@ -274,28 +287,37 @@ pub fn index(request: &mut Request, current: &Current) -> Result<Response> {
     Ok(response)
 }
 
-/// The rows of a page, day by day. If both halves of a transfer are on it, only the one that leaves an account is shown.
-fn days<'a>(entries: &'a [Entry], accounts: &'a [Account], locale: &'a str) -> Vec<Day<'a>> {
+/// The rows of a list. If both halves of a transfer are in it, only the one that leaves an account is shown.
+pub fn rows<'a>(entries: &'a [Entry], accounts: &'a [Account], locale: &'a str) -> Vec<Row<'a>> {
     let rows = entries.iter().filter_map(|entry| {
         let account = accounts
             .iter()
             .find(|account| account.id == entry.account)?;
         Row::new(entry, account, locale, true)
     });
-    let rows: Vec<_> = rows.collect();
+    let mut rows: Vec<_> = rows.collect();
     let transfers = rows.iter().filter_map(|row| row.transfer);
     let outflows = transfers.filter(|transfer| !transfer.is_inflow);
     let shown: HashSet<Id> = outflows.map(|transfer| transfer.id).collect();
+    let is_shown = |half: &Transfer| half.is_inflow && shown.contains(&half.id);
+    rows.retain(|row| !row.transfer.is_some_and(is_shown));
+    rows
+}
+
+/// The rows of a page, day by day.
+fn days<'a>(
+    entries: &'a [Entry],
+    accounts: &'a [Account],
+    locale: &'a str,
+    today: Date,
+) -> Vec<Day<'a>> {
     let mut days: Vec<Day> = Vec::new();
-    for row in rows {
-        let is_shown = |half: &Transfer| half.is_inflow && shown.contains(&half.id);
-        if row.transfer.is_some_and(is_shown) {
-            continue;
-        }
+    for row in rows(entries, accounts, locale) {
         match days.last_mut().filter(|day| day.date == row.entry.date) {
             Some(day) => day.rows.push(row),
             None => days.push(Day {
                 date: row.entry.date,
+                title: ui::short_date(row.entry.date, today),
                 rows: vec![row],
                 totals: String::new(),
             }),
@@ -318,7 +340,7 @@ fn days<'a>(entries: &'a [Entry], accounts: &'a [Account], locale: &'a str) -> V
         }
         let sums = sums
             .iter()
-            .map(|(currency, sum)| sum.format(&Currency::new(currency, locale)));
+            .map(|(currency, sum)| sum.shown(&Currency::new(currency, locale)));
         day.totals = sums.collect::<Vec<_>>().join(" | ");
     }
     days

@@ -56,6 +56,18 @@ impl Period {
             end: today,
         }
     }
+
+    /// This month until today, and last month until the same day. If last month was shorter, all of it.
+    pub fn months_to_date(today: Date) -> [Self; 2] {
+        let this = Self::new("current_month", today);
+        let end = today.saturating_sub(1.month());
+        let last = Self {
+            start: end.first_of_month(),
+            end,
+            ..this
+        };
+        [this, last]
+    }
 }
 
 /// The date in a time zone, which can be a different one than on the server.
@@ -97,6 +109,42 @@ mod tests {
         assert_eq!(start("current_week", "2026-12-27"), "2026-12-21");
         assert_eq!(start("last_5_years", "2028-02-29"), "2023-02-28");
         assert_eq!(start("something else", "2026-12-26"), "2026-11-26");
+    }
+
+    #[test]
+    fn months_until_the_same_day() {
+        for (today, dates) in [
+            (
+                "2026-12-28",
+                ["2026-12-01", "2026-12-28", "2026-11-01", "2026-11-28"],
+            ),
+            (
+                "2026-01-01",
+                ["2026-01-01", "2026-01-01", "2025-12-01", "2025-12-01"],
+            ),
+            // Last month was shorter.
+            (
+                "2026-03-31",
+                ["2026-03-01", "2026-03-31", "2026-02-01", "2026-02-28"],
+            ),
+            (
+                "2028-03-30",
+                ["2028-03-01", "2028-03-30", "2028-02-01", "2028-02-29"],
+            ),
+            (
+                "2026-07-31",
+                ["2026-07-01", "2026-07-31", "2026-06-01", "2026-06-30"],
+            ),
+            // It was longer, but the day is what counts.
+            (
+                "2026-02-28",
+                ["2026-02-01", "2026-02-28", "2026-01-01", "2026-01-28"],
+            ),
+        ] {
+            let [this, last] = Period::months_to_date(today.parse().unwrap());
+            let found = [this.start, this.end, last.start, last.end].map(|date| date.to_string());
+            assert_eq!(found, dates);
+        }
     }
 
     #[test]

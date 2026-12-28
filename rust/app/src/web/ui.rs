@@ -1,6 +1,7 @@
 //! What templates use: the data for the layout, and small pieces of HTML.
 
 use std::borrow::Borrow;
+use std::sync::LazyLock;
 
 use askama::Template;
 use askama::filters::Safe;
@@ -9,6 +10,7 @@ use axum::http::header::CONTENT_TYPE;
 use axum::response::{Html, IntoResponse, Response};
 
 use jiff::civil::Date;
+use sha2::{Digest, Sha256};
 
 use super::assets::Assets;
 use super::request::{Current, Flash};
@@ -63,6 +65,15 @@ pub fn stream(actions: &str) -> Response {
 /// Such as "December 26, 2026".
 pub fn long_date(date: impl Borrow<Date>) -> String {
     date.borrow().strftime("%B %d, %Y").to_string()
+}
+
+/// Such as "Sat, Dec 26", with the year if it is not this one.
+pub fn short_date(date: Date, today: Date) -> String {
+    let format = match date.year() == today.year() {
+        true => "%a, %b %-d",
+        false => "%a, %b %-d, %Y",
+    };
+    date.strftime(format).to_string()
 }
 
 pub const PAGE_SIZES: [usize; 4] = [10, 20, 30, 50];
@@ -138,15 +149,43 @@ impl Pages {
     }
 }
 
-/// An icon from https://lucide.dev (ISC licence), as SVG.
+/// All icons in one file. Pages only name them, because a long list has hundreds.
+pub struct Icons {
+    /// Contains a hash of the content.
+    pub file: String,
+    pub content: String,
+}
+
+/// The icons are from https://lucide.dev (ISC licence).
+pub static ICONS: LazyLock<Icons> = LazyLock::new(|| {
+    let mut content = String::from(r#"<svg xmlns="http://www.w3.org/2000/svg">"#);
+    for (name, shapes) in shapes() {
+        content.push_str(&format!(
+            r#"<symbol id="{name}" viewBox="0 0 24 24">{shapes}</symbol>"#
+        ));
+    }
+    content.push_str("</svg>");
+    let hash = Sha256::digest(&content);
+    let hash: String = hash
+        .iter()
+        .take(4)
+        .map(|byte| format!("{byte:02x}"))
+        .collect();
+    let file = format!("icons-{hash}.svg");
+    Icons { file, content }
+});
+
+/// The name of each icon and what it consists of.
+fn shapes() -> impl Iterator<Item = (&'static str, &'static str)> {
+    let lines = include_str!("../data/icons.tsv").lines();
+    lines.filter_map(|line| line.split_once('\t'))
+}
+
+/// An icon, as SVG. How it is drawn is in application.css.
 pub fn icon(name: &str, classes: &str) -> Safe<String> {
-    let icons = include_str!("../data/icons.tsv").lines();
-    let shapes = icons
-        .filter_map(|line| line.split_once('\t'))
-        .find_map(|(known, shapes)| (known == name).then_some(shapes))
-        .unwrap_or("");
+    let file = &ICONS.file;
     Safe(format!(
-        r#"<svg aria-hidden="true" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="shrink-0 {classes}">{shapes}</svg>"#
+        r##"<svg aria-hidden="true" class="icon {classes}"><use href="/assets/{file}#{name}"/></svg>"##
     ))
 }
 
@@ -231,10 +270,11 @@ mod tests {
             "pie-chart",
             "credit-card",
             "map",
+            "calendar",
         ]);
         assert!(names.len() > 20);
         for name in names {
-            assert!(icon(name, "").0.contains("><"), "no icon {name}");
+            assert!(shapes().any(|(known, _)| known == name), "no icon {name}");
         }
     }
 
@@ -282,6 +322,14 @@ mod tests {
         assert!(!pages.end_at(20));
         assert_eq!(pages.link(1), "/?tab=a&page=1&per_page=10");
         assert_eq!(Pages::new("-1", "50", String::new()).current, 1);
+    }
+
+    #[test]
+    fn short_dates() {
+        let date = |text: &str| text.parse::<Date>().unwrap();
+        let today = date("2026-12-28");
+        assert_eq!(short_date(date("2026-12-05"), today), "Sat, Dec 5");
+        assert_eq!(short_date(date("2025-12-31"), today), "Wed, Dec 31, 2025");
     }
 
     #[test]

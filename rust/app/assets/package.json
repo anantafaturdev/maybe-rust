@@ -1,7 +1,7 @@
 {
   "name": "app-assets",
   "private": true,
-  "description": "Builds the stylesheet. Nothing of this ends up in the program.",
+  "description": "Builds the stylesheet and scripts. Nothing of this ends up in the program.",
   "license": "AGPL-3.0-only",
   "type": "module",
   "engines": { "node": ">=22" },
@@ -10,6 +10,7 @@
     "@tailwindcss/cli": "4.1.8",
     "@tailwindcss/forms": "0.5.10",
     "@tailwindcss/typography": "0.5.16",
+    "esbuild": "0.28.2",
     "tailwindcss": "4.1.8"
   }
 }

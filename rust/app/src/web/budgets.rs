@@ -41,7 +41,7 @@ struct Allocation {
 
 impl View {
     fn money(&self, amount: impl Borrow<Amount>) -> String {
-        amount.borrow().format(&self.budget.currency)
+        amount.borrow().shown(&self.budget.currency)
     }
 
     /// Without decimals.
@@ -54,7 +54,7 @@ impl View {
     }
 
     fn field(&self, amount: impl Borrow<Amount>) -> String {
-        amount.borrow().for_field(&self.budget.currency)
+        amount.borrow().in_field(&self.budget.currency)
     }
 
     fn is_negative(&self, amount: impl Borrow<Amount>) -> bool {
@@ -163,7 +163,25 @@ struct Show<'a> {
     picker: Picker,
     previous: Option<String>,
     next: Option<String>,
-    today: String,
+    /// The budget of this month, unless this is it.
+    today: Option<String>,
+}
+
+impl Show<'_> {
+    /// Phones have no space for the whole name of the month next to all buttons.
+    fn short_name(&self) -> String {
+        self.view.budget.start.strftime("%b %Y").to_string()
+    }
+
+    /// The class for the largest amount in the middle of the ring, so that long ones fit.
+    fn size(&self, amount: &str) -> &'static str {
+        match amount.chars().count() {
+            ..=10 => "text-3xl",
+            11..=14 => "text-2xl",
+            15..=17 => "text-xl",
+            _ => "text-base",
+        }
+    }
 }
 
 /// The two pages on which a budget is made.
@@ -294,7 +312,7 @@ pub fn show(request: &mut Request, current: &Current) -> Result<Response> {
             picker: Picker::new(&range, start.year())?,
             previous: path(start.saturating_sub(1.month())),
             next: path(start.saturating_add(1.month())).filter(|_| start < today),
-            today: format!("{LIST}/{}", month_name(today)),
+            today: (start != today).then(|| format!("{LIST}/{}", month_name(today))),
             view,
         })
     })?;

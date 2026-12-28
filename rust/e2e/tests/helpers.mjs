@@ -134,7 +134,7 @@ export async function addTransaction(page, { name, amount, account, category, da
   if (category) await dialog(page).getByLabel("Category").selectOption({ label: category });
   await dialog(page).locator("input[name='entry[amount]']").fill(String(amount));
   if (date) await dialog(page).getByLabel("Date").fill(date);
-  await expectMessage(page, "Transaction created", () => dialog(page).getByRole("button", { name: "Add transaction" }).click());
+  await expectMessage(page, "Transaction created", () => dialog(page).getByRole("button", { name: income ? "Add income" : "Add expense" }).click());
 }
 
 // Emails and AI requests that the app sent, from the fakes.

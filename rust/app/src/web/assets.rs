@@ -1,7 +1,7 @@
 //! Stylesheets, scripts and images, under the same addresses as in the Rails app.
 //!
 //! `assets/build.mjs` makes the folder with them. It has the files, `.manifest.json` with the file for each name,
-//! and `importmap.json` with the file for each script.
+//! and `scripts.json` with the scripts that every page loads.
 
 use std::collections::BTreeMap;
 use std::fs;
@@ -15,15 +15,19 @@ use axum::response::{IntoResponse, Response};
 use serde_json::json;
 
 use super::App;
+use super::ui::ICONS;
 use crate::error::{Error, Result};
+
+/// The name of a file changes with its content.
+const FOREVER: &str = "public, max-age=31536000, immutable";
 
 #[derive(Default)]
 pub struct Assets {
     folder: PathBuf,
     /// The file for each name. The file's name contains a hash of its content.
     files: BTreeMap<String, String>,
-    /// JSON for `<script type="importmap">`.
-    pub importmap: String,
+    /// The script of all pages, and then those that it always needs. Empty without assets.
+    scripts: Vec<String>,
 }
 
 impl Assets {
@@ -36,20 +40,26 @@ impl Assets {
             let file = folder.join(name);
             fs::read_to_string(&file).map_err(|error| Error::from(error).at(file.display()))
         };
+        let problem = |name, error| Error::Message(format!("{name}: {error}"));
         let files = serde_json::from_str(&read(".manifest.json")?)
-            .map_err(|error| Error::Message(format!(".manifest.json: {error}")))?;
+            .map_err(|error| problem(".manifest.json", error))?;
+        let scripts = serde_json::from_str(&read("scripts.json")?)
+            .map_err(|error| problem("scripts.json", error))?;
         Ok(Self {
             folder: folder.to_owned(),
             files,
-            importmap: read("importmap.json")?,
+            scripts,
         })
     }
 
-    /// All scripts are needed on every page. Browsers would only find out one after the other what the scripts
-    /// import, so pages list them.
-    pub fn scripts(&self) -> impl Iterator<Item = String> {
-        let scripts = self.files.values().filter(|file| file.ends_with(".js"));
-        scripts.map(|file| format!("/assets/{file}"))
+    pub fn script(&self) -> Option<String> {
+        self.scripts.first().map(|file| format!("/assets/{file}"))
+    }
+
+    /// Browsers would only find out that they need these after they have the first one, so pages list them.
+    pub fn more_scripts(&self) -> impl Iterator<Item = String> {
+        let more = self.scripts.iter().skip(1);
+        more.map(|file| format!("/assets/{file}"))
     }
 
     pub fn url(&self, name: &str) -> String {
@@ -60,6 +70,14 @@ impl Assets {
 
 /// Only files from the list, so an address can never lead to another file.
 pub(super) async fn serve(State(app): State<Arc<App>>, UrlPath(file): UrlPath<String>) -> Response {
+    if file == ICONS.file {
+        let headers = [
+            (CONTENT_TYPE, "image/svg+xml"),
+            (CACHE_CONTROL, FOREVER),
+            (X_CONTENT_TYPE_OPTIONS, "nosniff"),
+        ];
+        return (headers, ICONS.content.as_str()).into_response();
+    }
     if !app.assets.files.values().any(|known| *known == file) {
         return StatusCode::NOT_FOUND.into_response();
     }
@@ -76,7 +94,7 @@ pub(super) async fn serve(State(app): State<Arc<App>>, UrlPath(file): UrlPath<St
         Ok(Ok(content)) => {
             let headers = [
                 (CONTENT_TYPE, kind),
-                (CACHE_CONTROL, "public, max-age=31536000, immutable"),
+                (CACHE_CONTROL, FOREVER),
                 (X_CONTENT_TYPE_OPTIONS, "nosniff"),
             ];
             (headers, content).into_response()

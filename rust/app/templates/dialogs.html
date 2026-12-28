@@ -1,10 +1,11 @@
 {% import "ui.html" as ui %}
 {# Dialogs in the middle of the page and at its right side. Each is the content of the frame with the same name. #}
-{% macro modal(title, reload = false, keep_open = false) %}
+{# With `sheet`, it stands at the bottom of the screen on phones, above the keyboard. #}
+{% macro modal(title, reload = false, keep_open = false, sheet = false) %}
 <turbo-frame id="modal">
-  <dialog class="w-full h-full bg-transparent theme-dark:backdrop:bg-alpha-black-900 backdrop:bg-overlay lg:p-1" data-controller="DS--dialog hotkey" data-DS--dialog-auto-open-value="true" data-DS--dialog-reload-on-close-value="{{ reload }}"{% if !keep_open %} data-action="mousedown->DS--dialog#clickOutside"{% endif %} data-hotkey="esc:DS--dialog#close">
-    <div class="flex h-full w-full items-center justify-center">
-      <div class="flex flex-col bg-container rounded-xl shadow-border-xs mx-3 lg:mx-0 w-full overflow-hidden max-h-full lg:max-w-[550px]" data-DS--dialog-target="content">
+  <dialog class="w-full h-full bg-transparent theme-dark:backdrop:bg-alpha-black-900 backdrop:bg-overlay lg:p-1" {% if sheet %}data-controller="DS--dialog hotkey sheet"{% else %}data-controller="DS--dialog hotkey"{% endif %} data-DS--dialog-auto-open-value="true" data-DS--dialog-reload-on-close-value="{{ reload }}"{% if !keep_open %} data-action="mousedown->DS--dialog#clickOutside"{% endif %} data-hotkey="esc:DS--dialog#close">
+    <div class="flex h-full w-full {% if sheet %}items-end lg:items-center{% else %}items-center{% endif %} justify-center">
+      <div class="flex flex-col bg-container shadow-border-xs {% if sheet %}rounded-t-2xl lg:rounded-xl{% else %}rounded-xl mx-3{% endif %} lg:mx-0 w-full overflow-hidden max-h-full lg:max-w-[550px]" data-DS--dialog-target="content">
         <div class="grow overflow-y-auto py-4 space-y-4 flex flex-col">
           <header class="px-4 flex items-center justify-between gap-2">
             <h2 class="font-medium text-primary">{{ title }}</h2>
@@ -25,7 +26,8 @@
     <div class="flex h-full w-full items-end justify-end">
       <div class="flex flex-col bg-container rounded-xl shadow-border-xs mx-3 lg:mx-0 w-full overflow-hidden lg:w-[550px] h-full" data-DS--dialog-target="content">
         <div class="grow overflow-y-auto py-4 px-4 space-y-4 flex flex-col">
-          <div class="flex justify-end -mb-9">{% call ui::icon_button("x", "Close", "DS--dialog#close") %}{% endcall %}</div>
+          {# Next to the header, which would lie on top of it. #}
+          <div class="relative z-10 self-end -mb-9">{% call ui::icon_button("x", "Close", "DS--dialog#close") %}{% endcall %}</div>
           {{ caller() }}
         </div>
       </div>

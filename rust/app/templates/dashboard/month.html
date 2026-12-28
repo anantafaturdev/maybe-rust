@@ -1,0 +1,44 @@
+{# The month so far, and the transactions that are new or need something. The space next to the open sidebars decides
+   about the columns. Links must not be loaded before somebody clicks on them: opening a budget makes one, and the list
+   of transactions remembers its filters. #}
+<section class="@container" data-turbo-prefetch="false">
+  <div class="grid gap-4 grid-cols-1 @min-[44rem]:grid-cols-2">
+    <div id="month-spending" class="bg-container rounded-xl shadow-border-xs p-4 space-y-2">
+      <h2 class="text-sm text-secondary font-medium">Spending this month</h2>
+      <p class="text-2xl font-medium text-primary whitespace-nowrap">{{ spending.amount() }}</p>
+      <p class="text-sm text-secondary">
+        {% if spending.before.is_zero() %}Nothing was spent by {{ spending.day() }}
+        {% else if spending.now == spending.before %}The same as by {{ spending.day() }}
+        {% else %}<span class="font-medium {% if spending.now < spending.before %}text-green-600{% else %}text-destructive{% endif %}"><span class="whitespace-nowrap">{{ spending.difference() }}</span> {% if spending.now < spending.before %}less{% else %}more{% endif %}</span> than by {{ spending.day() }}{% endif %}
+      </p>
+      {% call parts::missing_rates(spending.missing, spending.currency.code) %}{% endcall %}
+    </div>
+
+    {% if let Some(budget) = budget %}
+    <a id="month-budget" class="block bg-container rounded-xl shadow-border-xs p-4 space-y-2 hover:bg-container-hover" href="{{ budget.path }}">
+      <h2 class="text-sm text-secondary font-medium">Budget left</h2>
+      <p class="flex flex-wrap items-baseline gap-x-1.5 font-medium {% if budget.is_over() %}text-destructive{% else %}text-primary{% endif %}"><span class="text-2xl whitespace-nowrap">{{ budget.left() }}</span> {% if budget.is_over() %}over{% else %}left{% endif %}</p>
+      <div class="h-1.5 rounded-md bg-surface-inset overflow-hidden"><div class="h-full rounded-md {% if budget.is_over() %}bg-destructive{% else %}bg-inverse{% endif %}" style="width: {{ budget.percent() }}%"></div></div>
+      <div class="flex flex-wrap justify-between gap-x-4 text-sm text-secondary"><p class="whitespace-nowrap">of {{ budget.planned() }}</p><p class="whitespace-nowrap">{{ budget.days_left }}</p></div>
+    </a>
+    {% else %}
+    <div id="month-budget" class="bg-container rounded-xl shadow-border-xs p-4 space-y-2">
+      <h2 class="text-sm text-secondary font-medium">Budget left</h2>
+      <p class="text-sm text-secondary">There is no budget for this month yet.</p>
+      <a class="inline-block py-1 text-sm font-medium text-primary hover:underline" href="{{ new_budget_path }}">Make a budget</a>
+    </div>
+    {% endif %}
+
+    {% if !uncategorized.is_empty() %}
+    <div id="needs-category" class="bg-container rounded-xl shadow-border-xs p-4">
+      {% call parts::latest(format!("Needs category · {}", self.uncategorized_count), uncategorized_path, uncategorized, Some(today)) %}{% endcall %}
+    </div>
+    {% endif %}
+
+    {% if !recent.is_empty() %}
+    <div id="recent-transactions" class="bg-container rounded-xl shadow-border-xs p-4{% if uncategorized.is_empty() %} @min-[44rem]:col-span-2{% endif %}">
+      {% call parts::latest("Recent transactions", "/transactions?clear_filters=true", recent, None::<&jiff::civil::Date>) %}{% endcall %}
+    </div>
+    {% endif %}
+  </div>
+</section>

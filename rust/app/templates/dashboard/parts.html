@@ -1,4 +1,5 @@
 {% import "ui.html" as ui %}
+{% import "transactions/parts.html" as transactions %}
 
 {% macro period_select(name, selected) %}
 <select data-auto-submit-form-target="auto" class="bg-container border border-secondary font-medium rounded-lg px-3 py-2 text-sm pr-7 cursor-pointer text-primary focus:outline-hidden focus:ring-0" name="{{ name }}" id="{{ name }}" aria-label="Period">
@@ -38,54 +39,73 @@
 {% endmacro %}
 
 {% macro weight(weight, color) %}
-<div class="w-28 shrink-0 flex items-center justify-end gap-2">
-  <div class="w-full flex items-center justify-between gap-2">
-    <div class="flex gap-[3px]">{% for is_lit in weight.bars() %}<div class="w-0.5 h-2.5 rounded-lg{% if !is_lit %} opacity-20{% endif %}" style="background-color: {{ color }};"></div>{% endfor %}</div>
-    <p class="text-sm">{{ weight.format(2) }}</p>
-  </div>
+<div class="flex items-center gap-2 @min-[30rem]:justify-between">
+  <div class="flex gap-[3px]">{% for is_lit in weight.bars() %}<div class="w-0.5 h-2.5 rounded-lg{% if !is_lit %} opacity-20{% endif %}" style="background-color: {{ color }};"></div>{% endfor %}</div>
+  <p class="text-xs text-secondary @min-[30rem]:text-sm @min-[30rem]:text-primary">{{ weight.format(2) }}</p>
 </div>
 {% endmacro %}
 
+{# With enough space there are three columns. On phones, the weight is below the name. #}
 {% macro table(side) %}
-<div class="bg-surface rounded-xl p-1 space-y-1 overflow-x-auto">
-  <div class="px-4 py-2 flex items-center uppercase text-xs font-medium text-secondary">
-    <div class="w-40">Name</div>
-    <div class="ml-auto text-right flex items-center gap-6">
-      <div class="w-24"><p>Weight</p></div>
-      <div class="w-40"><p>Value</p></div>
-    </div>
+{% let columns = "grow min-w-0 grid items-center gap-x-4 gap-y-1 grid-cols-[minmax(0,1fr)_auto] @min-[30rem]:grid-cols-[minmax(0,1fr)_7rem_9rem]" %}
+{% let value = "text-right whitespace-nowrap col-start-2 row-start-1 row-span-2 @min-[30rem]:col-start-3 @min-[30rem]:row-span-1" %}
+<div class="@container">
+<div class="@min-[30rem]:bg-surface rounded-xl @min-[30rem]:p-1 space-y-1">
+  <div class="hidden @min-[30rem]:flex px-4 py-2 uppercase text-xs font-medium text-secondary">
+    <div class="{{ columns }}"><p>Name</p><p class="text-right">Weight</p><p class="text-right">Value</p></div>
   </div>
-  <div class="shadow-border-xs rounded-lg bg-container font-medium text-sm min-w-fit">
+  <div class="@min-[30rem]:shadow-border-xs rounded-lg bg-container font-medium text-sm">
     {% for group in side.groups %}
-    <details class="group open:bg-surface{% if loop.first %} rounded-t-lg{% endif %}{% if loop.last %} rounded-b-lg{% endif %}">
-      <summary class="cursor-pointer p-4 group-open:bg-surface rounded-lg flex items-center justify-between">
-        <div class="w-40 shrink-0 flex items-center gap-4">
-          {{ crate::web::ui::icon("chevron-right", "w-5 h-5 fg-gray group-open:rotate-90") }}
-          <p>{{ group.kind.title }}</p>
-        </div>
-        <div class="flex items-center justify-between text-right gap-6">
+    <details class="group @min-[30rem]:open:bg-surface{% if loop.first %} rounded-t-lg{% endif %}{% if loop.last %} rounded-b-lg{% endif %}">
+      <summary class="cursor-pointer py-3 @min-[30rem]:p-4 rounded-lg flex items-center gap-2 @min-[30rem]:gap-4">
+        {{ crate::web::ui::icon("chevron-right", "w-5 h-5 fg-gray group-open:rotate-90") }}
+        <div class="{{ columns }}">
+          <p class="truncate">{{ group.kind.title }}</p>
           {% call weight(group.weight, group.kind.color) %}{% endcall %}
-          <div class="w-40 shrink-0"><p>{{ group.total_text }}</p></div>
+          <p class="{{ value }}">{{ group.total_text }}</p>
         </div>
       </summary>
       <div>
         {% for row in group.accounts %}
-        <div class="pl-12 pr-4 py-3 flex items-center justify-between text-sm font-medium">
-          <div class="flex items-center gap-3">
-            {% call ui::account_logo(row.account) %}{% endcall %}
-            <a href="/accounts/{{ row.account.id }}">{{ row.account.name }}</a>
-          </div>
-          <div class="ml-auto flex items-center text-right gap-6">
+        <div class="pl-7 @min-[30rem]:pl-12 @min-[30rem]:pr-4 py-2.5 @min-[30rem]:py-3 flex items-center gap-3 text-sm font-medium">
+          {% call ui::account_logo(row.account) %}{% endcall %}
+          <div class="{{ columns }}">
+            <a class="truncate" href="/accounts/{{ row.account.id }}">{{ row.account.name }}</a>
             {% call weight(row.weight, group.kind.color) %}{% endcall %}
-            <div class="w-40 shrink-0"><p>{{ row.balance }}</p></div>
+            <p class="{{ value }}">{{ row.balance }}</p>
           </div>
         </div>
-        {% if !loop.last %}<hr class="border-divider ml-21 mr-4">{% endif %}
+        {% if !loop.last %}<hr class="border-divider ml-16 @min-[30rem]:ml-21 @min-[30rem]:mr-4">{% endif %}
         {% endfor %}
       </div>
     </details>
-    {% if !loop.last %}<hr class="border-divider mx-4 group-ruler">{% endif %}
+    {% if !loop.last %}<hr class="border-divider @min-[30rem]:mx-4 group-ruler">{% endif %}
     {% endfor %}
   </div>
+</div>
+</div>
+{% endmacro %}
+
+{# A few transactions, and a link to the list with all of them. `today` is None for rows with a category and an
+   account. Otherwise they only have their date. Nothing here has an id, because a transaction can be in two cards. #}
+{% macro latest(title, path, rows, today) %}
+<div class="flex items-center justify-between gap-4 mb-1">
+  <h2 class="min-w-0 text-sm text-secondary font-medium">{{ title }}</h2>
+  <a class="shrink-0 py-1 text-sm font-medium text-primary hover:underline" aria-label="See all: {{ title }}" href="{{ path }}">See all</a>
+</div>
+<div class="-mx-2">
+  {% for row in rows.iter() %}
+  <a class="flex items-center gap-3 px-2 py-2.5 rounded-lg text-sm font-medium text-primary hover:bg-container-hover{% if row.entry.excluded %} opacity-50{% endif %}" data-turbo-frame="drawer" href="{{ row.path() }}">
+    <div class="grow min-w-0 space-y-1">
+      <p class="truncate">{{ row.entry.name }}</p>
+      {% if let Some(today) = today %}
+      <p class="truncate text-xs text-secondary font-normal">{{ row.day(today) }}</p>
+      {% else %}
+      <div class="flex items-center gap-1.5 min-w-0 text-xs text-secondary font-normal"><div class="flex shrink-0 max-w-3/4">{% call transactions::row_badge(row) %}{% endcall %}</div><span class="truncate">{{ row.account.name }}</span></div>
+      {% endif %}
+    </div>
+    <p class="shrink-0 whitespace-nowrap{% if row.is_inflow() %} text-green-600{% endif %}">{{ row.amount() }}</p>
+  </a>
+  {% endfor %}
 </div>
 {% endmacro %}

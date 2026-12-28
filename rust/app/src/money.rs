@@ -242,6 +242,15 @@ impl Amount {
         format!("{sign}{}.{:0>width$}", digits / unit, digits % unit)
     }
 
+    /// Like `for_field`, without the cents of whole rupiah.
+    pub fn in_field(self, currency: &Currency) -> String {
+        let text = self.for_field(currency);
+        match text.strip_suffix(".00") {
+            Some(whole) if currency.hides_cents() => whole.to_owned(),
+            _ => text,
+        }
+    }
+
     /// Whether it is 95% to 105% of a positive amount.
     pub fn is_within_5_percent_of(self, other: Self) -> bool {
         let difference = (self - other).abs().0;
@@ -265,6 +274,17 @@ impl Amount {
 
     pub fn format(self, currency: &Currency) -> String {
         self.format_with(currency, currency.precision)
+    }
+
+    /// For pages: like `format`, but whole rupiah are written without cents, because hardly any amount has them.
+    /// Those that do keep them.
+    pub fn shown(self, currency: &Currency) -> String {
+        let (_, digits) = self.rounded(currency.precision);
+        let is_whole = digits.is_multiple_of(10u128.pow(currency.precision));
+        if is_whole && currency.hides_cents() {
+            return self.format_with(currency, 0);
+        }
+        self.format(currency)
     }
 
     pub fn format_with(self, currency: &Currency, precision: u32) -> String {
@@ -395,6 +415,25 @@ impl Currency {
         self.precision
     }
 
+    /// Whether pages leave out cents that are zero.
+    fn hides_cents(&self) -> bool {
+        self.code == "IDR"
+    }
+
+    /// What services/money.js needs to write amounts like `Amount::shown`, as JSON.
+    pub fn for_scripts(&self) -> String {
+        serde_json::json!({
+            "code": self.code,
+            "symbol": self.symbol,
+            "format": self.format,
+            "separator": self.separator,
+            "delimiter": self.delimiter,
+            "precision": self.precision,
+            "hidesCents": self.hides_cents(),
+        })
+        .to_string()
+    }
+
     /// Where the symbol and the number go, the decimal mark and the mark between thousands.
     pub fn marks(&self) -> (&'static str, &'static str, &'static str) {
         (self.format, self.separator, self.delimiter)
@@ -465,6 +504,24 @@ mod tests {
         );
         let dutch = Currency::new("EUR", "nl");
         assert_eq!(stored(12_345_600).format(&dutch), "€ 1.234,56");
+    }
+
+    #[test]
+    fn whole_rupiah_have_no_cents_on_pages() {
+        let shown = |units, code| stored(units).shown(&Currency::new(code, "en"));
+        assert_eq!(shown(280_000_000, "IDR"), "Rp28.000");
+        assert_eq!(shown(-280_000_000, "IDR"), "-Rp28.000");
+        assert_eq!(shown(280_005_000, "IDR"), "Rp28.000,50");
+        assert_eq!(shown(0, "IDR"), "Rp0");
+        // What rounds to whole rupiah is whole.
+        assert_eq!(shown(279_999_999, "IDR"), "Rp28.000");
+        assert_eq!(shown(-49, "IDR"), "Rp0");
+        assert_eq!(shown(280_000_000, "USD"), "$28,000.00");
+
+        let field = |units, code| stored(units).in_field(&Currency::new(code, "en"));
+        assert_eq!(field(280_000_000, "IDR"), "28000");
+        assert_eq!(field(280_005_000, "IDR"), "28000.50");
+        assert_eq!(field(280_000_000, "USD"), "28000.00");
     }
 
     #[test]

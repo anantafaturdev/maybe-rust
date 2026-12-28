@@ -1,5 +1,6 @@
 //! Transactions of all accounts together: finding, adding up, ordering and changing them.
 
+use form_urlencoded::Serializer;
 use jiff::civil::Date;
 use rusqlite::{Connection, OptionalExtension, ToSql, params, params_from_iter};
 
@@ -29,14 +30,14 @@ pub struct Filter {
 }
 
 const SEARCH: &str = "q[search]";
-const START: &str = "q[start_date]";
-const END: &str = "q[end_date]";
+pub const START: &str = "q[start_date]";
+pub const END: &str = "q[end_date]";
 const AMOUNT: &str = "q[amount]";
 const OPERATOR: &str = "q[amount_operator]";
-const TYPES: &str = "q[types][]";
+pub const TYPES: &str = "q[types][]";
 const ACCOUNTS: &str = "q[accounts][]";
 const ACCOUNT_IDS: &str = "q[account_ids][]";
-const CATEGORIES: &str = "q[categories][]";
+pub const CATEGORIES: &str = "q[categories][]";
 const MERCHANTS: &str = "q[merchants][]";
 
 const SINGLE: [&str; 5] = [SEARCH, START, END, AMOUNT, OPERATOR];
@@ -65,6 +66,20 @@ impl Filter {
             filter.fields.retain(|(name, _)| *name != OPERATOR);
         }
         filter
+    }
+
+    /// For links to the list. The names are those of the constants above.
+    pub fn of(fields: Vec<(&'static str, String)>) -> Self {
+        Self { fields }
+    }
+
+    /// The address of the list with this filter.
+    pub fn path(&self) -> String {
+        let mut query = Serializer::new(String::new());
+        format!(
+            "/transactions?{}",
+            query.extend_pairs(self.fields()).finish()
+        )
     }
 
     /// Names of form fields, with their values.
@@ -203,6 +218,14 @@ impl Filter {
 const TABLES: &str =
     "accounts a JOIN entries e ON e.account_id = a.id JOIN transactions t ON t.id = e.entryable_id";
 
+/// How many transactions the list has with this filter.
+pub fn count(db: &Connection, family: Id, filter: &Filter) -> Result<usize> {
+    let (condition, values) = filter.condition(family)?;
+    let sql = format!("SELECT count(*) FROM {TABLES} WHERE {condition}");
+    let count: u32 = db.query_row(&sql, params_from_iter(values), |row| row.get(0))?;
+    Ok(count as usize)
+}
+
 /// Income and expenses are in the currency of the household.
 pub struct Totals {
     pub count: usize,
@@ -313,6 +336,29 @@ pub fn reorder(db: &Connection, family: Id, date: Date, entries: &[Id]) -> Resul
 /// Neither in the future nor so old that it must be a mistake.
 pub fn is_possible(date: Date, today: Date) -> bool {
     date <= today && !valuation::is_too_old(date, today)
+}
+
+/// The category of the latest transaction with this name, to suggest it for a new one. Only looks at categories for
+/// income, or at those for expenses.
+pub fn usual_category(
+    db: &Connection,
+    family: Id,
+    name: &str,
+    is_income: bool,
+) -> Result<Option<Id>> {
+    let found = db
+        .prepare_cached(
+            "SELECT c.id FROM entries e
+             JOIN accounts a ON a.id = e.account_id AND a.family_id = ?1
+             JOIN transactions t ON t.id = e.entryable_id AND e.entryable_type = 'Transaction'
+             JOIN categories c ON c.id = t.category_id AND c.family_id = ?1
+             WHERE lower(e.name) = lower(?2) AND t.kind IN ('standard', 'one_time')
+               AND (c.classification = 'income') = ?3
+             ORDER BY e.date DESC, e.created_at DESC, e.id LIMIT 1",
+        )?
+        .query_row(params![family, name, is_income], |row| row.get(0))
+        .optional()?;
+    Ok(found)
 }
 
 /// Adds a transaction that somebody entered, with a category and notes, and calculates its account again.

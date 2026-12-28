@@ -48,7 +48,7 @@
               <dl class="flex gap-4 items-center text-sm text-primary">
                 <dt class="flex items-center gap-2">{{ line.label }}{% call ui::tooltip() %}{{ line.explanation }}{% endcall %}</dt>
                 <hr class="grow border-dashed {% if line.style == crate::model::activity::Style::End %}border-primary{% else %}border-secondary{% endif %}">
-                <dd{% if line.style == crate::model::activity::Style::Start || line.style == crate::model::activity::Style::End %} class="font-bold"{% else if line.style == crate::model::activity::Style::Subtotal %} class="font-medium"{% endif %}>{{ line.amount.format(currency) }}</dd>
+                <dd{% if line.style == crate::model::activity::Style::Start || line.style == crate::model::activity::Style::End %} class="font-bold"{% else if line.style == crate::model::activity::Style::Subtotal %} class="font-medium"{% endif %}>{{ line.amount.shown(currency) }}</dd>
               </dl>
               {% if line.style == crate::model::activity::Style::Adjustment %}<hr class="border border-primary">{% endif %}
               {% endfor %}

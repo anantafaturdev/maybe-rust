@@ -1,25 +1,44 @@
 {% import "ui.html" as ui %}
 {# What rows, menus and filters of transactions share. #}
-{% macro badge(name, color, icon) %}
-<span class="inline-flex max-w-full items-center gap-1 text-sm font-medium rounded-full px-1.5 py-1 border truncate" style="background-color: color-mix(in oklab, {{ color }} 10%, transparent); border-color: color-mix(in oklab, {{ color }} 10%, transparent); color: {{ color }};">{% if !icon.is_empty() %}{{ crate::web::ui::icon(icon, "w-4 h-4 text-current") }}{% endif %}{{ name }}</span>
+{% macro badge(name, color, icon, is_small = false) %}
+<span class="inline-flex max-w-full min-w-0 items-center gap-1 font-medium rounded-full border {% if is_small %}text-xs px-1.5 py-0.5{% else %}text-sm px-1.5 py-1{% endif %}" style="background-color: color-mix(in oklab, {{ color }} 10%, transparent); border-color: color-mix(in oklab, {{ color }} 10%, transparent); color: {{ color }};">{% if !icon.is_empty() %}{{ crate::web::ui::icon(icon, "w-4 h-4 text-current") }}{% endif %}<span class="truncate">{{ name }}</span></span>
 {% endmacro %}
 
-{% macro category_badge(category) %}
-{% if let Some(category) = category %}{% call badge(category.name, category.color, category.icon) %}{% endcall %}
-{% else %}{% call badge("Uncategorized", "#737373", "circle-dashed") %}{% endcall %}{% endif %}
+{% macro category_badge(category, small = false) %}
+{% if let Some(category) = category %}{% call badge(category.name, category.color, category.icon, small) %}{% endcall %}
+{% else %}{% call badge("Uncategorized", "#737373", "circle-dashed", small) %}{% endcall %}{% endif %}
+{% endmacro %}
+
+{# The category of a row. Most transfers have none, and say what they are. #}
+{% macro row_badge(row) %}
+{% if row.has_menu() %}{% call category_badge(row.category, true) %}{% endcall %}
+{% else if row.kind == "cc_payment" || (row.is_inflow() && row.account.kind.is_liability) %}{% call badge("Payment", "#db5a54", "arrow-right", true) %}{% endcall %}
+{% else %}{% call badge("Transfer", "#444CE7", "arrow-right-left", true) %}{% endcall %}{% endif %}
 {% endmacro %}
 
 {# At the top of the forms for something new. `open` is the name of one of them. #}
 {% macro tabs(open, expense, income) %}
-<fieldset class="bg-surface-inset rounded-lg p-1 grid grid-flow-col justify-stretch gap-x-2">
-  {% call tab("Expense", "circle-minus", expense, open == "Expense") %}{% endcall %}
-  {% call tab("Income", "circle-plus", income, open == "Income") %}{% endcall %}
-  {% call tab("Transfer", "arrow-right-left", "/transfers/new", open == "Transfer") %}{% endcall %}
+<fieldset class="bg-surface-inset rounded-lg p-1 grid grid-cols-3 gap-x-1">
+  {% call tab("Expense", expense, open == "Expense") %}{% endcall %}
+  {% call tab("Income", income, open == "Income") %}{% endcall %}
+  {% call tab("Transfer", "/transfers/new", open == "Transfer") %}{% endcall %}
 </fieldset>
 {% endmacro %}
 
-{% macro tab(text, icon, path, is_open) %}
-<a class="flex px-4 py-1 rounded-lg items-center space-x-2 justify-center text-sm {% if is_open %}bg-container text-primary shadow-sm{% else %}hover:bg-container text-subdued hover:text-primary hover:shadow-sm{% endif %}" data-turbo-frame="modal" href="{{ path }}">{{ crate::web::ui::icon(icon, "w-5 h-5 fg-gray") }}<span>{{ text }}</span></a>
+{% macro tab(text, path, is_open) %}
+<a class="px-2 py-1.5 rounded-md text-center text-sm font-medium {% if is_open %}bg-container text-primary shadow-sm{% else %}hover:bg-container text-subdued hover:text-primary hover:shadow-sm{% endif %}" data-turbo-frame="modal" href="{{ path }}">{{ text }}</a>
+{% endmacro %}
+
+{# Like `ui::choice`, with a few words at the right that say why something is chosen already. The script of the form
+   shows and hides them. #}
+{% macro hinted_choice(id, name, label, options, selected, none, required, hint, is_hinted, target) %}
+<div class="form-field"><div class="form-field__body">
+  <div class="flex items-center justify-between gap-2"><label class="form-field__label" for="{{ id }}">{{ label }}{% if required %}{% call ui::star() %}{% endcall %}{% endif %}</label><span class="text-xs text-secondary{% if !is_hinted %} hidden{% endif %}" data-transaction-form-target="{{ target }}Hint">{{ hint }}</span></div>
+  <select class="form-field__input text-ellipsis" name="{{ name }}" id="{{ id }}" data-transaction-form-target="{{ target }}" data-action="transaction-form#choose"{% if required %} required{% endif %}>
+    <option value="">{{ none }}</option>
+    {% for option in options.iter() %}<option value="{{ option.id }}"{% if option.is_in(selected) %} selected{% endif %}>{{ option.name }}</option>
+    {% endfor %}</select>
+</div></div>
 {% endmacro %}
 
 {# A switch with an explanation, in a form of its own that saves it. #}

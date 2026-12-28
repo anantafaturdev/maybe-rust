@@ -19,7 +19,7 @@
       </div>
       {% else %}
       <div class="w-full h-96">
-        <div data-controller="sankey-chart" data-sankey-chart-data-value='{{ cashflow.json()?|safe }}' data-sankey-chart-currency-symbol-value="{{ cashflow.symbol }}" class="w-full h-full"></div>
+        <div data-controller="sankey-chart" data-sankey-chart-data-value='{{ cashflow.json()?|safe }}' data-sankey-chart-currency-value="{{ cashflow.format }}" class="w-full h-full"></div>
       </div>
       {% endif %}
     </div>

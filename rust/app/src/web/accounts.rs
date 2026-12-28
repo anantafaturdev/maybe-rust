@@ -127,12 +127,12 @@ fn groups(mut accounts: Vec<Account>, locale: &str) -> Vec<Group> {
         }
         let totals: Vec<_> = totals
             .iter()
-            .map(|(currency, sum)| sum.format(currency))
+            .map(|(currency, sum)| sum.shown(currency))
             .collect();
         let balance = |account: Account| {
             let text = account
                 .balance
-                .format(&Currency::new(&account.currency, locale));
+                .shown(&Currency::new(&account.currency, locale));
             (account, text)
         };
         groups.push(Group {
@@ -170,7 +170,7 @@ impl Show<'_> {
             Part::Holdings => account.balance - account.cash,
             Part::Cash => account.cash,
         };
-        amount.format(self.currency)
+        amount.shown(self.currency)
     }
 
     fn tabs(&self) -> &'static [(&'static str, &'static str)] {
@@ -221,7 +221,7 @@ impl Feed<'_> {
             .balance
             .as_ref()
             .map_or(Amount::ZERO, |balance| balance.end);
-        balance.format(self.currency)
+        balance.shown(self.currency)
     }
 
     fn row<'a>(&'a self, entry: &'a Entry) -> Row<'a> {
@@ -241,7 +241,7 @@ impl Row<'_> {
     fn money(&self, amount: impl Borrow<Amount>) -> String {
         amount
             .borrow()
-            .format(&Currency::new(&self.entry.currency, self.locale))
+            .shown(&Currency::new(&self.entry.currency, self.locale))
     }
 }
 
@@ -276,7 +276,7 @@ pub fn show(request: &mut Request, current: &Current) -> Result<Response> {
         let converted = match rate {
             Some(rate) => {
                 let currency = Currency::new(&family.currency, &family.locale);
-                account.balance.times(rate)?.format(&currency)
+                account.balance.times(rate)?.shown(&currency)
             }
             None => String::new(),
         };
@@ -313,7 +313,7 @@ fn cards(db: &Connection, account: &Account, currency: &Currency) -> Result<Vec<
         },
     };
     let details = Details::load(db, account.kind, account.detail)?;
-    let money = |amount: Amount| amount.format(currency);
+    let money = |amount: Amount| amount.shown(currency);
     let known_money = |column| details.amount(column).map(money).unwrap_or_default();
     let percent = |column, decimals: u32| {
         let number = details.amount(column).map(|n| n.to_f64());

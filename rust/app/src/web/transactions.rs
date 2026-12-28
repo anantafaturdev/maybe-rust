@@ -59,6 +59,8 @@ struct Index<'a> {
     totals: Totals,
     /// The totals are about this month so far, not about the whole list.
     is_month_to_date: bool,
+    /// The count makes room for the card of the AI, on the list without filters.
+    has_insight: bool,
     /// Of the household, for the totals.
     currency: Currency,
     days: Vec<Day<'a>>,
@@ -289,6 +291,7 @@ pub fn index(request: &mut Request, current: &Current) -> Result<Response> {
             filter: &filter,
             totals,
             is_month_to_date: month.is_some(),
+            has_insight: filter.is_empty() && request.app.ai.is_some() && current.user.ai_enabled,
             currency: Currency::new(&family.currency, &family.locale),
             days: days(&entries, &accounts, &family.locale, family.today()),
             accounts: &accounts,

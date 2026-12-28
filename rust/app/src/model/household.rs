@@ -21,6 +21,7 @@ pub fn reset(db: &Connection, family: Id) -> Result<Vec<String>> {
             OR category_id IN (SELECT id FROM categories WHERE family_id = ?1)",
         "DELETE FROM budgets WHERE family_id = ?1",
         "DELETE FROM app_bills WHERE family_id = ?1",
+        "DELETE FROM app_insights WHERE family_id = ?1",
         "DELETE FROM app_bill_refusals WHERE family_id = ?1",
         "DELETE FROM categories WHERE family_id = ?1",
         "DELETE FROM taggings WHERE tag_id IN (SELECT id FROM tags WHERE family_id = ?1)",

@@ -273,3 +273,86 @@ fn the_fallback_model_can_be_at_another_service() {
         .collect();
     assert_eq!(fallback, [json!("test-fallback"), json!("test-fallback")]);
 }
+
+/// Eight coffees today, which make a habit worth a card.
+fn coffees() -> String {
+    let one = |id: u32| {
+        format!(
+            "INSERT INTO transactions (id, kind, created_at, updated_at)
+             VALUES (unhex(printf('%032x', {id})), 'standard', '', '');
+             INSERT INTO entries (id, account_id, entryable_type, entryable_id, amount, currency, date, name, created_at, updated_at)
+             VALUES (unhex(printf('%032x', {id})), unhex(printf('%032x', 20)), 'Transaction', unhex(printf('%032x', {id})),
+               30000, 'USD', date('now'), 'Coffee', '', '');"
+        )
+    };
+    (200..208).map(one).collect()
+}
+
+fn sentence(text: &str) -> Answer {
+    let written = json!({ "sentence": text }).to_string();
+    let message =
+        json!({ "type": "message", "content": [{ "type": "output_text", "text": written }] });
+    let answer = json!({ "output": [message] });
+    (200, "application/json", answer.to_string())
+}
+
+fn insight_of(name: &str, written: &'static str) -> (Server, Receiver<(String, Value)>) {
+    let (address, asked) = fake_ai_server(move |_, _| sentence(written));
+    let sql = format!(
+        "{PEOPLE}{ACCOUNTS}{TRANSACTIONS}{}UPDATE users SET ai_enabled = 1;",
+        coffees()
+    );
+    (Server::start_with(name, &sql, settings(address)), asked)
+}
+
+#[test]
+fn a_card_tells_one_thing_about_this_month() {
+    let written = "Coffee again: 8 times this month, $24.00 altogether.";
+    let (server, asked) = insight_of("insight", written);
+    let mut browser = server.signed_in("admin@one.test");
+    let page = browser.get("/transactions").body;
+    assert!(page.contains(r#"src="/transactions/insight""#));
+    assert!(page.contains(r#"<span id="total-transactions">8</span> transactions this month"#));
+    let frame = "Turbo-Frame: insight\r\n";
+    let card = browser.send("GET", "/transactions/insight", frame, "").body;
+    assert!(
+        card.contains("Coffee again: 8 times this month, <b>$24.00</b> altogether."),
+        "{card}"
+    );
+    assert!(card.contains("Ask more"));
+    let (path, question) = asked.try_recv().unwrap();
+    assert_eq!(path, "/v1/responses");
+    assert_eq!(question["model"], "test-fast");
+    // The same facts are not asked about again.
+    browser.send("GET", "/transactions/insight", frame, "");
+    assert!(asked.try_recv().is_err());
+
+    // With a filter the count is back, and so it is without consent.
+    let filtered = browser.get("/transactions?q[search]=Coffee").body;
+    assert!(!filtered.contains("/transactions/insight"));
+    server.execute("UPDATE users SET ai_enabled = 0");
+    let page = browser.get("/transactions?clear_filters=true").body;
+    assert!(!page.contains("/transactions/insight"));
+    let answer = browser.send("GET", "/transactions/insight", frame, "");
+    assert_eq!(answer.location, "/transactions");
+    assert!(asked.try_recv().is_err());
+}
+
+#[test]
+fn a_card_does_not_show_numbers_that_the_ai_made_up() {
+    let (server, _asked) = insight_of("insight-wrong", "You spent $99.00 on coffee.");
+    let mut browser = server.signed_in("admin@one.test");
+    let card = browser
+        .send(
+            "GET",
+            "/transactions/insight",
+            "Turbo-Frame: insight\r\n",
+            "",
+        )
+        .body;
+    assert!(
+        card.contains("You paid Coffee 8 times this month, <b>$24.00</b> in total."),
+        "{card}"
+    );
+    assert!(!card.contains("$99.00"));
+}

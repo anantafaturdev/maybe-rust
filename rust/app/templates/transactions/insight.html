@@ -1,0 +1,12 @@
+<turbo-frame id="insight" class="block">
+  <p class="flex items-center gap-1.5 text-sm font-medium {{ color }}">{{ crate::web::ui::icon("sparkles", "w-4 h-4 text-current") }} {{ label }}</p>
+  <p class="text-sm text-primary mt-1.5" id="insight-text">{{ before }}<b>{{ amount }}</b>{{ after }}</p>
+  {% if is_about_bills %}
+  <a class="inline-block mt-2 py-1 text-xs font-medium {{ color }} hover:underline" data-turbo-frame="_top" href="/bills">View bills &rarr;</a>
+  {% elif let Some(question) = question %}
+  <form class="mt-2" action="/chats" method="post" data-turbo-frame="_top"><input type="hidden" name="chat[content]" value="{{ question }}"><button class="py-1 text-xs font-medium cursor-pointer {{ color }} hover:underline">Ask more &rarr;</button></form>
+  {% else %}
+  {# Keeps the text clear of the count in the corner. #}
+  <div class="h-6"></div>
+  {% endif %}
+</turbo-frame>

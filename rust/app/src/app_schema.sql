@@ -283,3 +283,13 @@ CREATE TABLE IF NOT EXISTS app_share_prices (
 -- These ran every six hours before. The number of a day is far smaller than that of six hours, so without this they
 -- would never run again.
 DELETE FROM app_schedules WHERE name IN ('bitcoin_wallets', 'pluang') AND slot > 50000;
+
+-- What the AI wrote for the card above the list of transactions, so that it is only asked once about the same facts.
+CREATE TABLE IF NOT EXISTS app_insights (
+  family_id BLOB NOT NULL,
+  -- What was sent to the AI.
+  facts TEXT NOT NULL,
+  sentence TEXT NOT NULL,
+  created_at TEXT NOT NULL,
+  PRIMARY KEY (family_id, facts)
+) STRICT;

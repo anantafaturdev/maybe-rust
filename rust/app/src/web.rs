@@ -17,6 +17,7 @@ mod dashboard;
 mod enrich_job;
 mod files;
 mod gmail_job;
+mod insight;
 mod invitations;
 mod layout;
 mod limits;
@@ -454,6 +455,7 @@ fn transaction_routes() -> Router<Arc<App>> {
             "/transactions/suggestion",
             on(GET, SignedIn(transaction_form::suggest)),
         )
+        .route("/transactions/insight", on(GET, Outside(insight::show)))
         .route(
             "/transactions/reorder",
             on(POST, SignedIn(transactions::reorder)),

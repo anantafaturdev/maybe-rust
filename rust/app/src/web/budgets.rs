@@ -338,8 +338,8 @@ pub fn edit(request: &mut Request, current: &Current) -> Result<Response> {
         steps: Steps::new(budget),
         spending: filled(budget.planned),
         income: filled(budget.expected),
-        suggested_income: suggestion("budget_expected_income", budget.usual_income.median),
-        suggested_spending: suggestion("budget_budgeted_spending", budget.usual_spending.median),
+        suggested_income: suggestion("budget_expected_income", budget.usual_income),
+        suggested_spending: suggestion("budget_budgeted_spending", budget.usual_spending),
         view,
     })
 }
@@ -390,8 +390,29 @@ pub fn categories(request: &mut Request, current: &Current) -> Result<Response> 
     })
 }
 
+/// All categories without a budget get what they usually need.
+pub fn use_averages(request: &mut Request, current: &Current) -> Result<Response> {
+    let done = request.app.db.write(|db| {
+        let Some(view) = open(db, request, &current.family)? else {
+            return Ok(None);
+        };
+        let count = view.budget.plan_all_usual(db)?;
+        Ok(Some((view.budget.categories_path(), count)))
+    })?;
+    let Some((path, count)) = done else {
+        return missing(request, current);
+    };
+    match count {
+        0 => request.notice("No empty category has a monthly average"),
+        1 => request.notice("1 category got its monthly average"),
+        _ => request.notice(&format!("{count} categories got their monthly average")),
+    }
+    redirect(&path)
+}
+
 pub fn update_category(request: &mut Request, current: &Current) -> Result<Response> {
     let key = request.text("id");
+    let is_usual = request.text("average") == "1";
     let text = request.text("budget_category[budgeted_spending]");
     let amount = if text.trim().is_empty() {
         Some(Amount::ZERO)
@@ -409,13 +430,19 @@ pub fn update_category(request: &mut Request, current: &Current) -> Result<Respo
         let (Some(id), Some(category), parent) = (part.id, part.category, part.parent) else {
             return Ok(None);
         };
-        if let Some(amount) = amount.filter(|amount| *amount >= Amount::ZERO) {
+        if is_usual {
+            view.budget.plan_usual(db, part)?;
+        } else if let Some(amount) = amount.filter(|amount| *amount >= Amount::ZERO) {
             view.budget.plan_part(db, id, amount)?;
         }
         // Siblings of a subcategory, or the subcategories of a category.
         let others = parts.iter().filter(|other| match parent {
-            Some(parent) => other.parent == Some(parent) && other.id != Some(id),
-            None => other.parent == Some(category),
+            Some(parent) if other.id != Some(id) => {
+                other.parent == Some(parent) || is_usual && other.category == Some(parent)
+            }
+            Some(_) => is_usual,
+            // The field of the category itself has what was typed, but not its average.
+            None => other.parent == Some(category) || is_usual && other.id == Some(id),
         });
         let others: Vec<Id> = others.filter_map(|other| other.id).collect();
         let Some(view) = open(db, request, &current.family)? else {

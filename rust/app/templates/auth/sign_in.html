@@ -1,25 +1,17 @@
 {% extends "layouts/auth.html" %}
 {% import "ui.html" as ui %}
-{% block title %}Sign in to your account{% endblock %}
-{% block links %}
-<div class="space-y-3 md:hidden w-full my-4">
-  <div class="bg-surface-inset rounded-lg p-1 flex">
-    <a class="w-1/2 px-2 py-1 rounded-md text-sm text-center font-medium bg-surface shadow-sm text-primary" href="/sessions/new">Sign in</a>
-    <a class="w-1/2 px-2 py-1 rounded-md text-sm text-center font-medium text-secondary" href="/registration/new">Create account</a>
-  </div>
-</div>
-<p class="text-sm text-center hidden md:block">
-  <span class="text-secondary">New to Maybe?</span> <a class="font-medium text-primary hover:underline transition" href="/registration/new">Create account</a>
-</p>
-{% endblock %}
+{% import "auth/parts.html" as parts %}
+{% block title %}Sign in{% endblock %}
+{% block art %}[@media(max-height:639px)]:max-lg:hidden{% endblock %}
 {% block content %}
-<form class="space-y-4" data-turbo="false" action="/sessions" method="post">
+<form class="space-y-3" data-turbo="false" action="/sessions" method="post">
+  {% call ui::error(problem) %}{% endcall %}
   {% call ui::field("email", "email", "email", "Email address", email, true, "autocomplete='email' placeholder='you@example.com'") %}{% endcall %}
-  {% call ui::field("password", "password", "password", "Password", "", true, "autocomplete='current-password' placeholder='Enter your password'") %}{% endcall %}
-  {% call ui::submit("Log in") %}{% endcall %}
+  {% call parts::password("password", "password", "Password", "autocomplete='current-password' placeholder='Enter your password'") %}{% endcall %}
+  {% call parts::submit("Log in") %}{% endcall %}
 </form>
-
-<div class="mt-6 text-center">
-  <a class="font-medium text-sm text-primary hover:underline transition" href="/password_reset/new">Forgot your password?</a>
-</div>
+{% endblock %}
+{% block below %}
+<p><a class="inline-block px-3 py-2.5 text-sm font-medium text-secondary hover:text-primary" href="/password_reset/new">Forgot your password?</a></p>
+{% call parts::other("New to Maybe?", "Create account", "/registration/new") %}{% endcall %}
 {% endblock %}

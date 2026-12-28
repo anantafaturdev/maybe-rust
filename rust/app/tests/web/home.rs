@@ -180,6 +180,97 @@ fn what_is_left_of_the_budget() {
 }
 
 #[test]
+fn averages_as_budgets() {
+    let under = |id, above| {
+        let change = format!("parent_id = unhex(printf('%032x', {above}))");
+        set(id, "categories", &change)
+    };
+    let sql = [
+        category(60, "Food", ""),
+        category(61, "Coffee", ""),
+        category(62, "Snacks", ""),
+        category(63, "Housing", ""),
+        category(64, "Unused", ""),
+        under(61, 60),
+        under(62, 60),
+        spend(100, 20, 300, LAST_MONTH, "Groceries"),
+        in_category(100, 60),
+        spend(101, 20, 90, LAST_MONTH, "Latte"),
+        in_category(101, 61),
+        spend(102, 20, 60, LAST_MONTH, "Chips"),
+        in_category(102, 62),
+        spend(103, 20, 500, LAST_MONTH, "House"),
+        in_category(103, 63),
+        spend(
+            104,
+            20,
+            1000,
+            "date('now', 'start of month', '-3 months')",
+            "House",
+        ),
+        in_category(104, 63),
+        // Too old, and too new.
+        spend(
+            105,
+            20,
+            9000,
+            "date('now', 'start of month', '-4 months')",
+            "House",
+        ),
+        in_category(105, 63),
+        spend(106, 20, 8000, THIS_MONTH, "House"),
+        in_category(106, 63),
+    ];
+    let server = start("home-averages", &sql.concat());
+    let mut browser = server.signed_in("admin@one.test");
+    let path = format!("/budgets/{}/budget_categories", month_name(today(None)));
+    let page = browser.get(&path).body;
+    // A category shows what it needs with its subcategories.
+    assert!(page.contains("Use $150 for Food") && page.contains("Use $30 for Coffee"));
+    assert!(page.contains("Use $500 for Housing"));
+    assert!(!page.contains("Use $0"));
+
+    let planned = |name: &str| {
+        server.value(&format!(
+            "SELECT b.budgeted_spending / 10000 FROM budget_categories b JOIN categories c ON c.id = b.category_id
+             WHERE c.name = '{name}'"
+        ))
+    };
+    let all = || ["Food", "Coffee", "Snacks", "Housing", "Unused"].map(planned);
+    let id = |name: &str| {
+        let form = page
+            .split("id=\"form_budget_category_")
+            .find(|part| part.contains(&format!(" for {name}\"")));
+        form.unwrap().split('"').next().unwrap().to_owned()
+    };
+    let average = [("_method", "patch"), ("average", "1")];
+    // The category above gets as much as its subcategories need, but never less than it had.
+    browser.post(&format!("{path}/{}", id("Coffee")), &average);
+    assert_eq!(all(), [30, 30, 0, 0, 0]);
+    browser.post(&format!("{path}/{}", id("Food")), &average);
+    browser.post(&format!("{path}/{}", id("Snacks")), &average);
+    assert_eq!(all(), [150, 30, 20, 0, 0]);
+
+    // What has a budget keeps it.
+    let typed = [
+        ("_method", "patch"),
+        ("budget_category[budgeted_spending]", "70"),
+    ];
+    browser.post(&format!("{path}/{}", id("Food")), &typed);
+    assert_eq!(browser.post(&path, &[]).status, 303);
+    assert_eq!(all(), [70, 30, 20, 500, 0]);
+    server.execute("UPDATE budget_categories SET budgeted_spending = 0");
+    browser.post(&format!("{path}/{}", id("Coffee")), &typed);
+    browser.post(&path, &[]);
+    assert_eq!(all(), [190, 70, 20, 500, 0]);
+
+    // Nobody else can change it.
+    let mut other = server.signed_in("admin@two.test");
+    other.post(&format!("{path}/{}", id("Housing")), &typed);
+    assert_eq!(planned("Housing"), 500);
+}
+
+#[test]
 fn what_needs_a_category_is_what_the_filter_finds() {
     let mut sql = category(60, "Food", "");
     for (id, name) in (100..).zip(["One", "Two", "Three", "Four", "Five", "<Six>"]) {

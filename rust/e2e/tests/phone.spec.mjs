@@ -478,3 +478,65 @@ test("several are added in a row, and often added ones with a tap", async ({ pho
   await page.locator("#phone-selection-bar").getByRole("button", { name: "Delete" }).tap();
   await expectMessage(page, "3 transactions deleted", () => confirm(page));
 });
+
+test("the average of the last months becomes the budget", async ({ browser }) => {
+  // With its own household, because the other tests count what was spent.
+  const context = await browser.newContext({ baseURL: process.env.BASE_URL, viewport: { width: 360, height: 800 }, isMobile: true, hasTouch: true });
+  const page = await context.newPage();
+  await register(page, { currency: "IDR" });
+  await page.request.post("/categories/bootstrap", { maxRedirects: 0 });
+  await page.request.post("/depositories", { form: { "account[name]": "BCA", "account[balance]": 9000000, "account[currency]": "IDR", "account[accountable_type]": "" }, maxRedirects: 0 });
+  await page.goto("/transactions/new");
+  const parent = await page.locator("#entry_category_id option").filter({ hasText: "Food & Drink" }).first().getAttribute("value");
+  await page.request.post("/categories", { form: { "category[name]": "Makan siang di kantor", "category[color]": "#eb5429", "category[lucide_icon]": "utensils", "category[classification]": "expense", "category[parent_id]": parent }, maxRedirects: 0 });
+  await page.goto("/transactions/new");
+  const option = (id, text) => page.locator(`#${id} option`).filter({ hasText: text }).first().getAttribute("value");
+  const [account, lunch, food, shopping] = [await option("entry_account_id", "BCA"), await option("entry_category_id", "Makan siang"), await option("entry_category_id", "Food & Drink"), await option("entry_category_id", "Shopping")];
+  const today = new Date();
+  const lastMonth = new Date(Date.UTC(today.getUTCFullYear(), today.getUTCMonth() - 1, 15)).toISOString().slice(0, 10);
+  for (const [name, amount, category] of [["Makan", 1500000, food], ["Nasi", 12500000, lunch], ["Baju", 400000, shopping]]) {
+    const form = { "entry[nature]": "outflow", "entry[name]": name, "entry[amount]": amount, "entry[category_id]": category, "entry[date]": lastMonth, "entry[account_id]": account };
+    expect((await page.request.post("/transactions", { form, maxRedirects: 0 })).status()).toBe(303);
+  }
+  await page.goto("/budgets");
+  const budget = new URL(page.url()).pathname;
+  await page.request.post(budget, { form: { _method: "patch", "budget[budgeted_spending]": 28000000, "budget[expected_income]": 50000000 }, maxRedirects: 0 });
+  await page.goto(`${budget}/budget_categories`);
+  const field = (name) => page.getByLabel(`Budget for ${name}`, { exact: true });
+
+  // The amounts are in one column, next to the colors of the categories.
+  const columns = await page.locator("[id^=form_budget_category_]").evaluateAll((rows) => rows.map((row) => [Math.round(row.querySelector("input[type=number]").getBoundingClientRect().right), row.firstElementChild.getBoundingClientRect().width]));
+  expect(new Set(columns.map(String)).size, JSON.stringify(columns)).toBe(1);
+  expect(columns[0][1]).toBe(4);
+
+  // With its subcategory.
+  await page.getByRole("button", { name: /^Use .* for Food & Drink$/ }).tap();
+  await expect(field("Food & Drink")).toHaveValue("14000000");
+  await expect(page.locator("#allocation_progress_budget")).toContainText("50% set");
+  await expect(field("Shopping")).toHaveValue("0");
+
+  await expectMessage(page, "1 category got its monthly average", () => page.getByRole("button", { name: "Fill empty budgets with the averages" }).tap());
+  await expect(field("Shopping")).toHaveValue("400000");
+  await expect(field("Food & Drink")).toHaveValue("14000000");
+  expect(await misfits(page)).toEqual([]);
+  await context.close();
+});
+
+test("the keyboard does not cover the sign-in form", async ({ browser }) => {
+  const context = await browser.newContext({ baseURL: process.env.BASE_URL, viewport: { width: 360, height: 730 }, isMobile: true, hasTouch: true });
+  const page = await context.newPage();
+  await page.goto("/sessions/new");
+  await expect(page.locator("meta[name=viewport]")).toHaveAttribute("content", /interactive-widget=resizes-content/);
+  // What a browser does with that when the keyboard opens: the page gets lower.
+  await page.getByLabel(label("Email address")).tap();
+  await page.setViewportSize({ width: 360, height: 390 });
+  await page.getByLabel(label("Email address")).fill("somebody@example.com");
+  for (const part of [page.getByLabel(label("Email address")), page.getByLabel(label("Password")), page.getByRole("button", { name: "Log in" })]) {
+    await expect(part).toBeInViewport({ ratio: 1 });
+  }
+  await page.getByLabel(label("Password")).fill("wrong");
+  await page.getByRole("button", { name: "Log in" }).tap();
+  await expect(page.getByText("Invalid email or password.")).toBeInViewport();
+  await expect(page.getByRole("button", { name: "Log in" })).toBeInViewport({ ratio: 1 });
+  await context.close();
+});

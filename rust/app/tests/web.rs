@@ -786,7 +786,7 @@ fn signing_up() {
         browser
             .get("/registration/new")
             .body
-            .contains("Welcome to Self Hosted Maybe!")
+            .contains("The first account manages this app")
     );
 
     let sign_up = |email: &str, password: &str, code: &str| {

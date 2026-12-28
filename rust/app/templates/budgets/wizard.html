@@ -23,7 +23,7 @@
     </nav>
     <a class="inline-flex items-center justify-center w-9 h-9 rounded-lg hover:bg-gray-100 theme-dark:hover:bg-gray-700" aria-label="Close" href="{{ view.budget.path() }}">{{ crate::web::ui::icon("x", "w-5 h-5 fg-gray") }}</a>
   </header>
-  <main class="grow px-8 pt-12 pb-32 overflow-y-auto">
+  <main class="grow px-4 lg:px-8 pt-6 lg:pt-12 pb-32 overflow-y-auto">
     {% block content %}{% endblock %}
   </main>
 </div>

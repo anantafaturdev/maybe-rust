@@ -129,7 +129,7 @@
   {% endif %}
   <div class="min-w-0">
     <p class="text-sm font-medium text-primary truncate">{{ part.name }}</p>
-    {% if !self.view.budget.is_planned() %}<p class="text-xs lg:text-sm text-secondary font-medium whitespace-nowrap">{{ self.view.money(part.usual.median) }} avg</p>
+    {% if !self.view.budget.is_planned() %}<p class="text-xs lg:text-sm text-secondary font-medium whitespace-nowrap">{{ self.view.whole(self.view.budget.usual_for(part)) }} avg</p>
     {% else if self.view.is_negative(part.left()) %}<p class="text-xs lg:text-sm font-medium text-red-500 whitespace-nowrap">{{ self.view.positive(part.left()) }} over</p>
     {% else if part.left().is_zero() && self.view.is_positive(part.planned) %}<p class="text-xs lg:text-sm font-medium text-orange-500 whitespace-nowrap">{{ self.view.money(part.left()) }} left</p>
     {% else %}<p class="text-xs lg:text-sm text-secondary font-medium whitespace-nowrap">{{ self.view.money(part.left()) }} left</p>{% endif %}

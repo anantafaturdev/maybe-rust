@@ -16,7 +16,7 @@
         {{ crate::web::ui::icon("sparkles", "w-5 h-5 fg-gray shrink-0") }}
         <div class="space-y-1 text-sm grow">
           <h4 class="text-primary">Autosuggest income &amp; spending budget</h4>
-          <p class="text-secondary">This will be based on transaction history. Verify before continuing.</p>
+          <p class="text-secondary">This is the average of the 3 months before. Verify before continuing.</p>
         </div>
         <div class="relative inline-block select-none">
           <input type="checkbox" id="auto_fill" class="sr-only peer" aria-label="Autosuggest" data-action="change->budget-form#toggleAutoFill" data-budget-form-income-param="{{ suggested_income }}" data-budget-form-spending-param="{{ suggested_spending }}">

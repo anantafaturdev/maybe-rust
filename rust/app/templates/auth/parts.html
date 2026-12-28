@@ -1,0 +1,26 @@
+{% import "ui.html" as ui %}
+{# What the signed-out pages share. #}
+
+{# With a button that shows what was typed. #}
+{% macro password(id, name, label, more) %}
+<div data-controller="password-visibility" class="relative">
+  {% call ui::field(id, name, "password", label, "", true, format!("{more} style='padding-right: 2.5rem' data-password-visibility-target='input'")) %}{% endcall %}
+  <button type="button" aria-label="Show what is typed" class="absolute right-1 inset-y-0 w-11 flex items-center justify-center rounded-lg" data-action="password-visibility#toggle">
+    <span data-password-visibility-target="showIcon">{{ crate::web::ui::icon("eye", "w-5 h-5 fg-gray") }}</span>
+    <span class="hidden" data-password-visibility-target="hideIcon">{{ crate::web::ui::icon("eye-off", "w-5 h-5 fg-gray") }}</span>
+  </button>
+</div>
+{% endmacro %}
+
+{% macro submit(text) %}
+<button class="w-full rounded-lg px-3 py-2.5 text-sm font-medium text-inverse bg-inverse hover:bg-inverse-hover disabled:bg-gray-500 theme-dark:disabled:bg-gray-400" data-turbo-submits-with="One moment…">{{ text }}</button>
+{% endmacro %}
+
+{% macro back() %}
+<p><a class="inline-flex items-center gap-1.5 px-3 py-2.5 text-sm font-medium text-secondary hover:text-primary" href="/sessions/new">{{ crate::web::ui::icon("arrow-left", "w-4 h-4 text-current") }} Back to sign in</a></p>
+{% endmacro %}
+
+{# To the other one of the two pages for people without a session. #}
+{% macro other(question, text, address) %}
+<p class="text-sm text-secondary">{{ question }} <a class="inline-block py-2.5 font-medium text-primary hover:underline" href="{{ address }}">{{ text }}</a></p>
+{% endmacro %}

@@ -11,7 +11,7 @@ use super::cashflow::{Cashflow, Total};
 use super::family::Family;
 use super::period::Period;
 use super::transaction::UNCATEGORIZED;
-use super::typical_month::{Months, Typical};
+use super::typical_month::Months;
 use super::{label, now, to_date};
 use crate::error::Result;
 use crate::id::Id;
@@ -30,9 +30,9 @@ pub struct Budget {
     /// By name, each one followed by its subcategories.
     pub parts: Vec<Part>,
     pub actual: Cashflow,
-    /// All categories together.
-    pub usual_income: Typical,
-    pub usual_spending: Typical,
+    /// All categories together, in a month before this one.
+    pub usual_income: Amount,
+    pub usual_spending: Amount,
 }
 
 /// The part of a budget for one category, or for everything without one.
@@ -49,7 +49,7 @@ pub struct Part {
     /// With subcategories.
     pub spent: Amount,
     /// Without subcategories.
-    pub usual: Typical,
+    pub usual: Amount,
 }
 
 /// The months that can have a budget: from the first transaction, but at least two years, until now.
@@ -181,7 +181,8 @@ impl Budget {
         )?;
 
         let actual = Cashflow::load(db, family, &period)?;
-        let usual = Months::load(db, family)?;
+        let months = Months::load(db, family)?;
+        let usual = months.before(start);
         let mut categories = label::categories(db, family.id)?;
         categories.retain(|category| !category.is_income);
         let mut statement = db.prepare(
@@ -344,6 +345,67 @@ impl Budget {
             .filter(|other| other.parent == Some(parent) && other.id != part.id);
         let left = with_parent?.planned - others.map(|other| other.planned).sum();
         Some(left.max(Amount::ZERO))
+    }
+
+    /// What a category usually needs, in whole units: with its subcategories, because its budget has theirs in it.
+    pub fn usual_for(&self, part: &Part) -> Amount {
+        let own = part.usual;
+        own + self.children(part).map(|child| child.usual).sum()
+    }
+
+    fn children(&self, part: &Part) -> impl Iterator<Item = &Part> {
+        let parent = part.category;
+        let parts = self.categories().iter();
+        parts.filter(move |other| other.parent.is_some() && other.parent == parent)
+    }
+
+    /// Gives a category what it usually needs. If it is a subcategory, the category above it gets more if it has
+    /// too little for all of its subcategories.
+    pub fn plan_usual(&self, db: &Connection, part: &Part) -> Result<()> {
+        let amount = self.usual_for(part);
+        if let Some(id) = part.id {
+            self.plan_part(db, id, amount)?;
+        }
+        let mut parts = self.categories().iter();
+        let Some(above) =
+            parts.find(|other| part.parent.is_some() && other.category == part.parent)
+        else {
+            return Ok(());
+        };
+        let others = self.children(above).filter(|other| other.id != part.id);
+        let needed = amount + others.map(|other| other.planned).sum();
+        match above.id {
+            Some(id) if above.planned < needed => self.plan_part(db, id, needed),
+            _ => Ok(()),
+        }
+    }
+
+    /// Gives what they usually need to all categories that have no budget yet, and says to how many. Nothing
+    /// changes below a category that has one, because its subcategories could become too large for it.
+    pub fn plan_all_usual(&self, db: &Connection) -> Result<usize> {
+        let mut count = 0;
+        let mut plan = |part: &Part, amount: Amount| match part.id {
+            Some(id) if amount > Amount::ZERO => {
+                count += 1;
+                self.plan_part(db, id, amount)
+            }
+            _ => Ok(()),
+        };
+        let parts = self.categories().iter();
+        for part in parts.filter(|part| part.parent.is_none() && part.planned.is_zero()) {
+            let mut amount = part.usual;
+            for child in self.children(part) {
+                if child.planned.is_zero() {
+                    let usual = self.usual_for(child);
+                    plan(child, usual)?;
+                    amount = amount + usual;
+                } else {
+                    amount = amount + child.planned;
+                }
+            }
+            plan(part, amount)?;
+        }
+        Ok(count)
     }
 
     pub fn plan(&self, db: &Connection, spending: Amount, income: Amount) -> Result<()> {

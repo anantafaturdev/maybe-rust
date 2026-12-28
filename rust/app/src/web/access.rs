@@ -38,6 +38,8 @@ struct Missing;
 struct SignIn<'a> {
     page: Page<'a>,
     email: &'a str,
+    /// Next to the form, not a message at the top of the page.
+    problem: &'a str,
 }
 
 #[derive(Template)]
@@ -75,7 +77,11 @@ pub fn missing(_: &mut Request, _: &Current) -> Result<Response> {
 
 pub fn sign_in_page(request: &mut Request) -> Result<Response> {
     let page = request.page(None);
-    show(&SignIn { page, email: "" })
+    show(&SignIn {
+        page,
+        email: "",
+        problem: "",
+    })
 }
 
 /// Runs for one request at a time, so that nobody gets more guesses by sending them all at once.
@@ -108,10 +114,10 @@ pub fn sign_in(request: &mut Request) -> Result<Response> {
             for key in &counters {
                 app.limits.hit(key, WRONG_PASSWORDS, MINUTE, time);
             }
-            request.alert_now("Invalid email or password.");
             show_problems(&SignIn {
                 page: request.page(None),
                 email: request.text("email"),
+                problem: "Invalid email or password.",
             })
         }
     }
@@ -119,12 +125,12 @@ pub fn sign_in(request: &mut Request) -> Result<Response> {
 
 /// The sign-in page again, for somebody who guessed too often.
 pub fn refuse(request: &mut Request, why: &str) -> Result<Response> {
-    request.alert_now(why);
     show_with(
         StatusCode::TOO_MANY_REQUESTS,
         &SignIn {
             page: request.page(None),
             email: request.text("email"),
+            problem: why,
         },
     )
 }

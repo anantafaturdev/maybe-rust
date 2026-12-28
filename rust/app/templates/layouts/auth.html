@@ -1,23 +1,35 @@
 {% extends "layouts/base.html" %}
 {% import "ui.html" as ui %}
+{# The top of these pages is dark on phones, so the bar of the phone above it is too. #}
+{% block theme_color %}#171717{% endblock %}
+{# The keyboard of a phone makes the page lower, instead of covering the button below the fields. #}
+{% block viewport %}, interactive-widget=resizes-content{% endblock %}
 {% block body %}
-<div class="flex flex-col h-full">
-  <div class="flex flex-col h-full px-6 py-12 bg-surface">
-    <div class="grow flex flex-col justify-center">
-      <div class="sm:mx-auto sm:w-full sm:max-w-md">
-        <div class="flex justify-center mt-2 md:mb-6">
-          <img class="w-16 mb-6" src="{{ page.assets.url("logo-color.png") }}" alt="">
-        </div>
-        <div class="space-y-2">
-          <h2 class="text-3xl font-medium text-primary text-center">{% block title %}{% endblock %}</h2>
-          {% block links %}{% endblock %}
-        </div>
+{# Scrolls by itself, because the page does not on phones. What is above the form gets small next to a keyboard. #}
+<div class="h-full overflow-y-auto bg-gray-900 theme-dark:bg-black lg:bg-surface theme-dark:lg:bg-surface">
+  <div class="min-h-full flex flex-col lg:flex-row lg:p-4">
+    <div class="grow lg:flex-1 flex flex-col justify-between gap-6 px-6 pt-[calc(env(safe-area-inset-top)+2.5rem)] [@media(max-height:519px)]:max-lg:pt-[calc(env(safe-area-inset-top)+1rem)] lg:p-12 lg:rounded-2xl lg:bg-gray-900">
+      <div class="space-y-4 lg:space-y-6 pb-6 [@media(max-height:519px)]:max-lg:pb-4">
+        <img class="h-8 lg:h-9" src="{{ page.assets.url("logomark-color.svg") }}" alt="Maybe">
+        <p class="[@media(max-height:519px)]:max-lg:hidden text-2xl lg:text-3xl font-medium text-white">Your money, in one place</p>
       </div>
-      <div class="mt-0 md:mt-8 sm:mx-auto sm:w-full sm:max-w-lg">
-        {% block content %}{% endblock %}
+      {# Only for decoration. Pages with a long form leave it out on phones, and so do low screens. #}
+      <div class="{% block art %}max-lg:hidden{% endblock %} flex items-end gap-2.5 lg:gap-4 h-24 lg:h-52" aria-hidden="true">
+        {% for height in [38, 55, 44, 70, 58, 82, 66, 96] %}
+        <div class="flex-1 rounded-t-md {% if loop.last %}bg-green-500{% else %}bg-white/12{% endif %}" style="height: {{ height }}%"></div>
+        {% endfor %}
       </div>
     </div>
-    {% include "layouts/footer.html" %}
+    <main class="lg:flex-1 flex justify-center lg:items-center bg-container lg:bg-transparent rounded-t-[20px] px-4 pt-6 pb-[calc(env(safe-area-inset-bottom)+1rem)]">
+      <div class="w-full max-w-[25rem] lg:max-w-[22.5rem] space-y-4">
+        <header class="space-y-1">
+          <h1 class="text-xl lg:text-2xl font-medium text-primary">{% block title %}{% endblock %}</h1>
+          {% block subtitle %}{% endblock %}
+        </header>
+        {% block content %}{% endblock %}
+        <div class="flex flex-col items-center">{% block below %}{% endblock %}</div>
+      </div>
+    </main>
   </div>
 </div>
 {% endblock %}

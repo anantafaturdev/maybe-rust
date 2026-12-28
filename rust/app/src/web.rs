@@ -457,7 +457,7 @@ fn organising_routes() -> Router<Arc<App>> {
         .route("/budgets/{month}/edit", on(GET, SignedIn(budgets::edit)))
         .route(
             "/budgets/{month}/budget_categories",
-            on(GET, SignedIn(budgets::categories)),
+            on(GET, SignedIn(budgets::categories)).merge(on(POST, SignedIn(budgets::use_averages))),
         )
         .route(
             "/budgets/{month}/budget_categories/{id}",

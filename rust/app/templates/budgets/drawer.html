@@ -28,8 +28,7 @@
   </div>
   {% call fact("Budgeted", self.view.money(part.planned)) %}{% endcall %}
   {% endif %}
-  {% call fact("Monthly average spending", self.view.money(part.usual.average)) %}{% endcall %}
-  {% call fact("Monthly median spending", self.view.money(part.usual.median)) %}{% endcall %}
+  {% call fact("Average of the 3 months before", self.view.whole(self.view.budget.usual_for(part))) %}{% endcall %}
 </dl>
 {% endcall %}
 

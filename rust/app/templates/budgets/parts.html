@@ -30,13 +30,13 @@
 {% let state = view.allocation() %}
 <div id="allocation_progress_budget" class="space-y-2 mb-6">
   <div class="flex items-center gap-2">
-    <div class="rounded-full w-1.5 h-1.5 {% if state.is_over %}bg-red-500{% else if state.has_any %}bg-gray-900{% else %}bg-gray-100{% endif %}"></div>
+    <div class="rounded-full w-1.5 h-1.5 {% if state.is_over %}bg-red-500{% else if state.has_any %}bg-gray-900 theme-dark:bg-white{% else %}bg-gray-100 theme-dark:bg-gray-700{% endif %}"></div>
     {% if state.is_over %}<p class="text-primary text-sm">&gt; 100% set</p>
     {% else %}<p class="text-secondary text-sm">{{ format!("{:.0}", state.percent) }}% set</p>{% endif %}
     <p class="ml-auto text-sm space-x-1"><span class="{% if state.is_over %}text-red-500{% else %}text-primary{% endif %}">{{ state.allocated }}</span><span class="text-secondary"> / </span><span class="text-secondary">{{ state.planned }}</span></p>
   </div>
-  <div class="relative h-1.5 rounded-2xl bg-gray-100">
-    <div class="absolute inset-0 rounded-2xl {% if state.is_over %}bg-red-500{% else %}bg-gray-900{% endif %}" style="width: {% if state.is_over %}100{% else %}{{ state.percent }}{% endif %}%"></div>
+  <div class="relative h-1.5 rounded-2xl bg-gray-100 theme-dark:bg-gray-700">
+    <div class="absolute inset-0 rounded-2xl {% if state.is_over %}bg-red-500{% else %}bg-gray-900 theme-dark:bg-white{% endif %}" style="width: {% if state.is_over %}100{% else %}{{ state.percent }}{% endif %}%"></div>
   </div>
   <div class="text-sm">
     {% if state.is_over %}<p class="text-secondary">Budget exceeded by <span class="text-red-500">{{ state.left }}</span></p>
@@ -48,12 +48,18 @@
 {# The amount of one category, saved when it changes. #}
 {% macro amount_form(view, part) %}
 <div id="form_budget_category_{{ part.key() }}" class="w-full flex gap-3">
-  <div class="w-1 h-3 rounded-xl mt-1" style="background-color: {{ part.color }}"></div>
-  <div class="text-sm mr-3">
+  <div class="w-1 h-3 shrink-0 rounded-xl mt-1" style="background-color: {{ part.color }}"></div>
+  <div class="min-w-0 text-sm lg:mr-3">
     <p class="text-primary font-medium mb-0.5">{{ part.name }}</p>
-    <p class="text-secondary">{{ view.whole(part.usual.median) }}/m avg</p>
+    {% let usual = view.budget.usual_for(part) %}
+    {% if view.is_positive(usual) %}
+    <form method="post" action="{{ view.budget.categories_path() }}/{{ part.key() }}">
+      <input type="hidden" name="_method" value="patch">
+      <button name="average" value="1" aria-label="Use {{ view.whole(usual) }} for {{ part.name }}" class="mt-1 inline-flex items-center gap-1 text-left lg:whitespace-nowrap rounded-lg px-2 py-2 lg:py-1 -ml-2 text-xs lg:text-sm text-secondary bg-surface-inset hover:bg-surface-inset-hover">{{ view.whole(usual) }}/m avg {{ crate::web::ui::icon("arrow-right", "w-3.5 h-3.5 shrink-0 text-current") }}</button>
+    </form>
+    {% else %}<p class="text-secondary">{{ view.whole(usual) }}/m avg</p>{% endif %}
   </div>
-  <div class="ml-auto">
+  <div class="ml-auto shrink-0">
     <form method="post" action="{{ view.budget.categories_path() }}/{{ part.key() }}" data-controller="auto-submit-form">
       <input type="hidden" name="_method" value="patch">
       <div class="form-field w-[120px]"><div class="flex items-center">
@@ -69,12 +75,12 @@
 {% macro uncategorized_form(view) %}
 <div id="uncategorized_budget_category_form" class="flex gap-3">
   {% if let Some(part) = view.uncategorized() %}
-  <div class="w-1 h-3 rounded-xl mt-1" style="background-color: {{ part.color }}"></div>
-  <div class="text-sm mr-3">
+  <div class="w-1 h-3 shrink-0 rounded-xl mt-1" style="background-color: {{ part.color }}"></div>
+  <div class="min-w-0 text-sm lg:mr-3">
     <p class="text-primary font-medium mb-0.5">{{ part.name }}</p>
-    <p class="text-secondary">{{ view.whole(part.usual.average) }}/m avg</p>
+    <p class="text-secondary">{{ view.whole(part.usual) }}/m avg</p>
   </div>
-  <div class="ml-auto">
+  <div class="ml-auto shrink-0">
     <div class="form-field w-[120px]"><div class="flex items-center">
       <span class="text-subdued text-sm mr-2">{{ view.budget.currency.symbol }}</span>
       <input class="form-field__input text-right" type="text" aria-label="Budget for {{ part.name }}" value="{{ view.field(part.planned) }}" disabled>

@@ -1,13 +1,14 @@
 name: Rust app memory
 
-# Fails when the app uses more than MEMORY_LIMIT MiB at rest.
-# Same check works anywhere with Docker: cd rust/app && ./dev.sh memory-check
+# Builds the image of rust/app and fails when the app uses more than 20 MiB at rest.
+# The same check runs anywhere with Docker: cd rust/app && ./dev.sh memory-check
+
 on:
   workflow_dispatch:
-    pull_request:
-      paths:
-        - "rust/app/**"
-        - ".github/workflows/rust-memory.yml"
+  pull_request:
+    paths:
+      - "rust/app/**"
+      - ".github/workflows/rust-memory.yml"
   push:
     branches:
       - main
@@ -26,15 +27,8 @@ jobs:
       - name: Checkout code
         uses: actions/checkout@v4
 
-      - name: Build the image and measure memory usage
-        run: |
-          cd rust/app
-          ./dev.sh memory-check
-          echo "Memory check exit code: $?"
+      - name: Build the image and measure memory
+        run: ./dev.sh memory-check
         working-directory: rust/app
         env:
-          MEMORY_LIMIT: 20
-
-      - name: Confirm container is running
-        run: |
-          docker ps --filter "name=maybe-rust" --format "{{.Names}}"
+          MEMORY_LIMIT: 20 # MiB

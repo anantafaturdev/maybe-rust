@@ -1,13 +1,10 @@
 name: Rust app tests
 
-# Triggers on manual dispatch, on PRs, and pushes to main affecting rust/app or the workflow itself.
+# Formatting, clippy, the unit tests and the tests over HTTP of rust/app. The tests that compare with the Rails app
+# need the reference stack and its data, so they only run on a machine that has them: see rust/reference/README.md.
+
 on:
   workflow_dispatch:
-    inputs:
-      rust_version:
-        description: 'Rust version to install (default from Dockerfile)'
-        required: false
-        default: '1.100.1'
   pull_request:
     paths:
       - "rust/app/**"
@@ -25,60 +22,37 @@ permissions:
 jobs:
   test:
     runs-on: ubuntu-latest
-    timeout-minutes: 90
+    timeout-minutes: 30
     defaults:
       run:
         working-directory: rust/app
     env:
-      RUST_VERSION: ${{ github.event.inputs.rust_version || '1.100.1' }}
+      RUST_VERSION: 1.100.1 # as in rust/app/Dockerfile
     steps:
       - name: Checkout code
         uses: actions/checkout@v4
 
       - name: Install Rust
         run: |
-          rustup toolchain install "${{ env.RUST_VERSION }}" --profile minimal --component clippy --component rustfmt
-          rustup default "${{ env.RUST_VERSION }}"
+          rustup toolchain install "$RUST_VERSION" --profile minimal --component clippy --component rustfmt
+          rustup default "$RUST_VERSION"
 
-      - name: Cache cargo registry and target directory
+      - name: Keep the compiled dependencies
         uses: actions/cache@v4
         with:
           path: |
             ~/.cargo/registry
             rust/app/target
-            .cargo/config.toml
           key: rust-${{ runner.os }}-${{ env.RUST_VERSION }}-${{ hashFiles('rust/app/Cargo.lock') }}
 
-      - name: Build Node.js assets
-        run: node assets/build.mjs
-
-      - name: Format check
+      - name: Formatting
         run: cargo fmt --check
 
-      - name: Clippy (locked)
+      - name: Clippy
         run: cargo clippy --locked --all-targets -- -D warnings
 
-      - name: Unit tests (library + binaries)
+      - name: Unit tests
         run: cargo test --locked --lib --bins
 
-      - name: Integration tests (HTTP/web)
+      - name: Tests over HTTP
         run: cargo test --locked --test web
-
-      - name: Build Docker image
-        run: ./dev.sh image
-
-      - name: Start container
-        run: ./dev.sh up
-
-      - name: Wait for the service to become healthy
-        run: |
-          for i in $(seq 1 40); do
-            if curl -sf http://localhost:3000/health > /dev/null; then
-              echo "Service is ready."
-              break
-            fi
-            sleep 10
-          done
-
-      - name: Verify health endpoint
-        run: curl -fsS http://localhost:3000/health || exit 1

@@ -5,13 +5,9 @@ name: Rust app memory
 
 on:
   workflow_dispatch:
+  # On main, publish.yml runs this before it publishes.
+  workflow_call:
   pull_request:
-    paths:
-      - "rust/app/**"
-      - ".github/workflows/rust-memory.yml"
-  push:
-    branches:
-      - main
     paths:
       - "rust/app/**"
       - ".github/workflows/rust-memory.yml"

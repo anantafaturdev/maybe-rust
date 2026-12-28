@@ -1,0 +1,57 @@
+name: Publish image
+
+# Runs the tests and the memory check, and only when both pass, pushes the image to
+# ghcr.io for amd64 and arm64. See docs/hosting/rust.md.
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - main
+    paths:
+      - "rust/app/**"
+      - ".github/workflows/publish.yml"
+      - ".github/workflows/rust-test.yml"
+      - ".github/workflows/rust-memory.yml"
+
+permissions:
+  contents: read
+
+# One publish at a time, so that an older commit does not overwrite "latest".
+concurrency:
+  group: publish-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  test:
+    uses: ./.github/workflows/rust-test.yml
+
+  memory:
+    uses: ./.github/workflows/rust-memory.yml
+
+  publish:
+    needs: [test, memory]
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    permissions:
+      contents: read
+      packages: write
+    env:
+      IMAGE: ghcr.io/${{ github.repository }}
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v7
+
+      - name: Log in to ghcr.io
+        env:
+          TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: echo "$TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+
+      # The Dockerfile compiles for the other processor itself, so no emulation is needed. Docker picks the right
+      # one of the two when it pulls.
+      - name: Build and push
+        run: |
+          docker buildx create --use
+          docker buildx build --platform linux/amd64,linux/arm64 \
+            --label "org.opencontainers.image.source=$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" \
+            -t "$IMAGE:$GITHUB_SHA" -t "$IMAGE:latest" --push rust/app

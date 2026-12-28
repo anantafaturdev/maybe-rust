@@ -14,7 +14,8 @@
 services:
   app:
     build: .
-    image: maybe-rust:latest
+    # Published by .github/workflows/publish.yml. "docker compose up -d --build" builds it here instead.
+    image: ghcr.io/anantafaturdev/maybe-rust:latest
     container_name: maybe-rust
     restart: unless-stopped
     # The app needs about 20 MiB at rest and less than 100 while it works. This only protects the rest of the machine.

@@ -71,6 +71,8 @@ fn statement(rows: &[Row<'_>], opening: i64) -> Value {
             json!({ "date": date, "amount": format!("{amount}.00"), "direction": direction, "description": description })
         })
         .collect();
+    // The bank also counts the 10,000 that it holds back.
+    let opening = opening + 10_000;
     json!({
         "version": 1, "from": "2026-01-01", "to": "2026-01-07",
         "opening": format!("{opening}.00"), "closing": format!("{}.00", opening + sum), "rows": rows,

@@ -17,6 +17,8 @@ const CURRENCY: &str = "IDR";
 /// How many days a transaction that somebody typed in can be away from the row of the bank.
 const NEARBY: i64 = 1;
 const LONGEST_PROBLEM: usize = 500;
+/// The bank counts this in its balance, but it cannot be spent, and the app does not count it.
+const HELD: &str = "10000";
 
 #[derive(Deserialize)]
 struct File {
@@ -47,7 +49,7 @@ struct FileRow {
 pub struct Statement {
     pub from: Date,
     pub to: Date,
-    /// The balance that the bank shows at the end.
+    /// The balance that the bank shows at the end, without what it holds back.
     pub closing: Amount,
     /// The same without the rows that are pending.
     pub booked: Amount,
@@ -108,19 +110,21 @@ impl Statement {
                     .into(),
             );
         }
+        let held = amount(HELD)?;
         Ok(Self {
             from: day(&file.from)?,
             to: day(&file.to)?,
-            closing,
-            booked,
+            closing: closing - held,
+            booked: booked - held,
             rows,
             pending,
         })
     }
 
     /// Whether the balance in the app is right. What is pending can be typed in already, or not.
+    /// Cents do not count.
     pub fn agrees_with(&self, balance: Amount) -> bool {
-        balance == self.closing || balance == self.booked
+        balance.whole() == self.closing.whole() || balance.whole() == self.booked.whole()
     }
 }
 
@@ -256,7 +260,7 @@ mod tests {
         for closing in ["73999.50", "74999.50"] {
             let statement = Statement::parse(&file(closing)).unwrap();
             assert_eq!((statement.rows.len(), statement.pending), (2, 1));
-            assert_eq!(statement.booked.to_string(), "74999.5");
+            assert_eq!(statement.booked.to_string(), "64999.5");
             assert_eq!(statement.rows[1].amount.to_string(), "-5000.0");
             assert!(statement.agrees_with(statement.booked));
             assert!(!statement.agrees_with(Amount::ZERO));

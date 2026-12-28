@@ -196,7 +196,8 @@ fn balances(
     missing: Option<Amount>,
 ) -> String {
     let currency = Currency::new(&account.currency, &family.locale);
-    let show = |amount: Amount| amount.format(&currency);
+    // Without cents.
+    let show = |amount: Amount| amount.whole().format_with(&currency, 0);
     let mut text = format!(
         "BCA, {} to {}\nBank balance: {}",
         statement.from.strftime("%d %b"),
@@ -219,8 +220,7 @@ fn balances(
     } else {
         format!(
             "\n⚠️ The balances differ by {}.",
-            // With decimals, or a difference below one would look like none.
-            (statement.booked - balance).abs().format_with(&currency, 2)
+            show((statement.booked.whole() - balance.whole()).abs())
         )
     };
     text

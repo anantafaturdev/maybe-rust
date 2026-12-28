@@ -115,6 +115,11 @@ impl Amount {
     pub const ZERO: Self = Self(0);
     const ONE: Self = Self(10i128.pow(AMOUNT));
 
+    /// Without what is after the point.
+    pub fn whole(self) -> Self {
+        Self(self.0 / Self::ONE.0 * Self::ONE.0)
+    }
+
     pub fn times(self, rate: Rate) -> Result<Self> {
         let stored = self.0 / Rate::ONE.0;
         let result = stored.checked_mul(rate.0).map(Self);

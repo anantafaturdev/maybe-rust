@@ -29,15 +29,15 @@
     </div>
     {% endif %}
 
-    {% if !uncategorized.is_empty() %}
-    <div id="needs-category" class="bg-container rounded-xl shadow-border-xs p-4">
-      {% call parts::latest(format!("Needs category · {}", self.uncategorized_count), uncategorized_path, uncategorized, Some(today)) %}{% endcall %}
-    </div>
+    {# On phones, what somebody can do something about is above the numbers. #}
+    {% if let Some(card) = categorize %}
+    <turbo-frame id="needs-category" class="block order-first @min-[44rem]:order-none bg-container rounded-xl shadow-border-xs p-4">{{ card|safe }}</turbo-frame>
     {% endif %}
+    <div id="upcoming-bills" class="order-first @min-[44rem]:order-none bg-container rounded-xl shadow-border-xs p-4">{{ bills|safe }}</div>
 
     {% if !recent.is_empty() %}
-    <div id="recent-transactions" class="bg-container rounded-xl shadow-border-xs p-4{% if uncategorized.is_empty() %} @min-[44rem]:col-span-2{% endif %}">
-      {% call parts::latest("Recent transactions", "/transactions?clear_filters=true", recent, None::<&jiff::civil::Date>) %}{% endcall %}
+    <div id="recent-transactions" class="bg-container rounded-xl shadow-border-xs p-4{% if categorize.is_some() %} @min-[44rem]:col-span-2{% endif %}">
+      {% call parts::latest("Recent transactions", "/transactions?clear_filters=true", recent) %}{% endcall %}
     </div>
     {% endif %}
   </div>

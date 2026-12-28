@@ -1,0 +1,16 @@
+{% import "bills/parts.html" as parts %}
+<div class="flex items-center justify-between gap-4 mb-1">
+  <h2 class="min-w-0 text-sm text-secondary font-medium">Upcoming bills</h2>
+  {% if has_bills %}<a class="shrink-0 py-1 text-sm font-medium text-primary hover:underline" aria-label="See all bills" href="/bills">See all</a>{% endif %}
+</div>
+{% if !has_bills %}
+<p class="text-sm text-secondary">{% if found == 0 %}Add what you pay every month, such as rent or internet, to see here when it is due.{% else if found == 1 %}You have a payment that seems to repeat every month.{% else %}You have {{ found }} payments that seem to repeat every month.{% endif %}</p>
+<a class="inline-block py-2 text-sm font-medium text-primary hover:underline" href="/bills">{% if found == 0 %}Add bills{% else %}Have a look{% endif %}</a>
+{% else %}
+{% if soon.is_empty() %}<p class="text-sm text-secondary">Nothing is due in the next 14 days.</p>
+{% else %}<p class="text-2xl font-medium text-primary whitespace-nowrap">{{ total }}</p>
+<p class="text-sm text-secondary mb-1">due in the next 14 days</p>{% endif %}
+{% for one in soon %}{% call parts::row(one.bill, one.day(), one.amount()) %}{% call parts::when(one) %}{% endcall %}{% endcall %}{% endfor %}
+{% if more > 0 %}<a class="inline-block py-2 text-sm font-medium text-primary hover:underline" href="/bills">{{ more }} more</a>{% endif %}
+{% if soon.is_empty() %}{% if let Some(one) = later %}{% call parts::row(one.bill, one.day(), one.amount()) %}{% call parts::when(one) %}{% endcall %}{% endcall %}{% endif %}{% endif %}
+{% endif %}

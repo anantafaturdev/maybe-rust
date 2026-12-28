@@ -371,6 +371,27 @@ pub struct Frequent {
     pub account: Id,
 }
 
+/// The categories that were used most in the last months, for spending or for income.
+pub fn popular_categories(
+    db: &Connection,
+    family: Id,
+    is_income: bool,
+    today: Date,
+) -> Result<Vec<Id>> {
+    let start = today.saturating_sub(90.days());
+    let mut statement = db.prepare_cached(
+        "SELECT c.id FROM categories c
+         LEFT JOIN transactions t ON t.category_id = c.id
+         LEFT JOIN entries e ON e.entryable_id = t.id AND e.entryable_type = 'Transaction' AND e.date >= ?3
+         WHERE c.family_id = ?1 AND (c.classification = 'income') = ?2
+         GROUP BY c.id ORDER BY count(e.id) DESC, c.name COLLATE NOCASE LIMIT 3",
+    )?;
+    let rows = statement.query_map(params![family, is_income, start.to_string()], |row| {
+        row.get(0)
+    })?;
+    Ok(rows.collect::<rusqlite::Result<_>>()?)
+}
+
 /// The most frequent ones of the last three months, by name.
 pub fn frequent(
     db: &Connection,

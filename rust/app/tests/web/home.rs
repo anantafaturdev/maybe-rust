@@ -271,6 +271,67 @@ fn averages_as_budgets() {
 }
 
 #[test]
+fn categories_are_given_on_the_home_page() {
+    let sql = [
+        category(60, "Food", ""),
+        category(61, "Fun", ""),
+        category(62, "Pay", ""),
+        set(62, "categories", "classification = 'income'"),
+        spend(100, 20, 5, THIS_MONTH, "Lunch"),
+        spend(101, 20, 6, LAST_MONTH, "LUNCH"),
+        in_category(101, 61),
+        spend(102, 20, 7, LAST_MONTH, "Dinner"),
+        in_category(102, 60),
+        spend(103, 20, 8, LAST_MONTH, "Snack"),
+        in_category(103, 60),
+        spend(104, 22, 8, LAST_MONTH, "Theirs"),
+    ];
+    let server = start("home-categorize", &sql.concat());
+    let mut browser = server.signed_in("admin@one.test");
+    let html = card_html(&home(&mut browser), "needs-category").to_owned();
+    // What the same name had is the first guess, then what is used most. Income has other categories.
+    let place = |name: &str| html.find(&format!("truncate\">{name}</span></button>"));
+    assert!(place("Fun") < place("Food") && place("Fun").is_some() && place("Pay").is_none());
+
+    let count = |category: u32| {
+        server.value(&format!(
+            "SELECT count(*) FROM transactions WHERE category_id = unhex(printf('%032x', {category}))"
+        ))
+    };
+    let fun = path("", 61, "").replace('/', "");
+    let answer = browser.post(
+        &path("/categorize", 100, ""),
+        &[("category_id", &fun), ("skip", "0")],
+    );
+    assert_eq!(count(61), 2);
+    let frame = "Turbo-Frame: needs-category\r\n";
+    let page = browser.send("GET", &answer.location, frame, "").body;
+    let text = card(&page, "needs-category");
+    assert!(
+        text.contains("All done.") && text.ends_with("Lunch: Fun Undo"),
+        "{text}"
+    );
+    assert!(!home(&mut browser).contains("needs-category"));
+
+    // Undo.
+    let answer = browser.post(&path("/categorize", 100, ""), &[("category_id", "")]);
+    assert_eq!(count(61), 1);
+    let page = browser.send("GET", &answer.location, frame, "").body;
+    assert!(card(&page, "needs-category").starts_with("Needs category · 1 See all Lunch"));
+
+    // Transactions of others, and what is none.
+    for id in [104, 999] {
+        assert_eq!(
+            browser
+                .post(&path("/categorize", id, ""), &[("category_id", &fun)])
+                .status,
+            404
+        );
+    }
+    assert_eq!(count(61), 1);
+}
+
+#[test]
 fn what_needs_a_category_is_what_the_filter_finds() {
     let mut sql = category(60, "Food", "");
     for (id, name) in (100..).zip(["One", "Two", "Three", "Four", "Five", "<Six>"]) {
@@ -303,11 +364,17 @@ fn what_needs_a_category_is_what_the_filter_finds() {
         "{text}"
     );
     assert!(text.contains("Jan 5") && text.contains("-$5.00"));
-    let shown = ["Five", "Four", "Three", "Two"];
-    assert!(shown.iter().all(|name| text.contains(name)));
-    for hidden in ["One", "Moved", "Known", "Secret"] {
-        assert!(!text.contains(hidden), "{hidden}");
+    // The others are behind it, without what the filter does not find.
+    let mut frame = |path: &str| {
+        let page = browser.send("GET", path, "Turbo-Frame: needs-category\r\n", "");
+        card(&page.body, "needs-category")
+    };
+    for (skip, name) in (1..).zip(["Five", "Four", "Three", "Two", "One", "&#60;Six&#62;"]) {
+        let text = frame(&format!("/categorize?skip={skip}"));
+        let start = format!("Needs category · 6 See all {name} ");
+        assert!(text.starts_with(&start), "{text}");
     }
+    assert_eq!(browser.get("/categorize").location, "/");
     assert!(
         browser
             .get(list)

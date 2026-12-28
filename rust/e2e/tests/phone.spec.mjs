@@ -83,7 +83,7 @@ const misfits = (page) => page.evaluate(() => {
 for (const size of SIZES) {
   test(`everything fits at ${size[0]} pixels`, async ({ phone, household }) => {
     const page = await phone(size);
-    for (const path of ["/", "/transactions", household.budget, "/transactions/new", "/transactions/new?nature=inflow", "/transfers/new"]) {
+    for (const path of ["/", "/transactions", household.budget, "/transactions/new", "/transactions/new?nature=inflow", "/transfers/new", "/bills", "/bills/new"]) {
       await page.goto(path, { waitUntil: "networkidle" });
       expect(await misfits(page), path).toEqual([]);
     }
@@ -284,7 +284,7 @@ test("Home shows the month, and what needs a category", async ({ phone }) => {
   await expect(page.locator("#recent-transactions a[data-turbo-frame=drawer]")).toHaveCount(5);
   const needed = page.locator("#needs-category");
   await expect(needed).toContainText("Needs category · 2");
-  await expect(needed.getByRole("link", { name: /SUPARMAN/ })).toBeVisible();
+  if (await needed.getByRole("link", { name: /SUPARMAN/ }).count() === 0) await needed.getByRole("link", { name: "Skip" }).tap();
 
   // A category that is given here takes the transaction off the list.
   await needed.getByRole("link", { name: /SUPARMAN/ }).tap();
@@ -293,6 +293,7 @@ test("Home shows the month, and what needs a category", async ({ phone }) => {
   await saved;
   await dialog(page).getByRole("button", { name: "Close" }).tap();
   await expect(needed).toContainText("Needs category · 1");
+  await expect(needed.getByRole("link", { name: /Gaji/ })).toBeVisible();
   await needed.getByRole("link", { name: /See all/ }).tap();
   await expect(page.locator("[data-entry-id]")).toHaveCount(1);
   await expect(row(page, "Gaji")).toBeVisible();
@@ -477,6 +478,144 @@ test("several are added in a row, and often added ones with a tap", async ({ pho
   await page.getByRole("button", { name: "Select all" }).tap();
   await page.locator("#phone-selection-bar").getByRole("button", { name: "Delete" }).tap();
   await expectMessage(page, "3 transactions deleted", () => confirm(page));
+});
+
+// A household for one test, because the others count what was spent.
+const own = async (browser, colorScheme = "light", viewport = { width: 360, height: 800 }) => {
+  const context = await browser.newContext({ baseURL: process.env.BASE_URL, timezoneId: "Asia/Jakarta", colorScheme, viewport, isMobile: true, hasTouch: true });
+  const page = await context.newPage();
+  page.on("pageerror", (error) => { throw error; });
+  await register(page, { currency: "IDR" });
+  await page.goto("/settings/preferences");
+  const saved = page.waitForResponse((response) => response.request().method() === "POST");
+  await page.getByLabel("Timezone").selectOption("Asia/Jakarta");
+  await saved;
+  await page.request.post("/categories/bootstrap", { maxRedirects: 0 });
+  await page.request.post("/depositories", { form: { "account[name]": "BCA", "account[balance]": 9000000, "account[currency]": "IDR", "account[accountable_type]": "" }, maxRedirects: 0 });
+  await page.goto("/transactions/new");
+  const option = (id, text) => page.locator(`#${id} option`).filter({ hasText: text }).first().getAttribute("value");
+  const account = await option("entry_account_id", "BCA");
+  const spend = async (name, amount, date, category) => {
+    const form = { "entry[nature]": "outflow", "entry[name]": name, "entry[amount]": amount, "entry[category_id]": category ?? "", "entry[date]": date, "entry[account_id]": account };
+    expect((await page.request.post("/transactions", { form, maxRedirects: 0 })).status()).toBe(303);
+  };
+  return { context, page, option, spend };
+};
+
+test("transactions get a category on Home, one after the other", async ({ browser }) => {
+  const { context, page, option, spend } = await own(browser);
+  const food = await option("entry_category_id", "Food & Drink");
+  await spend("Warteg", 20000, day(3), food);
+  await spend("Warteg", 25000, day(1));
+  await spend("Pembayaran QRIS 000123456789 TOKO SERBA ADA JAYA ABADI", 112500000, day(1));
+  await spend("Bensin", 50000, day(1));
+  await page.goto("/");
+  const card = page.locator("#needs-category");
+  const other = card.getByLabel("Other category");
+  const names = { Warteg: "Food & Drink", Bensin: "Transportation", Pembayaran: "Shopping" };
+  const current = async () => Object.keys(names).find((name) => shown.startsWith(name));
+  let shown = "";
+  const read = async () => { shown = await card.locator("a[data-turbo-frame=drawer]").innerText(); };
+  await expect(card).toContainText("Needs category · 3");
+  expect(await misfits(page)).toEqual([]);
+  // It is above the numbers, and buttons are large enough for a thumb.
+  expect((await card.boundingBox()).y).toBeLessThan((await page.locator("#month-spending").boundingBox()).y);
+  for (const button of await card.getByRole("button").all()) expect((await button.boundingBox()).height).toBeGreaterThanOrEqual(36);
+
+  await read();
+  const first = await current();
+  await card.getByRole("link", { name: "Skip" }).tap();
+  await expect(card.locator("a[data-turbo-frame=drawer]")).not.toContainText(first);
+  expect(await misfits(page)).toEqual([]);
+  for (const left of [2, 1, 0]) {
+    await read();
+    const name = await current();
+    if (name === "Warteg") await card.getByRole("button", { name: "Food & Drink" }).tap();
+    else {
+      const value = await other.locator("option").filter({ hasText: names[name] }).first().getAttribute("value");
+      await other.selectOption(value);
+    }
+    await expect(card).toContainText(left ? `Needs category · ${left}` : "All done");
+    await expect(card.getByRole("status")).toContainText(names[name]);
+    expect(await misfits(page)).toEqual([]);
+  }
+  await card.getByRole("button", { name: "Undo" }).tap();
+  await expect(card).toContainText("Needs category · 1");
+  // The rest of the page was not loaded again, so it still has the address of Home.
+  expect(new URL(page.url()).pathname).toBe("/");
+  await context.close();
+});
+
+test("a bill is found, paid by its transaction, or marked", async ({ browser }) => {
+  const { context, page, option, spend } = await own(browser);
+  const home = page.locator("#upcoming-bills");
+  await page.goto("/");
+  await expect(home).toContainText("Add what you pay every month");
+  // Due in four days or a bit more, on a day that every month has.
+  let ahead = 4;
+  const at = (days, months = 0) => {
+    const date = new Date(`${day(-days)}T00:00:00Z`);
+    date.setUTCMonth(date.getUTCMonth() - months);
+    return date.toISOString().slice(0, 10);
+  };
+  while (Number(at(ahead).slice(8)) > 28) ahead += 1;
+  const rent = await option("entry_category_id", /Rent|Home|Housing/).catch(() => null);
+  for (const months of [1, 2, 3]) await spend("KOS BU TINI", 1300000 + months, at(ahead, months), rent);
+  await page.goto("/");
+  await expect(home).toContainText("You have a payment that seems to repeat every month.");
+  await home.getByRole("link", { name: "Have a look" }).tap();
+  await expect(page.locator("#bill-suggestion")).toContainText("KOS BU TINI");
+  expect(await misfits(page)).toEqual([]);
+  await expectMessage(page, "KOS BU TINI is a bill now", () => page.getByRole("button", { name: "Yes, it's a bill" }).tap());
+  const open = page.locator("#open-bills");
+  await expect(open).toContainText(`in ${ahead} days`);
+
+  // By hand, with a long name and a large amount.
+  await page.getByRole("link", { name: "Add bill" }).tap();
+  await dialog(page).getByLabel("Name", { exact: false }).first().fill("Asuransi kesehatan keluarga besar tahunan");
+  await dialog(page).getByLabel("Amount", { exact: false }).first().fill("112500000");
+  await dialog(page).getByLabel("Due every month on day").fill(String(Number(at(ahead).slice(8))));
+  await dialog(page).getByLabel("The amount changes").check();
+  expect(await misfits(page)).toEqual([]);
+  await expectMessage(page, "Bill added", () => dialog(page).getByRole("button", { name: "Save" }).tap());
+  expect(await misfits(page)).toEqual([]);
+  await page.goto("/");
+  await expect(home).toContainText("due in the next 14 days");
+  await expect(home).toContainText("±Rp112.500.000");
+  expect(await misfits(page)).toEqual([]);
+
+  // One is marked, and the other one gets its transaction.
+  await page.goto("/bills");
+  const insurance = open.locator("[id^=bill_]").filter({ hasText: "Asuransi" });
+  await insurance.getByRole("button").first().tap();
+  await expectMessage(page, "No transaction was added", () => page.getByRole("button", { name: "Mark as paid" }).filter({ visible: true }).tap());
+  const paid = page.locator("#paid-bills");
+  await expect(paid).toContainText("Marked · Undo");
+  await spend("KOS BU TINI", 1300000, day(0), rent);
+  await page.goto("/bills");
+  await expect(paid).toContainText("KOS BU TINI");
+  expect(await misfits(page)).toEqual([]);
+  await paid.getByRole("button", { name: /is not paid/ }).tap();
+  await expect(open.locator("[id^=bill_]").filter({ hasText: "Asuransi" })).toContainText(`in ${ahead} days`);
+
+  await open.locator("[id^=bill_]").filter({ hasText: "Asuransi" }).getByRole("button").first().tap();
+  await page.getByRole("link", { name: "Edit" }).filter({ visible: true }).tap();
+  await expect(dialog(page).getByLabel("The amount changes")).toBeChecked();
+  await dialog(page).getByLabel("Remind me the day before").uncheck();
+  await expectMessage(page, "Bill updated", () => dialog(page).getByRole("button", { name: "Save" }).tap());
+  await open.locator("[id^=bill_]").filter({ hasText: "Asuransi" }).getByRole("button").first().tap();
+  await page.getByRole("button", { name: "Delete" }).filter({ visible: true }).tap();
+  await expectMessage(page, "Bill deleted", () => confirm(page));
+  await expect(open.locator("[id^=bill_]").filter({ hasText: "Asuransi" })).toHaveCount(0);
+
+  // What is due soon is marked with one tap.
+  await page.request.post("/bills", { form: { "bill[name]": "Listrik", "bill[amount]": 250000, "bill[day]": Number(day(0).slice(8)) }, maxRedirects: 0 });
+  await page.goto("/bills");
+  await expect(open).toContainText("today");
+  expect(await misfits(page)).toEqual([]);
+  await expectMessage(page, "Listrik is marked as paid", () => page.getByRole("button", { name: "Mark Listrik as paid" }).tap());
+  await expect(paid).toContainText("Listrik");
+  await context.close();
 });
 
 test("the average of the last months becomes the budget", async ({ browser }) => {

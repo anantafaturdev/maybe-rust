@@ -1,0 +1,10 @@
+{% extends "mail/layout.html" %}
+{% block content %}
+<h1>{{ title }}</h1>
+
+{% for line in lines %}<p><strong>{{ line.name }}</strong>, {{ line.amount }}, is due {{ line.when }}.</p>
+{% endfor %}
+<a class="button" href="{{ link }}">See your bills</a>
+
+<p class="footer">You can turn off reminders for each bill.</p>
+{% endblock %}

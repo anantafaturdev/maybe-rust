@@ -9,6 +9,8 @@ mod ai;
 mod backup;
 #[path = "web/bca.rs"]
 mod bca;
+#[path = "web/bills.rs"]
+mod bills;
 #[path = "web/chats.rs"]
 mod chats;
 #[path = "web/gmail.rs"]

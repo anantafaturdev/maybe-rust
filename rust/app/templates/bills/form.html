@@ -1,0 +1,22 @@
+{% import "ui.html" as ui %}
+{% import "dialogs.html" as dialogs %}
+{% macro check(id, name, is_on, title, text) %}
+<label class="flex items-start gap-3 py-1.5 text-sm" for="{{ id }}">
+  <input type="checkbox" id="{{ id }}" name="{{ name }}" value="1" class="checkbox checkbox--light mt-0.5"{% if is_on %} checked{% endif %}>
+  <span><span class="block text-primary">{{ title }}</span><span class="block text-secondary">{{ text }}</span></span>
+</label>
+{% endmacro %}
+{% call dialogs::modal(self.title(), sheet = true) %}
+<form class="space-y-3" method="post" action="{{ self.action() }}">
+  {% if id.is_some() %}<input type="hidden" name="_method" value="patch">{% endif %}
+  {% call ui::error(self.problem) %}{% endcall %}
+  {% call ui::field("bill_name", "bill[name]", "text", "Name", self.name, true, "maxlength='80' autocomplete='off' placeholder='Internet'") %}{% endcall %}
+  {% call ui::money_field("bill_amount", "bill[amount]", "", "Amount", self.amount, self.currency, true, true) %}{% endcall %}
+  {% call ui::field("bill_day", "bill[day]", "number", "Due every month on day", self.day, true, "min='1' max='31' inputmode='numeric' placeholder='5'") %}{% endcall %}
+  {% call ui::choice("bill_category_id", "bill[category_id]", "Category", self.categories, self.category, "None") %}{% endcall %}
+  {% call ui::field("bill_words", "bill[words]", "text", "Name in your transactions, if it is another one", self.words, false, "autocomplete='off' placeholder='Indihome'") %}{% endcall %}
+  {% call check("bill_is_estimate", "bill[is_estimate]", self.is_estimate, "The amount changes", "Such as electricity") %}{% endcall %}
+  {% call check("bill_remind", "bill[remind]", self.remind, "Remind me the day before", "In Telegram and by email, unless it is paid") %}{% endcall %}
+  {% call ui::submit("Save") %}{% endcall %}
+</form>
+{% endcall %}

@@ -1,0 +1,45 @@
+{# In a frame, so that only this card changes after each answer. #}
+<div class="flex items-center justify-between gap-4 mb-2">
+  <h2 class="min-w-0 text-sm text-secondary font-medium">Needs category{% if count > 0 %} · {{ count }}{% endif %}</h2>
+  {% if count > 0 %}<a class="shrink-0 py-1 text-sm font-medium text-primary hover:underline" aria-label="See all: Needs category" data-turbo-frame="_top" href="{{ all_path }}">See all</a>{% endif %}
+</div>
+{% if let Some(row) = row %}
+<a class="flex items-start justify-between gap-3 -mx-2 px-2 py-1 rounded-lg hover:bg-container-hover" data-turbo-frame="drawer" href="{{ row.path() }}">
+  <span class="min-w-0"><span class="block font-medium text-primary break-words line-clamp-2">{{ row.entry.name }}</span><span class="block text-sm text-secondary truncate">{{ row.day(today) }} · {{ row.account.name }}</span></span>
+  <span class="shrink-0 whitespace-nowrap font-medium {% if row.is_inflow() %}text-green-600{% else %}text-primary{% endif %}">{{ row.amount() }}</span>
+</a>
+<div class="flex flex-wrap gap-2 mt-3">
+  <form class="contents" method="post" action="/categorize/{{ row.entry.id }}">
+    <input type="hidden" name="skip" value="{{ place }}">
+    {% for category in guesses %}
+    <button name="category_id" value="{{ category.id }}" class="max-w-full min-w-0 inline-flex items-center gap-1.5 rounded-full border px-3 py-2 text-sm font-medium" style="color: {{ category.color }}; background-color: color-mix(in oklab, {{ category.color }} 10%, transparent); border-color: {% if is_sure && loop.first %}{{ category.color }}{% else %}transparent{% endif %}">{{ crate::web::ui::icon(category.icon.as_str(), "w-4 h-4 shrink-0 text-current") }}<span class="truncate">{{ category.name }}</span></button>
+    {% endfor %}
+  </form>
+  {% if categories.is_empty() %}<a class="py-2 text-sm font-medium text-primary hover:underline" data-turbo-frame="_top" href="/categories">Make categories</a>
+  {% else %}
+  <form method="post" action="/categorize/{{ row.entry.id }}" data-controller="auto-submit-form">
+    <input type="hidden" name="skip" value="{{ place }}">
+    <select name="category_id" aria-label="Other category" class="w-28 rounded-full border-none bg-surface-inset pl-3 pr-8 py-2 text-sm font-medium text-secondary cursor-pointer" data-auto-submit-form-target="auto">
+      <option value="">Other</option>
+      {% for category in categories %}<option value="{{ category.id }}">{% if category.parent.is_some() %}– {% endif %}{{ category.name }}</option>
+      {% endfor %}
+    </select>
+  </form>
+  {% endif %}
+</div>
+{% else %}
+<p class="flex items-center gap-2 py-1 text-sm font-medium text-primary">{{ crate::web::ui::icon("circle-check", "w-5 h-5 text-green-600") }} All done. Every transaction has a category.</p>
+{% endif %}
+{% if done.is_some() || count > 1 %}
+<div class="flex items-center justify-between gap-3 mt-3 min-h-9">
+  {% if let Some(done) = done %}
+  <form class="min-w-0 flex items-center gap-1 text-sm text-secondary" method="post" action="/categorize/{{ done.id }}">
+    <input type="hidden" name="skip" value="{{ place }}"><input type="hidden" name="category_id" value="">
+    <span class="truncate" role="status">{{ done.name }}: {{ done.category }}</span><button class="shrink-0 px-2 py-2 font-medium text-primary hover:underline">Undo</button>
+  </form>
+  {% else if !self.dots().is_empty() %}
+  <span class="flex items-center gap-1.5" aria-hidden="true">{% for is_here in self.dots() %}<span class="h-1.5 rounded-full {% if is_here %}w-4.5 bg-inverse{% else %}w-1.5 bg-surface-inset{% endif %}"></span>{% endfor %}</span>
+  {% else %}<span class="text-sm text-secondary">{{ place + 1 }} of {{ count }}</span>{% endif %}
+  {% if count > 1 %}<a class="shrink-0 -mr-2 px-2 py-2 text-sm font-medium text-secondary hover:text-primary" href="/categorize?skip={{ place + 1 }}">Skip</a>{% endif %}
+</div>
+{% endif %}

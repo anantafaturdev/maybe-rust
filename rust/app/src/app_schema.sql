@@ -102,3 +102,41 @@ CREATE TABLE IF NOT EXISTS app_deleted (
   content TEXT NOT NULL,
   at INTEGER NOT NULL
 ) STRICT;
+
+-- What a household pays every month, such as the rent. See model/bill.rs.
+CREATE TABLE IF NOT EXISTS app_bills (
+  id BLOB NOT NULL PRIMARY KEY DEFAULT (randomblob(16)),
+  family_id BLOB NOT NULL,
+  name TEXT NOT NULL,
+  -- The words that the names of its payments have, in the form of `bill::words`.
+  words TEXT NOT NULL,
+  -- As in entries, always more than zero.
+  amount INTEGER NOT NULL,
+  -- Whether the amount is another one every month.
+  is_estimate INTEGER NOT NULL DEFAULT 0,
+  currency TEXT NOT NULL,
+  category_id BLOB,
+  -- Of the month. In a shorter month it is the last one.
+  day INTEGER NOT NULL CHECK (day BETWEEN 1 AND 31),
+  -- Nothing is missing before this day.
+  first_due TEXT NOT NULL,
+  remind INTEGER NOT NULL DEFAULT 1,
+  -- The day it was due of the last reminder.
+  reminded_for TEXT
+) STRICT;
+CREATE INDEX IF NOT EXISTS app_bills_on_family ON app_bills (family_id);
+
+-- Only what somebody marked as paid. Payments that are transactions are found when they are needed.
+CREATE TABLE IF NOT EXISTS app_bill_marks (
+  bill_id BLOB NOT NULL REFERENCES app_bills (id) ON DELETE CASCADE,
+  due TEXT NOT NULL,
+  marked_on TEXT NOT NULL,
+  PRIMARY KEY (bill_id, due)
+) STRICT;
+
+-- What is no bill, although it looks like one.
+CREATE TABLE IF NOT EXISTS app_bill_refusals (
+  family_id BLOB NOT NULL,
+  words TEXT NOT NULL,
+  PRIMARY KEY (family_id, words)
+) STRICT;

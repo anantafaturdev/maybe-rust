@@ -1,0 +1,60 @@
+{% extends "layouts/app.html" %}
+{% import "ui.html" as ui %}
+{% import "bills/parts.html" as parts %}
+{% import "organise/parts.html" as organise %}
+{% block content %}
+<div class="space-y-4 pb-24">
+  <header class="flex items-center justify-between gap-4">
+    <h1 class="text-xl font-medium text-primary">Bills</h1>
+    {% call organise::new_link("Add bill", "/bills/new") %}{% endcall %}
+  </header>
+
+  {% if let Some(one) = suggestion %}
+  <section id="bill-suggestion" class="bg-container rounded-xl shadow-border-xs p-4 space-y-3">
+    <h2 class="flex items-center gap-2 text-sm font-medium text-primary">{{ crate::web::ui::icon("sparkles", "w-4 h-4 text-current") }} Is this a monthly bill?</h2>
+    <p class="text-sm text-secondary"><span class="font-medium text-primary break-words">{{ one.name }}</span>, {% if one.is_estimate %}about {% endif %}{{ one.amount.shown(currency) }}, around day {{ one.day }} of the month. Found in {{ one.months }} months.</p>
+    <form class="flex gap-2" method="post" action="/bills/suggestion">
+      <input type="hidden" name="words" value="{{ one.words }}">
+      <button name="answer" value="yes" class="flex-1 rounded-lg px-3 py-2.5 text-sm font-medium text-inverse bg-inverse hover:bg-inverse-hover">Yes, it's a bill</button>
+      <button name="answer" value="no" class="flex-1 rounded-lg px-3 py-2.5 text-sm font-medium text-primary border border-secondary hover:bg-surface-hover">No</button>
+    </form>
+  </section>
+  {% endif %}
+
+  {% if !has_bills %}
+  <section class="bg-container rounded-xl shadow-border-xs p-4 py-10 text-center space-y-1">
+    <p class="text-sm font-medium text-primary">No bills yet</p>
+    <p class="text-sm text-secondary max-w-sm mx-auto">Add what you pay every month. A bill is ticked off when its transaction arrives, and you get a reminder the day before it is due.</p>
+  </section>
+  {% endif %}
+
+  {% if !open.is_empty() %}
+  <section id="open-bills" class="bg-container rounded-xl shadow-border-xs p-4">
+    <div class="flex items-baseline justify-between gap-4 mb-1 text-sm font-medium"><h2 class="text-secondary">Coming up</h2><p class="text-primary whitespace-nowrap">{{ open_total }}</p></div>
+    {% for one in open %}
+    <div class="flex items-center gap-1 -mr-2" id="bill_{{ one.bill.id }}">
+      <div class="grow min-w-0">{% call parts::row(one.bill, one.day(), one.amount()) %}{% call parts::when(one) %}{% endcall %}{% endcall %}</div>
+      {% call ui::menu("bill-menu") %}
+        {% if !one.is_urgent() %}<div class="px-1"><form method="post" action="/bills/{{ one.bill.id }}/paid"><input type="hidden" name="due" value="{{ one.due }}"><button class="flex items-center gap-2 p-2 rounded-md w-full hover:bg-container-hover">{{ crate::web::ui::icon("circle-check", "w-5 h-5 fg-gray") }}<span class="text-sm text-primary">Mark as paid</span></button></form></div>{% endif %}
+        {% call ui::menu_link("pencil", "Edit", format!("/bills/{}/edit", one.bill.id)) %}{% endcall %}
+        {% call organise::delete_item("Delete", format!("/bills/{}", one.bill.id), crate::web::ui::confirm_delete(&one.bill.name)) %}{% endcall %}
+      {% endcall %}
+    </div>
+    {% if one.is_urgent() %}<form class="pl-12 pb-2" method="post" action="/bills/{{ one.bill.id }}/paid"><input type="hidden" name="due" value="{{ one.due }}"><button class="inline-flex items-center gap-1.5 rounded-lg border border-secondary px-3 py-2 text-sm font-medium text-primary hover:bg-surface-hover" aria-label="Mark {{ one.bill.name }} as paid">{{ crate::web::ui::icon("check", "w-4 h-4 text-current") }}Mark as paid</button></form>{% endif %}
+    {% endfor %}
+  </section>
+  {% endif %}
+
+  {% if !paid.is_empty() %}
+  <section id="paid-bills" class="bg-container rounded-xl shadow-border-xs p-4">
+    <div class="flex items-baseline justify-between gap-4 mb-1 text-sm font-medium"><h2 class="text-secondary">Paid in {{ month }}</h2><p class="text-primary whitespace-nowrap">{{ paid_total }}</p></div>
+    {% for (bill, payment) in paid %}
+    {% call parts::row(bill, self.paid_day(payment), self.paid_amount(bill, payment)) %}
+    {% if payment.entry.is_some() %}<span class="inline-flex items-center gap-1 text-xs font-medium text-green-600">{{ crate::web::ui::icon("check", "w-3 h-3 text-current") }}Paid</span>
+    {% else %}<form method="post" action="/bills/{{ bill.id }}/paid"><input type="hidden" name="_method" value="delete"><input type="hidden" name="due" value="{{ payment.due }}"><button class="inline-flex items-center gap-1 py-1 text-xs font-medium text-secondary hover:text-primary" aria-label="{{ bill.name }} is not paid">Marked · Undo</button></form>{% endif %}
+    {% endcall %}
+    {% endfor %}
+  </section>
+  {% endif %}
+</div>
+{% endblock %}

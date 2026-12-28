@@ -6,8 +6,11 @@ mod account_form;
 mod accounts;
 mod assets;
 mod bca_job;
+mod bill_job;
+mod bills;
 mod budgets;
 mod categories;
+mod categorize;
 mod chat_job;
 mod chats;
 mod dashboard;
@@ -448,6 +451,23 @@ fn transaction_routes() -> Router<Arc<App>> {
 /// Budgets, categories, merchants and rules.
 fn organising_routes() -> Router<Arc<App>> {
     Router::new()
+        .route(
+            "/bills",
+            on(GET, SignedIn(bills::index)).merge(on(POST, SignedIn(bills::create))),
+        )
+        .route("/bills/new", on(GET, SignedIn(bills::new)))
+        .route("/bills/suggestion", on(POST, SignedIn(bills::answer)))
+        .route(
+            "/bills/{id}",
+            on(PATCH, SignedIn(bills::update)).merge(on(DELETE, SignedIn(bills::delete))),
+        )
+        .route("/bills/{id}/edit", on(GET, SignedIn(bills::edit)))
+        .route(
+            "/bills/{id}/paid",
+            on(POST, SignedIn(bills::pay)).merge(on(DELETE, SignedIn(bills::unpay))),
+        )
+        .route("/categorize", on(GET, SignedIn(categorize::show)))
+        .route("/categorize/{id}", on(POST, SignedIn(categorize::save)))
         .route("/budgets", on(GET, SignedIn(budgets::index)))
         .route("/budgets/picker", on(GET, SignedIn(budgets::picker)))
         .route(

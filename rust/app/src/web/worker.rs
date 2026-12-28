@@ -9,6 +9,7 @@ use serde_json::json;
 
 use super::App;
 use super::bca_job;
+use super::bill_job;
 use super::chat_job;
 use super::enrich_job;
 use super::gmail_job;
@@ -22,7 +23,7 @@ use crate::model::job::{self, Job, Schedule};
 use crate::model::{deleted, rule, sync, syncs};
 
 /// The times of `config/schedule.yml` of the Rails app.
-const SCHEDULES: [Schedule; 5] = [
+const SCHEDULES: [Schedule; 6] = [
     Schedule {
         kind: "clean_syncs",
         every: 3600,
@@ -49,6 +50,12 @@ const SCHEDULES: [Schedule; 5] = [
         kind: "bca_import",
         every: 300,
         offset: 0,
+    },
+    // Not when the payments are imported, so that those of today are known.
+    Schedule {
+        kind: "bill_reminders",
+        every: 900,
+        offset: 450,
     },
 ];
 
@@ -150,6 +157,7 @@ fn run(app: &App, next: &Job) -> Result<()> {
         "sync_family" => sync_family(app, next),
         "gmail_import" => gmail_job::run(app),
         "bca_import" => bca_job::run(app),
+        "bill_reminders" => bill_job::run(app),
         "auto_categorize" => enrich_job::run(app, next, Subject::Categories),
         "auto_detect_merchants" => enrich_job::run(app, next, Subject::Merchants),
         job::CHAT => chat_job::run(app, next),

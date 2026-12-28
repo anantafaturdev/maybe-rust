@@ -1,0 +1,10 @@
+{# A bill in a list: what it is, and on the right its amount with something below. #}
+{% macro row(bill, below, amount) %}
+<div class="flex items-center gap-3 py-2.5">
+  <span class="w-9 h-9 shrink-0 rounded-full flex items-center justify-center" style="color: {{ bill.color }}; background-color: color-mix(in srgb, {{ bill.color }} 10%, transparent)">{{ crate::web::ui::icon(bill.icon.as_str(), "w-4.5 h-4.5 text-current") }}</span>
+  <div class="grow min-w-0 text-sm"><p class="font-medium text-primary truncate">{{ bill.name }}</p><p class="text-secondary">{{ below }}</p></div>
+  <div class="shrink-0 text-right text-sm"><p class="font-medium text-primary whitespace-nowrap">{{ amount }}</p>{{ caller() }}</div>
+</div>
+{% endmacro %}
+
+{% macro when(one) %}<span class="inline-block py-0.5 rounded-full text-xs font-medium {{ one.class() }}">{{ one.when() }}</span>{% endmacro %}

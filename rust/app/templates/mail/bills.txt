@@ -1,0 +1,7 @@
+{{ title }}
+
+{% for line in lines %}{{ line.name }}, {{ line.amount }}, is due {{ line.when }}.
+{% endfor %}
+See your bills: {{ link }}
+
+You can turn off reminders for each bill.

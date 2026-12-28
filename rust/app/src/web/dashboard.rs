@@ -8,6 +8,8 @@ use serde_json::Value;
 use std::fmt::Write;
 
 use super::access::missing;
+use super::bills;
+use super::categorize;
 use super::layout::Layout;
 use super::request::{Current, Request};
 use super::transactions::{self, Row};
@@ -21,7 +23,7 @@ use crate::model::exchange_rate::Missing;
 use crate::model::family::Family;
 use crate::model::period::{self, Period};
 use crate::model::series::{Escaped, Series};
-use crate::model::transaction::{self, CATEGORIES, Filter, UNCATEGORIZED};
+use crate::model::transaction::{self, Filter};
 use crate::money::{Amount, Currency};
 
 const CASHFLOW: &str = "cashflow_sankey_section";
@@ -37,14 +39,12 @@ struct Home<'a> {
     has_accounts: bool,
     net_worth: Series,
     period: Period,
-    today: Date,
     spending: Spending,
     budget: Option<MonthBudget>,
     new_budget_path: String,
-    /// The newest transactions without a category, and how many there are.
-    uncategorized: Vec<Row<'a>>,
-    uncategorized_count: usize,
-    uncategorized_path: String,
+    bills: String,
+    /// The card for the transactions without a category, if there are any.
+    categorize: Option<String>,
     recent: Vec<Row<'a>>,
     cashflow: Sankey,
 }
@@ -157,11 +157,8 @@ pub fn home(request: &mut Request, current: &Current) -> Result<Response> {
     request.app.db.read(|db| {
         let accounts = Account::visible_in(db, family.id)?;
         let currency = Currency::new(&family.currency, &family.locale);
-        let list = |filter: &Filter, limit| transaction::list(db, family.id, filter, 0, limit);
-        let uncategorized = Filter::of(vec![(CATEGORIES, UNCATEGORIZED.to_owned())]);
-        let uncategorized_entries = list(&uncategorized, LATEST)?;
         // Both halves of a transfer are one row.
-        let recent_entries = list(&Filter::default(), LATEST * 2)?;
+        let recent_entries = transaction::list(db, family.id, &Filter::default(), 0, LATEST * 2)?;
         let mut recent = transactions::rows(&recent_entries, &accounts, &family.locale);
         recent.truncate(LATEST);
         let budget_path = format!("/budgets/{}", budget::month_name(today));
@@ -171,13 +168,11 @@ pub fn home(request: &mut Request, current: &Current) -> Result<Response> {
             has_accounts: Account::any(db, family.id)?,
             net_worth: Series::load(db, &accounts, currency, &period, false)?,
             period,
-            today,
             spending: Spending::load(db, family, today)?,
             new_budget_path: format!("{budget_path}/edit"),
             budget: MonthBudget::load(db, family, today, budget_path)?,
-            uncategorized: transactions::rows(&uncategorized_entries, &accounts, &family.locale),
-            uncategorized_count: transaction::count(db, family.id, &uncategorized)?,
-            uncategorized_path: uncategorized.path(),
+            bills: bills::card(db, family, today)?,
+            categorize: categorize::card(db, current, 0, None)?,
             recent,
             cashflow: cashflow(db)?,
         })

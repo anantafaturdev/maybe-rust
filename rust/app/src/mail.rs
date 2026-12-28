@@ -53,6 +53,29 @@ struct InvitationText<'a> {
     link: &'a str,
 }
 
+/// Something that has to be paid, such as "Rent", "about $500.00" and "tomorrow".
+pub struct BillLine {
+    pub name: String,
+    pub amount: String,
+    pub when: String,
+}
+
+#[derive(Template)]
+#[template(path = "mail/bills.html")]
+struct Bills<'a> {
+    title: &'a str,
+    lines: &'a [BillLine],
+    link: &'a str,
+}
+
+#[derive(Template)]
+#[template(path = "mail/bills.txt")]
+struct BillsText<'a> {
+    title: &'a str,
+    lines: &'a [BillLine],
+    link: &'a str,
+}
+
 impl Mailer {
     pub fn new(config: &Config, runtime: Handle) -> Result<Self> {
         let address = config
@@ -101,6 +124,22 @@ impl Mailer {
         let parts = MultiPart::alternative_plain_html(text.render()?, html.render()?);
         let subject = format!("{inviter} has invited you to join their household on Maybe!");
         let message = self.message(to, &subject)?.multipart(parts);
+        self.send(message.map_err(unsendable)?);
+        Ok(())
+    }
+
+    pub fn bills(&self, to: &str, lines: &[BillLine], link: &str) -> Result<()> {
+        let title = match lines {
+            [line] => format!("{} is due {}", line.name, line.when),
+            _ => format!("{} bills are due", lines.len()),
+        };
+        let title = title.as_str();
+        let text = BillsText { title, lines, link }.render()?;
+        let html = Bills { title, lines, link }.render()?;
+        let parts = MultiPart::alternative_plain_html(text, html);
+        let message = self
+            .message(to, &format!("Maybe: {title}"))?
+            .multipart(parts);
         self.send(message.map_err(unsendable)?);
         Ok(())
     }

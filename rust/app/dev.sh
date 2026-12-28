@@ -1,7 +1,7 @@
 #!/bin/bash
 # Runs the app next to the reference stack, and the browser tests of ../e2e against it.
 # Start the reference stack first: cd ../reference && ./reference up demo
-# Only image and memory-check work without it.
+# Only image, memory-check and phone-test work without it.
 #
 #   ./dev.sh test [file or option...]   build, start with fresh demo data, run the browser tests
 #   ./dev.sh up                         build and start with fresh demo data
@@ -17,6 +17,8 @@
 #                                       if it uses more than WORK_LIMIT (60 MiB)
 #   ./dev.sh memory-check               build the image, start it with an empty database, and fail if it uses more
 #                                       than MEMORY_LIMIT (20 MiB) at rest, before or after 600 requests
+#   ./dev.sh phone-test [option...]     build the image, start it with an empty database, and run the browser tests
+#                                       of phone screens, which make their own data
 #
 # The app runs in a container of its own on the network of the reference stack, which has no internet. There it
 # finds a fake mail server, fake prices, a fake AI service, and browsers find it as http://maybe.test:3000. A name without a dot would
@@ -222,6 +224,24 @@ memory_work() {
   return "$failed"
 }
 
+# The image has a tag of its own, so that this does not replace the one that compose.yaml runs.
+phone_test() { # [option...]
+  local name="$STACK-phone-test" image="$IMAGE:phone-test" failed=0
+  docker build -t "$image" .
+  docker build -t maybe-e2e ../e2e
+  # A network without internet, shared by the app and the browser.
+  docker network inspect "$name" >/dev/null 2>&1 || docker network create --internal "$name" >/dev/null
+  IMAGE="$image" start_image "$name" --network "$name" --network-alias "$HOST" -e APP_DOMAIN="$HOST:3000"
+  # shellcheck disable=SC2064 # the name is known now
+  trap "docker rm -fv $name >/dev/null 2>&1 || true; docker network rm $name >/dev/null 2>&1 || true" EXIT
+  wait_until_healthy "$name"
+  docker run --rm --init --network "$name" --memory 1200m --shm-size 256m -e BASE_URL="http://$HOST:3000" \
+    -v "$PWD/../e2e/tests:/e2e/tests:ro" -v "$PWD/../e2e/playwright.config.mjs:/e2e/playwright.config.mjs:ro" \
+    maybe-e2e npx playwright test phone "$@" || failed=1
+  [ "$failed" = 0 ] || docker logs "$name" >&2
+  return "$failed"
+}
+
 case "${1:-}" in
   up) up ;;
   assets) build_assets ;;
@@ -241,6 +261,10 @@ case "${1:-}" in
     ;;
   memory-check) memory_check ;;
   memory-work) memory_work ;;
+  phone-test)
+    shift
+    phone_test "$@"
+    ;;
   logs) docker logs "$NAME" ;;
   down) down ;;
   *) sed -n '2,/^$/s/^# \{0,1\}//p' "$0" ;;

@@ -1,0 +1,29 @@
+name: Rust app phone screens
+
+# Builds the image of rust/app and runs the browser tests of phone screens against it. They make their own data.
+# The same check runs anywhere with Docker: cd rust/app && ./dev.sh phone-test
+
+on:
+  workflow_dispatch:
+  # On main, publish.yml runs this before it publishes.
+  workflow_call:
+  pull_request:
+    paths:
+      - "rust/app/**"
+      - "rust/e2e/**"
+      - ".github/workflows/rust-phone.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  phone:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v7
+
+      - name: Build the image and test it in a phone-sized browser
+        run: ./dev.sh phone-test
+        working-directory: rust/app

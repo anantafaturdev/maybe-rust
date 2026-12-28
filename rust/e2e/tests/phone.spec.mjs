@@ -13,6 +13,13 @@ const test = base.extend({
     const context = await browser.newContext({ baseURL: process.env.BASE_URL, timezoneId: "Asia/Jakarta" });
     const page = await context.newPage();
     await register(page, { currency: "IDR" });
+    // The dates below are days in Jakarta. Without a time zone the app counts in UTC, which is a day behind until 7 in the morning.
+    await page.goto("/settings/preferences");
+    const saved = page.waitForResponse((response) => response.request().method() === "POST");
+    await page.getByLabel("Timezone").selectOption("Asia/Jakarta");
+    await saved;
+    await page.goto("/settings/preferences");
+    await expect(page.getByLabel("Timezone")).toHaveValue("Asia/Jakarta");
     const post = async (url, form) => {
       const response = await page.request.post(url, { form, maxRedirects: 0 });
       expect(response.status(), url).toBe(303);

@@ -165,4 +165,4 @@ The charts read the table `balances`, which the app calculates from entries, hol
 
 `docker ps` shows whether the app answers. The check is `/app health`, which asks for `/up`.
 
-`./dev.sh memory-check` builds the image, starts it with an empty database and fails if it uses more than 20 MiB at rest, before or after 600 requests. GitHub runs the same command for every change to `rust/app`. `./dev.sh image-test` runs the browser tests against the image with demo data, and also shows its memory.
+`./dev.sh memory-check` builds the image, starts it with an empty database and fails if it uses more than 20 MiB at rest, before or after 600 requests. GitHub runs the same command for every change to `rust/app`. `./dev.sh phone-test` runs the browser tests of phone screens against the image, which make their own data, and GitHub runs it too. `./dev.sh image-test` runs the browser tests against the image with demo data, and also shows its memory.

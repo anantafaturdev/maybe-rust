@@ -1,6 +1,6 @@
 name: Publish image
 
-# Runs the tests and the memory check, and only when both pass, pushes the image to
+# Runs the tests, the memory check and the tests of phone screens, and only when all pass, pushes the image to
 # ghcr.io for amd64 and arm64. See docs/hosting/rust.md.
 on:
   workflow_dispatch:
@@ -12,6 +12,8 @@ on:
       - ".github/workflows/publish.yml"
       - ".github/workflows/rust-test.yml"
       - ".github/workflows/rust-memory.yml"
+      - ".github/workflows/rust-phone.yml"
+      - "rust/e2e/**"
 
 permissions:
   contents: read
@@ -28,8 +30,11 @@ jobs:
   memory:
     uses: ./.github/workflows/rust-memory.yml
 
+  phone:
+    uses: ./.github/workflows/rust-phone.yml
+
   publish:
-    needs: [test, memory]
+    needs: [test, memory, phone]
     if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     timeout-minutes: 60

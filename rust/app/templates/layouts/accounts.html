@@ -30,7 +30,7 @@
 {% endmacro %}
 
 {% macro group(group, path) %}
-<details class="group"{% if group.contains(path) %} open{% endif %}>
+<details class="group"{% if group.contains(path) || group.kind.name == "Depository" %} open{% endif %}>
   <summary class="px-3 py-2 rounded-xl cursor-pointer flex items-center justify-between bg-surface">
     <div class="flex items-center gap-3">
       {{ crate::web::ui::icon("chevron-right", "w-5 h-5 fg-gray group-open:transform group-open:rotate-90") }}

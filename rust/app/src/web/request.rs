@@ -332,6 +332,12 @@ pub struct Request {
 pub struct Flash {
     pub is_alert: bool,
     pub text: String,
+    /// Another one for each message, also if the text is the same. Empty for a message of the page itself.
+    pub id: String,
+    /// The value of its cookie, which the browser deletes when it shows the message.
+    pub token: String,
+    /// What the button "Undo" brings back.
+    pub undo: Option<Id>,
 }
 
 pub fn on(filter: MethodFilter, handler: Handler) -> MethodRouter<Arc<App>> {
@@ -379,26 +385,20 @@ pub fn on(filter: MethodFilter, handler: Handler) -> MethodRouter<Arc<App>> {
 impl Request {
     fn answer(mut self, handler: Handler) -> Response {
         let secret = &self.app.secret;
-        let had_flash = self.cookie(FLASH_COOKIE).is_some();
         self.flash = self
             .cookie(FLASH_COOKIE)
-            .and_then(|token| secret.verify(Purpose::Flash, token))
-            .map(|text| match text.strip_prefix('!') {
-                Some(alert) => Flash::new(true, alert),
-                None => Flash::new(false, &text),
-            });
+            .and_then(|token| Flash::read(&secret.verify(Purpose::Flash, token)?, token));
         let mut response = self.run(handler).unwrap_or_else(|error| {
             // Without the query, which can contain a token.
             eprintln!("{} {}: {error}", self.method, self.path);
             failed()
         });
 
-        if let Some(flash) = self.next_flash.take() {
-            let text = format!("{}{}", if flash.is_alert { "!" } else { "" }, flash.text);
+        // Only the browser knows whether somebody saw the message: this answer can also be a chart, or a page that
+        // another one replaces at once. So flash_controller.js deletes the cookie, and this is only the latest time.
+        if let Some(text) = self.next_flash.take().and_then(|flash| flash.write()) {
             let token = self.app.secret.sign(Purpose::Flash, &text, None);
-            self.set_cookie(FLASH_COOKIE, &token, "");
-        } else if had_flash {
-            self.set_cookie(FLASH_COOKIE, "", "; Max-Age=0");
+            self.set_cookie(FLASH_COOKIE, &token, "; Max-Age=60");
         }
         let headers = response.headers_mut();
         for cookie in self.cookies {
@@ -459,11 +459,6 @@ impl Request {
     /// Whether the address has nothing but the path.
     pub fn is_bare(&self) -> bool {
         self.params.is_empty()
-    }
-
-    /// Shows the message on the next page, because this one only leads there.
-    pub fn keep_flash(&mut self) {
-        self.next_flash = self.flash.take();
     }
 
     /// A field from the path, the query or the form. The last one counts if there are several, because a
@@ -590,6 +585,13 @@ impl Request {
         self.next_flash = Some(Flash::new(false, text));
     }
 
+    /// With a button that brings back what was deleted.
+    pub fn notice_with_undo(&mut self, text: &str, deleted: Id) {
+        let mut flash = Flash::new(false, text);
+        flash.undo = Some(deleted);
+        self.next_flash = Some(flash);
+    }
+
     pub fn alert(&mut self, text: &str) {
         self.next_flash = Some(Flash::new(true, text));
     }
@@ -641,15 +643,47 @@ impl Request {
         } else {
             ""
         };
-        let cookie = format!("{name}={value}; Path=/; HttpOnly; SameSite=Lax{secure}{lifetime}");
+        // The script that shows the message has to delete it.
+        let hidden = if name == FLASH_COOKIE {
+            ""
+        } else {
+            "; HttpOnly"
+        };
+        let cookie = format!("{name}={value}; Path=/{hidden}; SameSite=Lax{secure}{lifetime}");
         self.cookies.extend(HeaderValue::try_from(cookie));
     }
 }
 
 impl Flash {
     fn new(is_alert: bool, text: &str) -> Self {
-        let text = text.to_owned();
-        Self { is_alert, text }
+        Self {
+            is_alert,
+            text: text.to_owned(),
+            id: String::new(),
+            token: String::new(),
+            undo: None,
+        }
+    }
+
+    /// What its cookie says. None without random numbers, because the message matters less than the answer.
+    fn write(&self) -> Option<String> {
+        let id = to_hex(&random::<8>().ok()?);
+        let kind = if self.is_alert { "alert" } else { "notice" };
+        let undo = self.undo.map_or("-".to_owned(), |id| id.to_string());
+        Some(format!("{id} {kind} {undo} {}", self.text))
+    }
+
+    fn read(content: &str, token: &str) -> Option<Self> {
+        let (id, rest) = content.split_once(' ')?;
+        let (kind, rest) = rest.split_once(' ')?;
+        let (undo, text) = rest.split_once(' ')?;
+        Some(Self {
+            is_alert: kind == "alert",
+            text: text.to_owned(),
+            id: id.to_owned(),
+            token: token.to_owned(),
+            undo: undo.parse().ok(),
+        })
     }
 }
 

@@ -1,8 +1,9 @@
 {% import "ui.html" as ui %}
 {% import "dialogs.html" as dialogs %}
 {% import "transactions/parts.html" as parts %}
-{% call dialogs::modal("New transaction", false, true, true) %}
+{% call dialogs::modal("New transaction", added.is_some(), true, true) %}
 {% call ui::error(problem) %}{% endcall %}
+{% if let Some(added) = added %}<p class="mb-3 flex items-center gap-2 text-sm text-primary" role="status">{{ crate::web::ui::icon("check", "w-4 h-4 shrink-0 text-green-600") }}<span class="min-w-0 truncate">Added {{ added }}</span></p>{% endif %}
 <form class="space-y-3" action="/transactions{% if let Some(account) = account %}?account_id={{ account.id }}{% endif %}" method="post" data-controller="transaction-form" data-transaction-form-url-value="/transactions/suggestion?nature={{ self.nature() }}">
   {% call parts::tabs(self.open_tab(), self.tab("outflow"), self.tab("inflow")) %}{% endcall %}
   <input type="hidden" name="entry[nature]" value="{{ self.nature() }}">
@@ -12,11 +13,18 @@
       <div class="flex items-baseline justify-center gap-1.5">
         <span class="text-xl font-medium text-secondary">Rp</span>
         {# As wide as what is typed, in browsers that can do that. #}
-        <input class="w-44 supports-[field-sizing:content]:w-auto field-sizing-content min-w-6 max-w-[85%] p-0 border-none bg-transparent text-4xl font-medium text-primary placeholder:text-subdued focus:outline-hidden focus:ring-0" type="text" name="entry[amount]" id="entry_amount" value="{{ self.typed("amount") }}" inputmode="decimal" autocomplete="off" placeholder="0" required autofocus>
+        <input class="w-44 supports-[field-sizing:content]:w-auto field-sizing-content min-w-6 max-w-[85%] p-0 border-none bg-transparent text-4xl font-medium text-primary placeholder:text-subdued focus:outline-hidden focus:ring-0" type="text" name="entry[amount]" id="entry_amount" value="{{ self.typed("amount") }}" inputmode="decimal" autocomplete="off" placeholder="0" required autofocus data-transaction-form-target="amount">
       </div>
     </div>
+    {% if !frequent.is_empty() && problem.is_empty() %}
+    {# Two lines on phones, where the keyboard needs the space. #}
+    <div class="grid grid-cols-2 lg:flex lg:flex-wrap lg:justify-center gap-2 pb-1" role="group" aria-label="Often added">
+      {% for one in frequent %}<button type="button" class="min-w-0 max-w-full inline-flex items-baseline justify-center gap-1.5 px-3 py-2 rounded-full border border-secondary text-sm font-medium text-primary hover:bg-surface-hover" data-action="transaction-form#fill" data-transaction-form-name-param="={{ one.name }}" data-transaction-form-amount-param="={{ self.in_field(one.amount) }}" data-transaction-form-category-param="{% if let Some(id) = one.category %}{{ id }}{% endif %}" data-transaction-form-account-param="{{ one.account }}"><span class="lg:max-w-36 truncate">{{ one.name }}</span><span class="max-lg:hidden shrink-0 font-normal text-secondary">{{ self.in_field(one.amount) }}</span></button>
+      {% endfor %}
+    </div>
+    {% endif %}
     {% call ui::field("entry_name", "entry[name]", "text", "Description", self.typed("name"), true, "placeholder='Describe transaction' autocomplete='off' data-transaction-form-target='name' data-action='transaction-form#write'") %}{% endcall %}
-    {% let chosen_category = self.chosen("entry[category_id]") %}{% call parts::hinted_choice("entry_category_id", "entry[category_id]", "Category", categories, chosen_category.as_slice(), "Select a Category", false, "Suggested", false, "category") %}{% endcall %}
+    {% let chosen_category = self.chosen_category() %}{% call parts::hinted_choice("entry_category_id", "entry[category_id]", "Category", categories, chosen_category.as_slice(), "Select a Category", false, "Suggested", false, "category") %}{% endcall %}
     {% if let Some(account) = account %}<input type="hidden" name="entry[account_id]" value="{{ account.id }}">
     {% else %}{% let chosen_account = self.chosen_account() %}{% call parts::hinted_choice("entry_account_id", "entry[account_id]", "Account", accounts, chosen_account.as_slice(), "Select an Account", true, "Last used", self.is_last_account(), "account") %}{% endcall %}{% endif %}
     <div class="flex gap-2">
@@ -34,6 +42,10 @@
     </details>
   </section>
   {# Stays visible above the keyboard. #}
-  <div class="sticky bottom-0 -mx-4 px-4 -mb-4 pt-1 pb-4 bg-container">{% if is_income %}{% call ui::submit("Add income") %}{% endcall %}{% else %}{% call ui::submit("Add expense") %}{% endcall %}{% endif %}</div>
+  <div class="sticky bottom-0 -mx-4 px-4 -mb-4 pt-1 pb-4 bg-container"><div class="flex gap-2">
+    {# The first button is the one that Enter presses. #}
+    <div class="grow order-last">{% if is_income %}{% call ui::submit("Add income") %}{% endcall %}{% else %}{% call ui::submit("Add expense") %}{% endcall %}{% endif %}</div>
+    <button name="another" value="1" class="shrink-0 rounded-lg px-3 py-2 text-sm font-medium text-primary border border-secondary hover:bg-surface-hover" data-turbo-submits-with="Adding…">Add another</button>
+  </div></div>
 </form>
 {% endcall %}

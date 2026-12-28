@@ -414,6 +414,10 @@ fn transaction_routes() -> Router<Arc<App>> {
             on(POST, SignedIn(transactions::delete_many)),
         )
         .route(
+            "/deleted/{id}/restore",
+            on(POST, SignedIn(transactions::restore)),
+        )
+        .route(
             "/transactions/{id}",
             on(GET, SignedIn(transaction_form::show))
                 .merge(on(PATCH, SignedIn(transaction_form::update)))

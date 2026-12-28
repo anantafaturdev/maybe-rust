@@ -115,6 +115,12 @@ pub(super) async fn web_app(State(app): State<Arc<App>>) -> Response {
         "scope": "/",
         "display": "standalone",
         "display_override": ["fullscreen", "minimal-ui"],
+        // What a phone shows when somebody holds the icon of the app.
+        "shortcuts": [
+            { "name": "Add expense", "url": "/transactions/new", "icons": [icon("any")] },
+            { "name": "Add income", "url": "/transactions/new?nature=inflow", "icons": [icon("any")] },
+            { "name": "Transactions", "url": "/transactions?clear_filters=true", "icons": [icon("any")] },
+        ],
         "theme_color": "#F9F9F9",
         "background_color": "#F9F9F9",
     });

@@ -82,6 +82,7 @@ struct Feed<'a> {
     search: &'a str,
     pages: Pages,
     days: Vec<Day>,
+    today: Date,
 }
 
 #[derive(Template)]
@@ -213,7 +214,13 @@ impl Feed<'_> {
             search,
             pages,
             days: activity::days(db, account, found.entries)?,
+            today: current.family.today(),
         })
+    }
+
+    /// For phones, as in the list of all transactions.
+    fn title(&self, day: &Day) -> String {
+        ui::short_date(day.date, self.today)
     }
 
     fn balance(&self, day: &Day) -> String {

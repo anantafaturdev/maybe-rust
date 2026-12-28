@@ -98,5 +98,5 @@
 {% endblock %}
 
 {% macro deletion(classes) %}
-<form action="/transactions/bulk_deletion" method="post" data-turbo-frame="_top" data-turbo-confirm="{{ crate::web::ui::confirm("Delete transactions?", "Are you sure you want to delete the selected transactions? This is not reversible.", "Delete transactions", "destructive") }}"><button type="button" title="Delete" class="{{ classes }}" data-bulk-select-scope-param="bulk_delete" data-action="bulk-select#submitBulkRequest">{{ caller() }}</button></form>
+<form action="/transactions/bulk_deletion" method="post" data-turbo-frame="_top" data-turbo-confirm="{{ crate::web::ui::confirm("Delete transactions?", "You can undo this for a few seconds.", "Delete transactions", "destructive") }}"><button type="button" title="Delete" class="{{ classes }}" data-bulk-select-scope-param="bulk_delete" data-action="bulk-select#submitBulkRequest">{{ caller() }}</button></form>
 {% endmacro %}

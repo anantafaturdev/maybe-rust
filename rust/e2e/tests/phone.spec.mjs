@@ -181,6 +181,8 @@ test("add from any page, with the last account and a suggested category", async 
   const form = dialog(page);
   const amount = form.locator("#entry_amount");
   await expect(amount).toBeFocused();
+  // Only once: later, somebody can already be writing in another field.
+  await expect(form.locator("[autofocus]")).toHaveCount(0);
   await amount.pressSequentially("1250000", { delay: 30 });
   await expect(amount).toHaveValue("1.250.000");
   await amount.press("Backspace");
@@ -299,12 +301,39 @@ test("Home shows the month, and what needs a category", async ({ phone }) => {
 test("a category in the cashflow opens its transactions", async ({ phone }) => {
   const page = await phone([360, 660]);
   await page.goto("/");
+  const list = page.locator("#cashflow-list");
+  await expect(page.locator("#cashflow-sankey-chart svg.icon, #cashflow-sankey-chart [role=link]")).toHaveCount(0);
+  await expect(list).toContainText("left of the income");
+  const rows = list.getByRole("link");
+  // The largest one is the first, and all are large enough for a finger.
+  await expect(rows.first()).toContainText("1.200.000");
+  for (const box of await rows.evaluateAll((all) => all.map((row) => row.getBoundingClientRect().height))) expect(box).toBeGreaterThanOrEqual(44);
+  await rows.filter({ hasText: "Food & Drink" }).tap();
+  await expect(page).toHaveURL(/\/transactions\?.*Food/);
+  await expect(page.locator("[data-entry-id]")).toHaveCount(3);
+  await expect(page.locator("#total-expense")).toHaveText("Rp568.751");
+  // The list remembers that filter, but the link to all transactions shows all.
+  await page.goto("/");
+  await page.locator("#recent-transactions").getByRole("link", { name: /See all/ }).tap();
+  await expect(page.locator("[data-entry-id]")).toHaveCount(7);
+
+  // Another period only loads this part again.
+  await page.goto("/");
+  await page.locator("#cashflow_period").selectOption("last_7_days");
+  await expect(page).toHaveURL(/\/$/);
+  await list.getByRole("link", { name: /Food & Drink/ }).tap();
+  await expect(page).toHaveURL(/\/transactions\?.*Food/);
+});
+
+test("on a large screen the cashflow is a chart", async ({ phone }) => {
+  const page = await phone([1280, 800]);
+  await page.goto("/");
+  await expect(page.locator("#cashflow-list")).toBeHidden();
   const category = page.locator("#cashflow-sankey-chart [role=link]").filter({ hasText: "Food & Drink" });
   await category.scrollIntoViewIfNeeded();
   await category.tap();
   await expect(page).toHaveURL(/\/transactions\?.*Food/);
   await expect(page.locator("[data-entry-id]")).toHaveCount(3);
-  await expect(page.locator("#total-expense")).toHaveText("Rp568.751");
 
   // Also with a keyboard. What is not a category opens nothing.
   await page.goto("/");
@@ -312,8 +341,140 @@ test("a category in the cashflow opens its transactions", async ({ phone }) => {
   await category.focus();
   await page.keyboard.press("Enter");
   await expect(page).toHaveURL(/\/transactions\?.*Food/);
-  // The list remembers that filter, but the link to all transactions shows all.
+
+  // Turned to a small screen and back, there is one chart.
   await page.goto("/");
-  await page.locator("#recent-transactions").getByRole("link", { name: /See all/ }).tap();
-  await expect(page.locator("[data-entry-id]")).toHaveCount(7);
+  await page.setViewportSize({ width: 384, height: 710 });
+  await expect(page.locator("#cashflow-list")).toBeVisible();
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await expect(page.locator("#cashflow-sankey-chart [data-controller=sankey-chart] svg")).toHaveCount(1);
+});
+
+test("a message is always seen, and only once", async ({ phone }) => {
+  const page = await phone();
+  const message = page.locator("#notification-tray").getByText("Transaction created");
+  const token = async () => (await page.context().cookies()).find((cookie) => cookie.name === "flash");
+  const create = (name) => page.evaluate(async (name) => {
+    const form = new DOMParser().parseFromString(await (await fetch("/transactions/new")).text(), "text/html").querySelector("form[action^='/transactions']");
+    const data = new URLSearchParams(new FormData(form));
+    data.set("entry[name]", name);
+    data.set("entry[amount]", "1000");
+    if (!data.get("entry[account_id]")) data.set("entry[account_id]", form.querySelector("#entry_account_id option[value]:not([value=''])").value);
+    await fetch("/transactions", { method: "POST", body: data, redirect: "manual" });
+  }, name);
+
+  // What cannot show it leaves it: a chart, data for a script, a part of a page, and a page that nobody sees.
+  await page.goto("/transactions?q[search]=");
+  await create("Message 1");
+  const account = new URL(await page.locator("a[href^='/accounts/']").first().evaluate((link) => link.href)).pathname.split("/").slice(0, 3).join("/");
+  await page.evaluate(async (account) => {
+    await fetch(`${account}/sparkline`);
+    await fetch("/transactions/suggestion?nature=outflow&name=x", { headers: { Accept: "application/json" } });
+    await fetch("/transactions/new", { headers: { "Turbo-Frame": "modal" } });
+    await (await fetch("/transactions?q[search]=")).text();
+  }, account);
+  expect(await token()).toBeTruthy();
+  await page.goto("/transactions?q[search]=");
+  await expect(message).toBeVisible();
+  await expect.poll(token).toBeUndefined();
+
+  // A page that loads again because of a change in the background keeps it.
+  await page.evaluate(() => {
+    globalThis.sameDocument = true;
+    document.querySelector("#transaction-list").insertAdjacentHTML("beforeend", "<p id='old'>old</p>");
+    Turbo.session.refresh(document.baseURI);
+  });
+  await expect(page.locator("#old")).toHaveCount(0);
+  expect(await page.evaluate(() => globalThis.sameDocument)).toBe(true);
+  await expect(message).toBeVisible();
+  await expect(message).toHaveCount(1);
+  // It leaves by itself, and does not come back, also not with the page that the browser kept.
+  await expect(message).toBeHidden();
+  await page.goto("/transactions?q[search]=");
+  await expect(page.locator("#transaction-list")).toBeVisible();
+  await expect(message).toBeHidden();
+
+  // Remove it, because other tests count.
+  await page.goto("/transactions?q[search]=Message 1");
+  await page.getByRole("button", { name: "Select", exact: true }).tap();
+  await row(page, "Message 1").getByRole("link").tap();
+  await page.locator("#phone-selection-bar").getByRole("button", { name: "Delete" }).tap();
+  await expectMessage(page, "1 transaction deleted", () => confirm(page));
+});
+
+test("an account looks like the list of transactions", async ({ phone }) => {
+  const page = await phone([360, 660]);
+  await page.goto("/transactions?q[search]=");
+  await page.getByRole("button", { name: "Open account list" }).tap();
+  const list = page.getByTestId("account-sidebar-tabs");
+  await list.locator("summary:visible").first().tap();
+  await list.getByRole("link", { name: /BCA/ }).first().tap();
+  await expect(page).toHaveURL(/\/accounts\//);
+  await page.goto(page.url(), { waitUntil: "networkidle" });
+  const days = page.locator("[id^=entries_][id*=_account_] summary");
+  await expect(days.first()).toContainText(/\w{3}, \w{3} \d+/);
+  for (const height of await days.evaluateAll((all) => all.map((day) => day.getBoundingClientRect().height))) expect(height).toBeLessThan(44);
+  expect(await misfits(page)).toEqual([]);
+  // How the balance came about opens below the day.
+  await days.first().tap();
+  await expect(page.getByText("Final balance").first()).toBeVisible();
+  expect(await misfits(page), "an open day").toEqual([]);
+});
+
+test("what was deleted comes back with Undo", async ({ phone }) => {
+  const page = await phone();
+  await page.goto("/transactions?q[search]=PLN");
+  await page.getByRole("button", { name: "Select", exact: true }).tap();
+  await row(page, "PLN Token").getByRole("link").tap();
+  await page.locator("#phone-selection-bar").getByRole("button", { name: "Delete" }).tap();
+  await expectMessage(page, "1 transaction deleted", () => confirm(page));
+  await expect(row(page, "PLN Token")).toHaveCount(0);
+  await page.locator("#notification-tray").getByRole("button", { name: "Undo" }).tap();
+  await expect(page.getByText("1 transaction restored")).toBeVisible();
+  await expect(row(page, "PLN Token")).toContainText("-Rp1.200.000");
+  await expect(row(page, "PLN Token")).not.toContainText("Uncategorized");
+});
+
+test("several are added in a row, and often added ones with a tap", async ({ phone }) => {
+  const page = await phone([360, 660]);
+  // As from the icon of the app, without a page behind the form.
+  await page.goto("/transactions/new");
+  const form = dialog(page);
+  await expect(form.getByRole("group", { name: "Often added" })).toHaveCount(0);
+  for (const amount of ["15000", "16000"]) {
+    await expect(form.locator("#entry_amount")).toBeFocused();
+    await form.locator("#entry_amount").pressSequentially(amount);
+    await form.getByLabel("Description").fill("Nasi Padang");
+    await form.getByLabel("Category").selectOption({ label: "Food & Drink" });
+    await form.getByLabel(label("Account")).selectOption({ label: "BCA Everyday Card" });
+    await form.getByRole("button", { name: "Yesterday" }).tap();
+    await form.getByRole("button", { name: "Add another" }).tap();
+    await expect(form.getByRole("status")).toHaveText(`Added Nasi Padang, Rp${amount.slice(0, 2)}.000`);
+    // The next one is empty, but has the same day and account.
+    await expect(form.locator("#entry_amount")).toHaveValue("");
+    await expect(form.getByLabel("Description")).toHaveValue("");
+    await expect(form.getByRole("button", { name: "Yesterday" })).toHaveAttribute("aria-pressed", "true");
+    await expect(form.getByLabel(label("Account")).locator("option:checked")).toHaveText("BCA Everyday Card");
+    expect(await misfits(page)).toEqual([]);
+  }
+  await form.getByLabel(label("Account")).selectOption({ label: "BCA" });
+  await form.getByRole("group", { name: "Often added" }).getByRole("button", { name: /Nasi Padang/ }).tap();
+  await expect(form.locator("#entry_amount")).toHaveValue("16.000");
+  await expect(form.getByLabel("Description")).toHaveValue("Nasi Padang");
+  await expect(form.getByLabel("Category").locator("option:checked")).toHaveText("Food & Drink");
+  await expect(form.getByLabel(label("Account")).locator("option:checked")).toHaveText("BCA Everyday Card");
+  await expectMessage(page, "Transaction created", () => form.getByRole("button", { name: "Add expense" }).tap());
+
+  // Closing it goes home, not to an empty page.
+  await page.goto("/transactions/new");
+  await form.getByRole("button", { name: "Close" }).tap();
+  await expect(page).toHaveURL(/\/$/);
+  await expect(page.locator("#month-spending")).toBeVisible();
+
+  await page.goto("/transactions?q[search]=Nasi Padang");
+  await expect(page.locator("[data-entry-id]")).toHaveCount(3);
+  await page.getByRole("button", { name: "Select", exact: true }).tap();
+  await page.getByRole("button", { name: "Select all" }).tap();
+  await page.locator("#phone-selection-bar").getByRole("button", { name: "Delete" }).tap();
+  await expectMessage(page, "3 transactions deleted", () => confirm(page));
 });

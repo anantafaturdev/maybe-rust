@@ -1,5 +1,8 @@
 //! The list of transactions and its forms.
 
+use app::db::Database;
+use app::model::period::today;
+
 use super::{ACCOUNTS, ADMIN_ID, Browser, PEOPLE, Page, Server, TRANSACTIONS, path};
 
 const STREAM: &str =
@@ -136,8 +139,18 @@ fn the_form_starts_with_the_last_account_and_suggests_categories() {
         ("entry[date]", "2026-01-05"),
         ("entry[category_id]", category.as_str()),
     ];
-    assert_eq!(browser.post("/transactions", &form).status, 303);
-    // A suggestion that is asked for late does not take the message away.
+    let answer = browser.post("/transactions", &form);
+    assert_eq!(answer.status, 303);
+    // The browser deletes the message when it shows it, so nothing else takes it away.
+    let cookie = answer
+        .headers
+        .lines()
+        .find(|line| line.starts_with("set-cookie: flash="));
+    let cookie = cookie.unwrap();
+    assert!(
+        cookie.contains("Max-Age=60") && !cookie.contains("HttpOnly"),
+        "{cookie}"
+    );
     suggested(&mut browser, "nature=outflow&name=coffee");
     assert!(
         browser
@@ -653,4 +666,195 @@ fn a_rule_that_sets_a_tag_does_not_stop_the_others() {
         1
     );
     assert_eq!(browser.get("/tags").status, 404);
+}
+
+/// Every row that belongs to transactions, to compare them.
+fn everything(server: &Server) -> Vec<String> {
+    let db = Database::open(&server.file).unwrap();
+    let tables = [
+        "entries",
+        "transactions",
+        "transfers",
+        "rejected_transfers",
+        "taggings",
+    ];
+    let mut found = Vec::new();
+    for table in tables {
+        let mut statement = db
+            .writer
+            .prepare(&format!("SELECT * FROM {table} ORDER BY id"))
+            .unwrap();
+        let columns = statement.column_count();
+        let mut rows = statement.query([]).unwrap();
+        while let Some(row) = rows.next().unwrap() {
+            let values = (0..columns).map(|place| format!("{:?}", row.get_ref(place).unwrap()));
+            found.push(format!("{table} {}", values.collect::<Vec<_>>().join(" ")));
+        }
+    }
+    found
+}
+
+fn assert_same(now: &[String], before: &[String]) {
+    for (now, before) in now.iter().zip(before) {
+        assert_eq!(now, before);
+    }
+    assert_eq!(now.len(), before.len());
+}
+
+fn undo_path(page: &str) -> String {
+    let path = page.split("action=\"/deleted/").nth(1).expect(page);
+    format!("/deleted/{}", path.split('"').next().unwrap())
+}
+
+#[test]
+fn what_was_deleted_comes_back_once() {
+    let tagged = "INSERT INTO tags (id, name, family_id, created_at, updated_at)
+          VALUES (unhex(printf('%032x', 70)), 'Trip', unhex(printf('%032x', 1)), '', '');
+        INSERT INTO taggings (id, tag_id, taggable_type, taggable_id, created_at, updated_at)
+          SELECT unhex(printf('%032x', 100 + n.value)), unhex(printf('%032x', 70)), 'Transaction',
+            unhex(printf('%032x', n.value)), '', '' FROM json_each('[30, 32, 33]') n;
+        UPDATE transactions SET category_id = unhex(printf('%032x', 50)) WHERE id = unhex(printf('%032x', 32));
+        -- Otherwise it is found to be the other half of the lunch.
+        UPDATE entries SET amount = -60000 WHERE id = unhex(printf('%032x', 33));";
+    let server = start("undo", tagged);
+    let mut browser = server.signed_in("admin@one.test");
+    let page = browser.get("/transactions").body;
+    let paths: Vec<String> = page
+        .split("data-entry-id=\"")
+        .skip(1)
+        .map(|row| row.split('"').next().unwrap().to_owned())
+        .collect();
+    let count = server.value("SELECT count(*) FROM entries");
+    let before = everything(&server);
+    let deletion = [("_method", "delete")];
+
+    // One transaction.
+    let path = format!("/transactions/{}", paths[1]);
+    assert_eq!(browser.post(&path, &deletion).status, 303);
+    assert_eq!(server.value("SELECT count(*) FROM entries"), count - 1);
+    let page = browser.get("/transactions").body;
+    assert!(page.contains("Entry deleted"));
+    let undo = undo_path(&page);
+    // Not for another household, which also does not take it away.
+    let mut other = server.signed_in("admin@two.test");
+    other.post(&undo, &[]);
+    assert_eq!(server.value("SELECT count(*) FROM entries"), count - 1);
+    assert_eq!(browser.post(&undo, &[]).status, 303);
+    assert!(
+        browser
+            .get("/transactions")
+            .body
+            .contains("1 transaction restored")
+    );
+    assert_same(&everything(&server), &before);
+    browser.post(&undo, &[]);
+    assert!(
+        browser
+            .get("/transactions")
+            .body
+            .contains("This cannot be undone anymore")
+    );
+    assert_same(&everything(&server), &before);
+
+    // Both halves of a transfer at once, and everything else.
+    let all: Vec<String> = {
+        let found = server.value("SELECT count(*) FROM entries e JOIN accounts a ON a.id = e.account_id WHERE hex(a.family_id) LIKE '%01' AND e.entryable_type = 'Transaction'");
+        assert!(found > 3);
+        (0..200).map(id).collect()
+    };
+    let form: Vec<(&str, &str)> = all
+        .iter()
+        .map(|id| ("bulk_delete[entry_ids][]", id.as_str()))
+        .collect();
+    assert_eq!(
+        browser.post("/transactions/bulk_deletion", &form).status,
+        303
+    );
+    assert_eq!(server.value("SELECT count(*) FROM transfers f JOIN transactions t ON t.id = f.inflow_transaction_id JOIN entries e ON e.entryable_id = t.id JOIN accounts a ON a.id = e.account_id WHERE hex(a.family_id) LIKE '%01'"), 0);
+    let undo = undo_path(&browser.get("/transactions").body);
+    browser.post(&undo, &[]);
+    assert_same(&everything(&server), &before);
+
+    // A category that is gone in the meantime, and too late.
+    browser.post(&path, &deletion);
+    let undo = undo_path(&browser.get("/transactions").body);
+    server.execute("DELETE FROM categories");
+    browser.post(&undo, &[]);
+    assert_eq!(server.value("SELECT count(*) FROM entries"), count);
+    browser.post(&path, &deletion);
+    let undo = undo_path(&browser.get("/transactions").body);
+    server.execute("UPDATE app_deleted SET at = at - 3601");
+    browser.post(&undo, &[]);
+    assert_eq!(server.value("SELECT count(*) FROM entries"), count - 1);
+    assert_eq!(server.value("SELECT count(*) FROM app_deleted"), 0);
+}
+
+#[test]
+fn another_one_is_added_and_often_added_ones_are_offered() {
+    let server = start("another", "");
+    let mut browser = server.signed_in("admin@one.test");
+    let account = id(20);
+    let form = |another: bool| {
+        let mut form = vec![
+            ("entry[nature]", "outflow"),
+            ("entry[name]", "Coffee <b>"),
+            ("entry[account_id]", account.as_str()),
+            ("entry[amount]", "28.000"),
+        ];
+        form.extend(another.then_some(("another", "1")));
+        form
+    };
+    let today = today(None).to_string();
+    let mut first = form(true);
+    first.push(("entry[date]", &today));
+    let answer = send(&mut browser, "/transactions", FRAME, &first).body;
+    assert!(
+        answer.starts_with(
+            r#"<turbo-stream action="replace" targets="turbo-frame#modal:has(dialog)">"#
+        ),
+        "{answer}"
+    );
+    assert!(
+        answer.contains("Added Coffee &#60;b&#62;, Rp28.000"),
+        "{answer}"
+    );
+    // The next one starts empty, on the same day and in the same account.
+    assert!(
+        answer.contains(r#"id="entry_amount" value="""#)
+            && answer.contains(r#"id="entry_name" value="""#)
+    );
+    assert!(answer.contains(&format!(r#"value="{today}""#)));
+    assert!(answer.contains(&format!(r#"<option value="{account}" selected>"#)));
+    assert!(!answer.contains("Often added"));
+
+    let mut second = form(false);
+    second.push(("entry[date]", &today));
+    let answer = send(&mut browser, "/transactions", FRAME, &second).body;
+    assert!(answer.contains(r#"action="redirect""#));
+    let page = browser.get("/transactions/new").body;
+    assert!(
+        page.contains("Often added") && page.contains(r#"name-param="=Coffee &#60;b&#62;""#),
+        "{page}"
+    );
+    assert!(page.contains(r#"amount-param="=28.000""#));
+    // Not for income, and not for others.
+    assert!(
+        !browser
+            .get("/transactions/new?nature=inflow")
+            .body
+            .contains("Often added")
+    );
+    assert!(
+        !server
+            .signed_in("admin@two.test")
+            .get("/transactions/new")
+            .body
+            .contains("Often added")
+    );
+    assert!(
+        browser
+            .get("/manifest")
+            .body
+            .contains(r#""url":"/transactions/new""#)
+    );
 }

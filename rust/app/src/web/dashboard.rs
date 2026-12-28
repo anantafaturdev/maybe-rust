@@ -16,7 +16,7 @@ use crate::error::Result;
 use crate::id::Id;
 use crate::model::account::{Account, Kind};
 use crate::model::budget::{self, Plan};
-use crate::model::cashflow::Cashflow;
+use crate::model::cashflow::{Cashflow, Total};
 use crate::model::exchange_rate::Missing;
 use crate::model::family::Family;
 use crate::model::period::{self, Period};
@@ -82,7 +82,33 @@ struct Sankey {
     currency: String,
     missing: Missing,
     data: Value,
+    /// The same for phones, which have no space for the chart.
+    sides: Vec<Side>,
+    /// What is left of the income, or what is missing.
+    left: Amount,
+    left_text: String,
 }
+
+/// Where money went, or where it came from. The largest category is the first.
+struct Side {
+    title: &'static str,
+    total: String,
+    bars: Vec<Bar>,
+}
+
+struct Bar {
+    name: String,
+    color: String,
+    path: String,
+    amount: String,
+    /// Of the whole side, such as "12%".
+    share: String,
+    /// In percent of the largest one.
+    width: f64,
+}
+
+/// How many categories of a side are open at first.
+const SHOWN_BARS: usize = 6;
 
 #[derive(Template)]
 #[template(path = "dashboard/sparkline.html")]
@@ -99,7 +125,18 @@ pub fn home(request: &mut Request, current: &Current) -> Result<Response> {
     let cashflow_period = Period::new(request.text("cashflow_period"), today);
     let cashflow = |db: &_| {
         let cashflow = Cashflow::load(db, family, &cashflow_period)?;
+        let (left, currency) = (cashflow.left(), &cashflow.currency);
         Ok(Sankey {
+            sides: [
+                ("Spent on", &cashflow.expense),
+                ("Income", &cashflow.income),
+            ]
+            .into_iter()
+            .filter(|(_, totals)| !totals.is_empty())
+            .map(|(title, totals)| Side::new(title, totals, currency))
+            .collect(),
+            left,
+            left_text: left.abs().shown(currency),
             period: cashflow_period,
             is_empty: cashflow.is_empty(),
             data: cashflow.sankey(),
@@ -145,6 +182,34 @@ pub fn home(request: &mut Request, current: &Current) -> Result<Response> {
             cashflow: cashflow(db)?,
         })
     })
+}
+
+impl Side {
+    fn new(title: &'static str, totals: &[Total], currency: &Currency) -> Self {
+        let mut totals: Vec<&Total> = totals.iter().collect();
+        totals.sort_by_key(|total| std::cmp::Reverse(total.amount));
+        let sum: Amount = totals.iter().map(|total| total.amount).sum();
+        let largest = totals.first().map_or(Amount::ZERO, |total| total.amount);
+        let percent = |part: Amount, whole: Amount| part.to_f64() / whole.to_f64() * 100.0;
+        Self {
+            title,
+            total: sum.shown(currency),
+            bars: totals
+                .into_iter()
+                .map(|total| Bar {
+                    name: total.name.clone(),
+                    color: total.color.clone(),
+                    path: total.path.clone(),
+                    amount: total.amount.shown(currency),
+                    share: match percent(total.amount, sum) {
+                        share if share < 1.0 => "<1%".to_owned(),
+                        share => format!("{share:.0}%"),
+                    },
+                    width: percent(total.amount, largest).max(1.0),
+                })
+                .collect(),
+        }
+    }
 }
 
 impl Spending {

@@ -19,7 +19,7 @@ use crate::model::account::Account;
 use crate::model::entry::{Category, Entry, Kind, Transfer};
 use crate::model::label::{self, Choice, Label};
 use crate::model::transaction::{self, Changes, Filter, Totals, UNCATEGORIZED};
-use crate::model::{session, sync, transfer};
+use crate::model::{deleted, session, sync, transfer};
 use crate::money::{Amount, Currency};
 
 pub const LIST: &str = "/transactions";
@@ -244,7 +244,6 @@ pub fn index(request: &mut Request, current: &Current) -> Result<Response> {
     let db = &request.app.clone().db;
     let saved = db.read(|db| session::transaction_query(db, current.session))?;
     if request.is_bare() && !saved.is_empty() {
-        request.keep_flash();
         return redirect(&format!("{LIST}?{saved}"));
     }
     let filter = Filter::new(|name| request.all(name));
@@ -394,9 +393,13 @@ fn selected(db: &Connection, family: Id, ids: &[Id]) -> Result<Vec<Entry>> {
     Ok(entries)
 }
 
-/// Calculates the accounts of these entries again, each one once.
-fn recalculate(db: &Connection, current: &Current, entries: &[Entry]) -> Result<()> {
-    let accounts: HashSet<Id> = entries.iter().map(|entry| entry.account).collect();
+/// Calculates these accounts again, each one once.
+fn recalculate(
+    db: &Connection,
+    current: &Current,
+    accounts: impl IntoIterator<Item = Id>,
+) -> Result<()> {
+    let accounts: HashSet<Id> = accounts.into_iter().collect();
     for account in accounts {
         sync::update(db, account, current.family.today())?;
     }
@@ -431,7 +434,7 @@ pub fn update_many(request: &mut Request, current: &Current) -> Result<Response>
             changes.save(db, family.id, entry)?;
         }
         if changes.moves_money() {
-            recalculate(db, current, &entries)?;
+            recalculate(db, current, entries.iter().map(|entry| entry.account))?;
         }
         Ok(entries.len())
     })?;
@@ -444,17 +447,38 @@ pub fn delete_many(request: &mut Request, current: &Current) -> Result<Response>
     let chosen = ids(request, "bulk_delete[entry_ids][]");
     let deleted = request.app.db.write(|db| {
         let entries = selected(db, current.family.id, &chosen)?;
-        for entry in &entries {
-            // Deleting its other half, if that is also selected, needs to know that it is no transfer anymore.
-            entry.delete(db)?;
-        }
-        recalculate(db, current, &entries)?;
-        Ok(entries.len())
+        let kept = deleted::delete(db, current.family.id, &entries)?;
+        recalculate(db, current, entries.iter().map(|entry| entry.account))?;
+        Ok((entries.len(), kept))
     });
     match deleted {
-        Ok(count) => request.notice(&format!("{} deleted", counted(count))),
+        Ok((0, _)) => request.notice("0 transactions deleted"),
+        Ok((count, kept)) => {
+            request.notice_with_undo(&format!("{} deleted", counted(count)), kept);
+        }
         Err(error) if is_still_used(&error) => request.alert(STILL_USED),
         Err(error) => return Err(error),
+    }
+    redirect(&request.page_behind_or(LIST))
+}
+
+/// The button "Undo" of the message that something was deleted.
+pub fn restore(request: &mut Request, current: &Current) -> Result<Response> {
+    let id = request.text("id").parse::<Id>().ok();
+    let count = request.app.db.write(|db| {
+        let accounts = match id {
+            Some(id) => deleted::restore(db, current.family.id, id)?,
+            None => Vec::new(),
+        };
+        let count = accounts.len();
+        if count > 0 {
+            recalculate(db, current, accounts)?;
+        }
+        Ok(count)
+    })?;
+    match count {
+        0 => request.alert("This cannot be undone anymore"),
+        count => request.notice(&format!("{} restored", counted(count))),
     }
     redirect(&request.page_behind_or(LIST))
 }

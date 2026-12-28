@@ -1,5 +1,7 @@
 //! One transaction: adding it, and the drawer and the small menu that change it.
 
+use std::borrow::Borrow;
+
 use askama::Template;
 use axum::http::StatusCode;
 use axum::http::header::CONTENT_TYPE;
@@ -18,8 +20,8 @@ use crate::model::account::{Account, Status, manual_accounts};
 use crate::model::entry::{self, Entry, Kind};
 use crate::model::label::{self, Category, Choice};
 use crate::model::options::CURRENCIES;
-use crate::model::session;
 use crate::model::transaction::{self, Changes, is_possible};
+use crate::model::{deleted, session, sync};
 use crate::money::{Amount, Currency};
 
 const BREADCRUMBS: &[&str] = &["Home", "Transactions"];
@@ -42,7 +44,12 @@ struct NewDialog<'a> {
     last_account: Option<Id>,
     categories: Vec<Choice>,
     today: Date,
+    locale: String,
     problem: &'a str,
+    /// What was added a moment ago, if somebody goes on with another one.
+    added: Option<String>,
+    /// Transactions that somebody adds often, to start with one of them.
+    frequent: Vec<transaction::Frequent>,
 }
 
 /// The part of the drawer that changes when a form in it is saved.
@@ -91,18 +98,34 @@ struct RuleOffer<'a> {
 
 impl NewDialog<'_> {
     fn typed(&self, field: &str) -> &str {
+        // The next one starts empty. Only its day and its account stay.
+        if self.added.is_some() {
+            return "";
+        }
         self.request.text(&format!("entry[{field}]"))
     }
 
-    fn chosen(&self, name: &str) -> Vec<Id> {
-        ids(self.request, name)
+    fn chosen_category(&self) -> Vec<Id> {
+        match self.added {
+            Some(_) => Vec::new(),
+            None => ids(self.request, "entry[category_id]"),
+        }
+    }
+
+    /// Without its currency, as in the field: "28.000".
+    fn in_field(&self, amount: impl Borrow<Amount>) -> String {
+        let currency = Currency::new(FORM_CURRENCY, &self.locale);
+        let text = amount.borrow().shown(&currency);
+        text.trim_start_matches(currency.symbol.as_str())
+            .trim()
+            .to_owned()
     }
 
     /// Starts with the account that was used last.
     fn chosen_account(&self) -> Vec<Id> {
         match self.is_last_account() {
             true => self.last_account.into_iter().collect(),
-            false => self.chosen("entry[account_id]"),
+            false => ids(self.request, "entry[account_id]"),
         }
     }
 
@@ -182,13 +205,28 @@ pub fn new(request: &mut Request, current: &Current) -> Result<Response> {
 
 /// Shows the form, and again with what was entered if there is a problem.
 fn show_new(request: &Request, current: &Current, problem: &str) -> Result<Response> {
+    let dialog = new_dialog(request, current, problem, None)?;
+    let status = if problem.is_empty() {
+        StatusCode::OK
+    } else {
+        StatusCode::UNPROCESSABLE_ENTITY
+    };
+    show_dialog(request, current, status, BREADCRUMBS, &dialog)
+}
+
+fn new_dialog<'a>(
+    request: &'a Request,
+    current: &Current,
+    problem: &'a str,
+    added: Option<String>,
+) -> Result<NewDialog<'a>> {
     let family = current.family.id;
     let nature = request
         .param("entry[nature]")
         .unwrap_or(request.text("nature"));
     let is_income = nature == "inflow";
     let given = request.text("account_id").parse::<Id>().ok();
-    let dialog = request.app.db.read(|db| {
+    request.app.db.read(|db| {
         let accounts = manual_accounts(db, family)?;
         let mut categories = label::categories(db, family)?;
         categories.retain(|category| category.is_income == is_income);
@@ -206,14 +244,17 @@ fn show_new(request: &Request, current: &Current, problem: &str) -> Result<Respo
             categories: choices(categories),
             today: current.family.today(),
             problem,
+            added,
+            frequent: transaction::frequent(
+                db,
+                family,
+                is_income,
+                FORM_CURRENCY,
+                current.family.today(),
+            )?,
+            locale: current.family.locale.clone(),
         })
-    })?;
-    let status = if problem.is_empty() {
-        StatusCode::OK
-    } else {
-        StatusCode::UNPROCESSABLE_ENTITY
-    };
-    show_dialog(request, current, status, BREADCRUMBS, &dialog)
+    })
 }
 
 /// After a dialog saved something: leaves it, and shows the page behind it again.
@@ -280,14 +321,27 @@ pub fn create(request: &mut Request, current: &Current) -> Result<Response> {
         transaction::add(db, family, &new, &changes)?;
         session::set_last_account(db, current.session, new.account)
     })?;
+    if request.param("another").is_some() {
+        let currency = Currency::new(FORM_CURRENCY, &family.locale);
+        let added = format!("{name}, {}", new.amount.abs().shown(&currency));
+        if request.frame().is_some() && request.wants_stream() {
+            // The messages of the page are behind the dialog, so it says itself what was added.
+            let dialog = new_dialog(request, current, "", Some(added))?;
+            // Every page has an empty frame for dialogs. One that was opened by its address has another one.
+            return Ok(ui::stream(&format!(
+                r#"<turbo-stream action="replace" targets="turbo-frame#modal:has(dialog)"><template>{}</template></turbo-stream>"#,
+                dialog.render()?
+            )));
+        }
+        request.notice("Transaction created");
+        return redirect(&format!("{LIST}/new"));
+    }
     request.notice("Transaction created");
     leave(request, &request.page_behind_or(LIST))
 }
 
 /// Asked by transaction_form_controller.js while somebody writes the description of a new transaction.
 pub fn suggest(request: &mut Request, current: &Current) -> Result<Response> {
-    // It can arrive after the form was sent, and the message is for the next page.
-    request.keep_flash();
     let name = request.text("name").trim();
     let is_income = request.text("nature") == "inflow";
     let family = current.family.id;
@@ -561,14 +615,17 @@ fn replace(target: &str, html: &str) -> String {
 pub fn delete(request: &mut Request, current: &Current) -> Result<Response> {
     let deleted = request.app.db.write(|db| {
         let entry = find(db, request, current)?;
-        if let Some(entry) = &entry {
-            transaction::delete(db, &current.family, entry)?;
-        }
-        Ok(entry.is_some())
+        let Some(entry) = entry else {
+            return Ok(None);
+        };
+        let account = entry.account;
+        let kept = deleted::delete(db, current.family.id, &[entry])?;
+        sync::update_and_match(db, account, &current.family)?;
+        Ok(Some(kept))
     });
     match deleted {
-        Ok(true) => request.notice("Entry deleted"),
-        Ok(false) => return missing(request, current),
+        Ok(Some(kept)) => request.notice_with_undo("Entry deleted", kept),
+        Ok(None) => return missing(request, current),
         Err(error) if is_still_used(&error) => request.alert(STILL_USED),
         Err(error) => return Err(error),
     }

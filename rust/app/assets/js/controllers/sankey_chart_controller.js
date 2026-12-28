@@ -37,6 +37,8 @@ export default class extends Controller {
     const { nodes = [], links = [] } = this.dataValue || {};
 
     if (!nodes.length || !links.length) return;
+    // Phones show a list instead. A screen that is turned can get large enough, which the observer notices.
+    if (!this.element.clientWidth) return;
 
     this.drawnWidth = this.element.clientWidth;
     this.drawnHeight = this.element.clientHeight;

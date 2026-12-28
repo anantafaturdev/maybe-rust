@@ -161,6 +161,11 @@ impl Cashflow {
         self.expense.iter().map(|total| total.amount).sum()
     }
 
+    /// What is left of the income. Negative if more was spent.
+    pub fn left(&self) -> Amount {
+        self.income.iter().map(|total| total.amount).sum::<Amount>() - self.spent()
+    }
+
     pub fn spent_on(&self, category: Option<Id>) -> Amount {
         self.sums
             .iter()

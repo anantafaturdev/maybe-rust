@@ -1,6 +1,7 @@
 //! Transactions of all accounts together: finding, adding up, ordering and changing them.
 
 use form_urlencoded::Serializer;
+use jiff::ToSpan;
 use jiff::civil::Date;
 use rusqlite::{Connection, OptionalExtension, ToSql, params, params_from_iter};
 
@@ -362,6 +363,49 @@ pub fn usual_category(
 }
 
 /// Adds a transaction that somebody entered, with a category and notes, and calculates its account again.
+/// A transaction that somebody adds often, as it was the last time.
+pub struct Frequent {
+    pub name: String,
+    pub amount: Amount,
+    pub category: Option<Id>,
+    pub account: Id,
+}
+
+/// The most frequent ones of the last three months, by name.
+pub fn frequent(
+    db: &Connection,
+    family: Id,
+    is_income: bool,
+    currency: &str,
+    today: Date,
+) -> Result<Vec<Frequent>> {
+    let start = today.checked_sub(90.days()).unwrap_or(today);
+    let mut statement = db.prepare_cached(
+        "SELECT name, amount, category_id, account_id FROM (
+           SELECT e.name, abs(e.amount) AS amount, t.category_id, e.account_id,
+                  count(*) OVER (PARTITION BY lower(e.name)) AS count,
+                  row_number() OVER (PARTITION BY lower(e.name) ORDER BY e.date DESC, e.created_at DESC, e.id) AS place
+           FROM entries e
+           JOIN accounts a ON a.id = e.account_id AND a.family_id = ?1 AND a.status IN ('draft', 'active')
+           JOIN transactions t ON t.id = e.entryable_id AND e.entryable_type = 'Transaction'
+           WHERE t.kind = 'standard' AND e.excluded = 0 AND (e.amount < 0) = ?2 AND e.currency = ?3 AND e.date >= ?4)
+         WHERE place = 1 AND count > 1
+         ORDER BY count DESC, name LIMIT 4",
+    )?;
+    let rows = statement.query_map(
+        params![family, is_income, currency, start.to_string()],
+        |row| {
+            Ok(Frequent {
+                name: row.get(0)?,
+                amount: row.get(1)?,
+                category: row.get(2)?,
+                account: row.get(3)?,
+            })
+        },
+    )?;
+    Ok(rows.collect::<rusqlite::Result<_>>()?)
+}
+
 pub fn add(
     db: &Connection,
     family: &Family,

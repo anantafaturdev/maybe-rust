@@ -334,6 +334,35 @@ fn the_cashflow_chart_leads_to_the_transactions_in_it() {
     let server = start("home-cashflow", &sql.concat());
     let mut browser = server.signed_in("admin@one.test");
     let page = browser.get("/?cashflow_period=last_7_days").body;
+    // Phones have a list, with the largest category first.
+    let list = page.split(r#"id="cashflow-list""#).nth(1).unwrap();
+    let list = list.split("lg:block").next().unwrap();
+    let mut rest = list;
+    for part in [
+        "$155.00",
+        "left of the income",
+        "Spent on",
+        "$52.00",
+        ">House<",
+        "58%",
+        "$30.00",
+        ">Food &",
+        "29%",
+        "$15.00",
+        ">Uncategorized<",
+        "13%",
+        "$7.00",
+        "Income",
+        "$207.00",
+        ">Salary<",
+        "97%",
+        "$200.00",
+    ] {
+        rest = rest
+            .split_once(part)
+            .unwrap_or_else(|| panic!("{part} in {list}"))
+            .1;
+    }
     let nodes = nodes(&page);
     let named = |name: &str, value: f64| {
         let is_it = |node: &&Value| node["name"] == name && node["value"] == value;

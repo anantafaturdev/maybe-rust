@@ -3,7 +3,7 @@ import { Controller } from "@hotwired/stimulus";
 // Connects to data-controller="transaction-form"
 // Suggests the category of the latest transaction with the same description, until somebody chooses one.
 export default class extends Controller {
-  static targets = ["name", "category", "categoryHint", "account", "accountHint"];
+  static targets = ["name", "amount", "category", "categoryHint", "account", "accountHint"];
   static values = { url: String };
 
   connect() {
@@ -32,6 +32,29 @@ export default class extends Controller {
     } else {
       this.accountHintTarget.classList.add("hidden");
     }
+  }
+
+  // Starts with a transaction that was added before. The name and the amount come as "=28.000", because
+  // Stimulus would read "28.000" as the number 28.
+  fill({ params: { name, amount, category, account } }) {
+    clearTimeout(this.timeout);
+    this.request?.abort();
+    this.nameTarget.value = name.slice(1);
+    this.amountTarget.value = amount.slice(1);
+    // amount_paste_controller.js remembers what the field shows.
+    this.amountTarget.dispatchEvent(new Event("blur"));
+    this.#choose(this.categoryTarget, category);
+    this.isChosen = this.categoryTarget.value !== "";
+    this.categoryHintTarget.classList.add("hidden");
+    // The page of an account adds to that account only.
+    if (this.hasAccountTarget && this.#choose(this.accountTarget, account)) this.accountHintTarget.classList.add("hidden");
+  }
+
+  // Nothing if the list does not have it.
+  #choose(select, value) {
+    if (![...select.options].some((option) => option.value === value)) return false;
+    select.value = value;
+    return true;
   }
 
   async #suggest() {

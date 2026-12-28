@@ -15,7 +15,7 @@
       </div>
     </div>
     {# Without enough space, the name of the account is shortened first. #}
-    <div class="lg:hidden text-secondary text-xs font-normal flex items-center gap-1.5 min-w-0"><div class="flex shrink-0 max-w-3/4">{% call category() %}{% endcall %}</div><span class="truncate">{{ account.name }}</span></div>
+    <div class="lg:hidden text-secondary text-xs font-normal flex items-center gap-1.5 min-w-0"><div class="flex shrink-0 max-w-3/4">{% call category() %}{% endcall %}</div>{% if is_global %}<span class="truncate">{{ account.name }}</span>{% endif %}</div>
     <div class="text-secondary text-xs font-normal hidden lg:block truncate">{% if crate::model::transaction::is_transfer(kind) %}{% if self.kind == "loan_payment" %}Loan Payment{% else %}Transfer{% endif %} • {{ account.name }}{% else %}<a class="hover:underline" data-turbo-frame="_top" href="/accounts/{{ account.id }}">{{ account.name }}</a>{% endif %}</div>
   </div>
   <div class="hidden lg:flex items-center w-36 shrink-0 min-w-0">{% call category() %}{% endcall %}</div>

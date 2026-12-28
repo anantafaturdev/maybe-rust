@@ -94,3 +94,11 @@ CREATE TABLE IF NOT EXISTS app_bca_rows (
   PRIMARY KEY (account_id, date, amount, description, number)
 ) STRICT;
 CREATE INDEX IF NOT EXISTS app_bca_rows_on_entry ON app_bca_rows (entry_id);
+
+-- Transactions that were deleted within the last hour, so that they can come back. See model/deleted.rs.
+CREATE TABLE IF NOT EXISTS app_deleted (
+  id BLOB NOT NULL PRIMARY KEY DEFAULT (randomblob(16)),
+  family_id BLOB NOT NULL,
+  content TEXT NOT NULL,
+  at INTEGER NOT NULL
+) STRICT;

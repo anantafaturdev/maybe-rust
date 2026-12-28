@@ -1,5 +1,11 @@
 {% import "ui.html" as ui %}
 {% import "dashboard/parts.html" as parts %}
+{% macro row(bar) %}
+<a class="block -mx-2 px-2 py-2.5 rounded-lg text-sm font-medium text-primary hover:bg-container-hover active:bg-container-hover" data-turbo-frame="_top" href="{{ bar.path }}">
+  <span class="flex items-baseline gap-2"><span class="grow min-w-0 truncate">{{ bar.name }}</span><span class="shrink-0 text-xs font-normal text-secondary">{{ bar.share }}</span><span class="shrink-0 whitespace-nowrap">{{ bar.amount }}</span></span>
+  <span class="block mt-1.5 h-1.5 rounded-full bg-surface-inset overflow-hidden"><span class="block h-full rounded-full" style="width: {{ format!("{:.1}", bar.width) }}%; background-color: {{ bar.color }}"></span></span>
+</a>
+{% endmacro %}
 <turbo-frame id="cashflow_sankey_section">
   <section class="bg-container py-4 rounded-xl shadow-border-xs">
     <div id="cashflow-sankey-chart">
@@ -18,7 +24,23 @@
         </div>
       </div>
       {% else %}
-      <div class="w-full h-96">
+      {# The list remembers its filters, so links to it must not be loaded before somebody taps on them. #}
+      <div id="cashflow-list" class="lg:hidden px-4 space-y-5" data-turbo-prefetch="false">
+        <p class="text-sm text-secondary">{% if cashflow.left.is_zero() %}As much was spent as came in{% else %}<span class="font-medium whitespace-nowrap {% if cashflow.left > crate::money::Amount::ZERO %}text-green-600{% else %}text-destructive{% endif %}">{{ cashflow.left_text }}</span> {% if cashflow.left > crate::money::Amount::ZERO %}left of the income{% else %}more spent than came in{% endif %}{% endif %}</p>
+        {% for side in cashflow.sides %}
+        <div>
+          <div class="flex items-baseline justify-between gap-4 mb-1 text-sm font-medium text-secondary"><h3>{{ side.title }}</h3><p class="whitespace-nowrap">{{ side.total }}</p></div>
+          {% for bar in side.bars.iter().take(SHOWN_BARS) %}{% call row(bar) %}{% endcall %}{% endfor %}
+          {% if side.bars.len() > SHOWN_BARS %}
+          <details>
+            <summary class="-mx-2 px-2 py-3 rounded-lg text-sm font-medium text-primary cursor-pointer [details[open]>&]:hidden">Show {{ side.bars.len() - SHOWN_BARS }} more</summary>
+            {% for bar in side.bars.iter().skip(SHOWN_BARS) %}{% call row(bar) %}{% endcall %}{% endfor %}
+          </details>
+          {% endif %}
+        </div>
+        {% endfor %}
+      </div>
+      <div class="hidden lg:block w-full h-96">
         <div data-controller="sankey-chart" data-sankey-chart-data-value='{{ cashflow.json()?|safe }}' data-sankey-chart-currency-value="{{ cashflow.format }}" class="w-full h-full"></div>
       </div>
       {% endif %}

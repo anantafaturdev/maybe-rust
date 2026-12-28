@@ -14,6 +14,7 @@ pub mod category;
 pub mod chat;
 pub mod claims;
 pub mod comparison;
+pub mod deleted;
 pub mod details;
 pub mod enrich;
 pub mod entry;

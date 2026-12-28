@@ -19,7 +19,7 @@ use crate::model::account::Account;
 use crate::model::enrich::Subject;
 use crate::model::family::Family;
 use crate::model::job::{self, Job, Schedule};
-use crate::model::{rule, sync, syncs};
+use crate::model::{deleted, rule, sync, syncs};
 
 /// The times of `config/schedule.yml` of the Rails app.
 const SCHEDULES: [Schedule; 5] = [
@@ -104,7 +104,10 @@ pub fn start(app: Arc<App>) -> Result<()> {
 fn work(app: &App, is_chat: bool) -> Result<()> {
     if !is_chat {
         let time = clock::unix(clock::now());
-        app.db.write(|db| job::add_due(db, &SCHEDULES, time))?;
+        app.db.write(|db| {
+            deleted::forget(db)?;
+            job::add_due(db, &SCHEDULES, time)
+        })?;
     }
     let bell = if is_chat { &app.chat_bell } else { &app.bell };
     let Some(next) = app.db.write(|db| job::take(db, is_chat))? else {

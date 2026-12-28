@@ -98,25 +98,10 @@ export async function addAccount(page, type, name, balance = 1000) {
   await expect(page.getByRole("heading", { name })).toBeVisible();
 }
 
-// Does something and expects a message, such as "Transaction created". The app shows a message with
-// the next request, whichever that is. When that is a small chart in the sidebar, nobody sees the
-// message, so the charts have to wait until it is there.
+// Does something and expects a message, such as "Transaction created".
 export async function expectMessage(page, text, action) {
-  let release;
-  const shown = new Promise((resolve) => (release = resolve));
-  const wait = async (route) => {
-    await shown;
-    await route.continue().catch(() => {}); // the page may be gone
-  };
-  await expect(page.locator("turbo-frame[busy]")).toHaveCount(0);
-  await page.route(/sparkline/, wait);
-  try {
-    await action();
-    await expect(page.getByText(text)).toBeVisible();
-  } finally {
-    release();
-    await page.unroute(/sparkline/, wait);
-  }
+  await action();
+  await expect(page.getByText(text)).toBeVisible();
 }
 
 // A transaction's row in a list, found by its name.

@@ -39,6 +39,6 @@
   <a class="font-medium whitespace-nowrap inline-flex items-center gap-1 rounded-lg px-3 py-2 text-sm text-primary border border-secondary hover:bg-surface-hover" data-turbo-frame="modal" href="{{ path }}/transfer_match/new">{{ crate::web::ui::icon("arrow-left-right", "w-5 h-5 fg-gray") }} Open matcher</a>
 </div>
 {% endif %}
-{% call ui::delete_section("Delete transaction", "This will permanently delete the transaction, affect your historical balances, and cannot be undone.", path, crate::web::ui::confirm_delete("transaction")) %}{% endcall %}
+{% call ui::delete_section("Delete transaction", "This changes your historical balances. You can undo it for a few seconds.", path, crate::web::ui::confirm("Delete transaction?", "You can undo this for a few seconds.", "Delete transaction", "destructive")) %}{% endcall %}
 {% endcall %}
 {% endcall %}

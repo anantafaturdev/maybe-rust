@@ -30,7 +30,7 @@ jobs:
       RUST_VERSION: 1.100.1 # as in rust/app/Dockerfile
     steps:
       - name: Checkout code
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: Install Rust
         run: |
@@ -38,7 +38,7 @@ jobs:
           rustup default "$RUST_VERSION"
 
       - name: Keep the compiled dependencies
-        uses: actions/cache@v4
+        uses: actions/cache@v6
         with:
           path: |
             ~/.cargo/registry

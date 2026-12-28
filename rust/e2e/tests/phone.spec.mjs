@@ -248,7 +248,6 @@ test("the account list opens over the page, and is in it only once", async ({ ph
   await page.getByRole("button", { name: "Close account list" }).tap();
   await expect(list).toBeHidden();
   await page.getByRole("button", { name: "Open account list" }).tap();
-  await list.locator("summary:visible").first().tap();
   await list.getByRole("link", { name: /BCA/ }).first().tap();
   await expect(page).toHaveURL(/\/accounts\//);
   await expect(list).toBeHidden();
@@ -409,7 +408,6 @@ test("an account looks like the list of transactions", async ({ phone }) => {
   await page.goto("/transactions?q[search]=");
   await page.getByRole("button", { name: "Open account list" }).tap();
   const list = page.getByTestId("account-sidebar-tabs");
-  await list.locator("summary:visible").first().tap();
   await list.getByRole("link", { name: /BCA/ }).first().tap();
   await expect(page).toHaveURL(/\/accounts\//);
   await page.goto(page.url(), { waitUntil: "networkidle" });

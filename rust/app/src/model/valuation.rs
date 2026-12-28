@@ -32,7 +32,8 @@ fn opening_name(kind: &Kind) -> &'static str {
 
 fn update_name(kind: &Kind) -> &'static str {
     match kind.name {
-        "Property" | "Investment" | "Vehicle" | "Crypto" | "OtherAsset" => "Manual value update",
+        "Crypto" => "Bitcoin price update",
+        "Property" | "Investment" | "Vehicle" | "OtherAsset" => "Manual value update",
         "Loan" => "Manual principal update",
         _ => "Manual balance update",
     }

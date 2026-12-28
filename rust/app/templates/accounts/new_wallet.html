@@ -1,0 +1,12 @@
+{% import "ui.html" as ui %}
+{% import "dialogs.html" as dialogs %}
+{% call dialogs::modal("Add a Bitcoin wallet", sheet = true) %}
+<form class="space-y-3" method="post" action="/accounts/{{ account }}/wallets">
+  {% call ui::error(problem) %}{% endcall %}
+  {% call ui::field("wallet_name", "wallet[name]", "text", "Name", self.name, false, "maxlength='80' autocomplete='off' placeholder='Ledger'") %}{% endcall %}
+  {% call ui::field("wallet_key", "wallet[key]", "text", "Public key (xpub, ypub or zpub)", "", true, "autocomplete='off' autocapitalize='none' spellcheck='false' placeholder='zpub…'") %}{% endcall %}
+  <p class="text-sm text-secondary">This key cannot spend anything, but it shows everything that the wallet does. It stays in this app. A block explorer is asked about the single addresses, and could guess that they belong together.</p>
+  <p class="text-sm text-secondary">Never type your recovery words or a private key here.</p>
+  {% call ui::submit("Add wallet") %}{% endcall %}
+</form>
+{% endcall %}

@@ -16,7 +16,7 @@ fn day(offset: i64) -> String {
 
 impl Browser {
     /// Adds an account and returns its address.
-    fn add(&mut self, path: &str, name: &str, balance: &str) -> String {
+    pub fn add(&mut self, path: &str, name: &str, balance: &str) -> String {
         let form = [("account[name]", name), ("account[balance]", balance)];
         let page = self.post(path, &form);
         assert_eq!(page.status, 303, "{}", page.body);

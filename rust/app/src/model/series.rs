@@ -19,6 +19,8 @@ pub struct Series {
     pub missing: Missing,
     /// For debts.
     is_less_better: bool,
+    /// Every point starts with what something cost and ends with its worth. The chart shows the difference.
+    is_profit: bool,
 }
 
 /// The balance at the start and at the end of a day.
@@ -147,11 +149,28 @@ impl Series {
             currency,
             missing,
             is_less_better,
+            is_profit: false,
         })
     }
 
-    /// From the first day to the last.
+    pub fn of_profits(points: Vec<Point>, currency: Currency) -> Self {
+        Self {
+            points,
+            currency,
+            missing: Missing::default(),
+            is_less_better: false,
+            is_profit: true,
+        }
+    }
+
+    /// From the first day to the last. For profits, from the cost to the worth on the last day.
     pub fn trend(&self) -> Trend<'_> {
+        if self.is_profit {
+            let last = self.points.last();
+            let (cost, worth) =
+                last.map_or((Amount::ZERO, Amount::ZERO), |last| (last.start, last.end));
+            return self.change(cost, worth);
+        }
         let end = |point: Option<&Point>| point.map_or(Amount::ZERO, |point| point.end);
         self.change(end(self.points.first()), end(self.points.last()))
     }
@@ -181,13 +200,17 @@ impl Series {
                 self.trend().json()
             )?;
             for (position, point) in self.points.iter().enumerate() {
+                let value = match self.is_profit {
+                    true => point.end - point.start,
+                    false => point.end,
+                };
                 let comma = if position == 0 { "" } else { "," };
                 write!(
                     f,
                     r#"{comma}{{"date":"{}","date_formatted":"{}","value":{},"trend":{}}}"#,
                     point.date,
                     point.date.strftime("%B %d, %Y"),
-                    money(point.end, &self.currency),
+                    money(value, &self.currency),
                     self.change(point.start, point.end).json()
                 )?;
             }

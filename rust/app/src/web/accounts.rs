@@ -12,6 +12,7 @@ use super::access::missing;
 use super::layout::Layout;
 use super::request::{Current, Request, redirect};
 use super::ui::{self, Page, Pages};
+use super::{pluang, wallets};
 use crate::error::Result;
 use crate::id::Id;
 use crate::model::account::{Account, KINDS, Kind as AccountKind, Status};
@@ -21,7 +22,7 @@ use crate::model::details::Details;
 use crate::model::entry::{self, Entry, Kind};
 use crate::model::period::Period;
 use crate::model::series::{Part, Series};
-use crate::model::{exchange_rate, options, sync};
+use crate::model::{bitcoin, exchange_rate, options, pluang as holdings, sync};
 use crate::money::{Amount, Currency};
 
 const LIST: &str = "/accounts";
@@ -50,6 +51,9 @@ const PARTS: [(&str, &str, Part); 3] = [
     ("cash_balance", "Cash", Part::Cash),
 ];
 
+/// The chart of what the coins of an account gained, compared with what they cost.
+const PROFIT: (&str, &str) = ("profit", "Profit or loss");
+
 #[derive(Template)]
 #[template(path = "accounts/show.html")]
 struct Show<'a> {
@@ -59,12 +63,17 @@ struct Show<'a> {
     currency: &'a Currency,
     series: Series,
     part: Part,
+    /// What the chart can show, if there is a choice, and what it shows.
+    views: Vec<(&'static str, &'static str)>,
+    view: &'static str,
     period: Period,
     /// The balance in the currency of the household, if that is another one.
     converted: String,
     tab: &'static str,
     feed: Feed<'a>,
     cards: Vec<Card>,
+    wallets: Option<wallets::Panel>,
+    pluang: Option<pluang::Panel>,
 }
 
 /// Something that is known about the account.
@@ -155,6 +164,9 @@ fn find(db: &Connection, request: &Request, current: &Current) -> Result<Option<
 
 impl Show<'_> {
     fn chart_title(&self) -> &'static str {
+        if self.is_profit() {
+            return PROFIT.1;
+        }
         match (self.account.kind.name, self.part) {
             (_, Part::Holdings) => "Holdings value",
             (_, Part::Cash) => "Cash value",
@@ -164,7 +176,25 @@ impl Show<'_> {
         }
     }
 
+    fn is_profit(&self) -> bool {
+        self.view == PROFIT.0
+    }
+
+    fn is_view(&self, key: &str) -> bool {
+        self.view == key
+    }
+
+    fn comparison(&self) -> &'static str {
+        match self.is_profit() {
+            true => "vs. what it cost",
+            false => self.period.comparison,
+        }
+    }
+
     fn shown_balance(&self) -> String {
+        if self.is_profit() {
+            return self.series.trend().value();
+        }
         let account = self.account;
         let amount = match self.part {
             Part::Balance => account.balance,
@@ -175,12 +205,14 @@ impl Show<'_> {
     }
 
     fn tabs(&self) -> &'static [(&'static str, &'static str)] {
-        tabs(self.account.kind)
+        tabs(self.account)
     }
 }
 
-fn tabs(kind: &AccountKind) -> &'static [(&'static str, &'static str)] {
-    match kind.name {
+fn tabs(account: &Account) -> &'static [(&'static str, &'static str)] {
+    match account.kind.name {
+        _ if wallets::has_wallets(account) => &[("activity", "Activity"), ("wallets", "Wallets")],
+        _ if pluang::has_pluang(account) => &[("activity", "Activity"), ("pluang", "Pluang")],
         "CreditCard" => &[("activity", "Activity"), ("overview", "Overview")],
         _ => &[("activity", "Activity")],
     }
@@ -269,6 +301,37 @@ pub fn show(request: &mut Request, current: &Current) -> Result<Response> {
             .unwrap_or(&current.user.default_period);
         let period = Period::new(period, today);
         let view = request.text("chart_view");
+        let wallets = match wallets::has_wallets(&account) {
+            true => Some(wallets::Panel::load(
+                db,
+                &account,
+                family,
+                request.app.config.okx.is_some(),
+            )?),
+            false => None,
+        };
+        let pluang = match pluang::has_pluang(&account) {
+            true => Some(pluang::Panel::load(
+                db,
+                &account,
+                family,
+                &request.app.config.pluang_url,
+            )?),
+            false => None,
+        };
+        let shares = pluang.as_ref().filter(|panel| panel.is_following);
+        let shares = shares.and_then(|panel| panel.position.as_ref());
+        // Before that, the balance is not that of the wallets.
+        let followed = wallets.as_ref().filter(|wallets| wallets.is_active);
+        let views = match followed {
+            Some(_) => vec![("balance", "Total value"), PROFIT],
+            None if shares.is_some() => vec![("balance", "Total value"), PROFIT],
+            None if account.kind.has_trades() => {
+                PARTS.iter().map(|(key, label, _)| (*key, *label)).collect()
+            }
+            None => Vec::new(),
+        };
+        let shown = views.iter().find(|(key, _)| *key == view);
         let known = PARTS
             .iter()
             .find(|(key, ..)| *key == view && account.kind.has_trades());
@@ -287,17 +350,41 @@ pub fn show(request: &mut Request, current: &Current) -> Result<Response> {
             }
             None => String::new(),
         };
-        let tabs = tabs(account.kind).iter().map(|(key, _)| *key);
+        let series = match followed.filter(|_| view == PROFIT.0) {
+            Some(wallets) => bitcoin::profits(
+                db,
+                &wallets.position,
+                currency.clone(),
+                &period,
+                account.balance,
+            )?,
+            None => match shares.filter(|_| view == PROFIT.0) {
+                Some(position) => holdings::profits(
+                    db,
+                    &holdings::symbol(db, &account)?,
+                    position,
+                    currency.clone(),
+                    &period,
+                    account.balance,
+                )?,
+                None => Series::load_part(db, one, currency.clone(), &period, is_debt, part)?,
+            },
+        };
+        let tabs = tabs(&account).iter().map(|(key, _)| *key);
         let mut tabs = tabs.filter(|key| *key == request.text("tab"));
         let page = Show {
             page: request.page(Some(current)),
             layout: Layout::load(db, request, current, &["Home", "Accounts"])?,
-            series: Series::load_part(db, one, currency.clone(), &period, is_debt, part)?,
+            series,
             part,
+            view: shown.map_or("balance", |(key, _)| *key),
+            views,
             period,
             converted,
             tab: tabs.next().unwrap_or("activity"),
             cards: cards(db, &account, &currency)?,
+            wallets,
+            pluang,
             feed,
             account: &account,
             currency: &currency,
@@ -354,6 +441,9 @@ pub fn sync(request: &mut Request, current: &Current) -> Result<Response> {
         Some(account) => {
             let family = current.family.id;
             request.app.sync_account_later(family, account.id)?;
+            if wallets::has_wallets(&account) {
+                request.app.read_wallets_later(family, account.id)?;
+            }
             redirect(&request.page_behind_or(&format!("{LIST}/{}", account.id)))
         }
     }

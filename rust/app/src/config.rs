@@ -33,6 +33,20 @@ pub struct Config {
     /// Where prices come from. Only tests need another address.
     pub bitcoin_url: String,
     pub fund_url: String,
+    /// The block explorer that knows what Bitcoin wallets hold.
+    pub explorer_url: String,
+    /// The MCP server of Pluang.
+    pub pluang_url: String,
+    /// An account at the exchange OKX is read with this key.
+    pub okx: Option<Okx>,
+}
+
+/// Without `Debug`, so that the key cannot end up in a message by accident.
+pub struct Okx {
+    pub key: String,
+    pub secret: String,
+    pub passphrase: String,
+    pub url: String,
 }
 
 /// An OpenAI-compatible service, with the names that the Rails app uses.
@@ -223,6 +237,23 @@ impl Config {
                 .unwrap_or_else(|| "https://api.coingecko.com".into()),
             fund_url: text("ETF_PRICE_URL")
                 .unwrap_or_else(|| "https://query1.finance.yahoo.com".into()),
+            explorer_url: text("BITCOIN_EXPLORER_URL")
+                .unwrap_or_else(|| "https://mempool.space".into())
+                .trim_end_matches('/')
+                .to_owned(),
+            pluang_url: text("PLUANG_MCP_URL")
+                .unwrap_or_else(|| "https://mcp.pluang.com".into())
+                .trim_end_matches('/')
+                .to_owned(),
+            okx: text("OKX_API_KEY")
+                .zip(text("OKX_SECRET_KEY"))
+                .zip(text("OKX_PASSPHRASE"))
+                .map(|((key, secret), passphrase)| Okx {
+                    key,
+                    secret,
+                    passphrase,
+                    url: text("OKX_API_URL").unwrap_or_else(|| "https://openapi.okx.com".into()),
+                }),
         })
     }
 }

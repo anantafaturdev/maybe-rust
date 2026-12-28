@@ -23,7 +23,10 @@ mod limits;
 mod live;
 mod markdown;
 mod merchants;
+mod okx_job;
 mod onboarding;
+mod pluang;
+mod pluang_job;
 mod prices_job;
 mod request;
 mod rules;
@@ -35,6 +38,8 @@ mod transfers;
 mod two_factor;
 mod ui;
 mod valuations;
+mod wallets;
+mod wallets_job;
 mod worker;
 
 use std::io::{Read, Write};
@@ -357,6 +362,55 @@ fn account_routes() -> Router<Arc<App>> {
             on(GET, SignedIn(accounts::show)).merge(on(DELETE, SignedIn(accounts::delete))),
         )
         .route("/accounts/{id}/sync", on(POST, SignedIn(accounts::sync)))
+        .route(
+            "/accounts/{id}/wallets",
+            on(POST, SignedIn(wallets::create)),
+        )
+        .route(
+            "/accounts/{id}/wallets/new",
+            on(GET, SignedIn(wallets::new)),
+        )
+        .route(
+            "/accounts/{id}/wallets/read",
+            on(POST, SignedIn(wallets::read)),
+        )
+        .route(
+            "/accounts/{id}/wallets/okx",
+            on(POST, SignedIn(wallets::connect_okx)),
+        )
+        .route(
+            "/accounts/{id}/pluang",
+            on(DELETE, Outside(pluang::disconnect)),
+        )
+        .route(
+            "/accounts/{id}/pluang/connect",
+            on(POST, Outside(pluang::connect)),
+        )
+        .route(
+            "/accounts/{id}/pluang/finish",
+            on(POST, Outside(pluang::finish)),
+        )
+        .route(
+            "/accounts/{id}/pluang/read",
+            on(POST, SignedIn(pluang::read)),
+        )
+        .route(
+            "/accounts/{id}/pluang/use",
+            on(POST, SignedIn(pluang::follow)),
+        )
+        .route(
+            "/accounts/{id}/wallets/use",
+            on(POST, SignedIn(wallets::activate)),
+        )
+        .route(
+            "/accounts/{id}/wallets/{wallet}",
+            on(DELETE, SignedIn(wallets::delete)),
+        )
+        .route(
+            "/accounts/{id}/bitcoin/{txid}",
+            on(GET, SignedIn(wallets::edit_event))
+                .merge(on(PATCH, SignedIn(wallets::update_event))),
+        )
         .route(
             "/accounts/{id}/toggle_active",
             on(PATCH, SignedIn(accounts::toggle)),

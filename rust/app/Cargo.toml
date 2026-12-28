@@ -30,6 +30,12 @@ jiff = { version = "1.1.1", default-features = false, features = ["std", "tzdb-b
 hmac = "0.13.0"
 sha1 = "0.11.0"
 sha2 = "0.11.3"
+# Finds the addresses of a Bitcoin wallet from its public key. Of the same makers as sha2.
+k256 = { version = "0.14.0", default-features = false, features = ["arithmetic"] }
+# Signs what is asked of OKX, already used by lettre. And unpacks its files.
+base64 = { version = "0.23", default-features = false, features = ["alloc"] }
+miniz_oxide = { version = "0.8", default-features = false, features = ["with-alloc"] }
+ripemd = { version = "0.2.0", default-features = false }
 # Random secrets, from the operating system. Already used by bcrypt.
 getrandom = "0.4.4"
 # The QR code for two-factor apps. Has no dependencies.

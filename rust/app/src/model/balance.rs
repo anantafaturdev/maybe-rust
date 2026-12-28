@@ -13,7 +13,7 @@ use jiff::ToSpan;
 use jiff::civil::Date;
 use rusqlite::{Connection, OptionalExtension, params};
 
-use super::{account, now, to_date};
+use super::{account, bitcoin, now, pluang, to_date};
 use crate::db::Pool;
 use crate::error::Result;
 use crate::id::Id;
@@ -232,7 +232,8 @@ fn update_total(db: &Connection, account: Id, currency: &str, now: &str) -> Resu
 }
 
 impl Ledger {
-    fn load(db: &Connection, account: Id, today: Date) -> Result<Self> {
+    fn load(db: &Connection, id: Id, today: Date) -> Result<Self> {
+        let account = id;
         let (kind, currency, balance, is_liability, is_linked) = db.query_row(
             "SELECT coalesce(accountable_type, ''), coalesce(currency, 'USD'), coalesce(balance, 0),
                     classification = 'liability', plaid_account_id IS NOT NULL
@@ -289,19 +290,46 @@ impl Ledger {
             first = Some(first.map_or(starts, |first| first.min(starts)));
         }
 
-        let opening = Anchor::find(db, account, "opening_anchor")?;
+        let mut opening = Anchor::find(db, account, "opening_anchor")?;
         let closing = if is_linked {
             Anchor::find(db, account, "current_anchor")?
         } else {
             let last = days.last_key_value().map(|(date, _)| *date);
             last.map(|date| Anchor { date, balance })
         };
+        let is_opening_known = opening.is_some();
+        // The past of an account that follows wallets is what they held.
+        // The same for one whose shares are those at Pluang.
+        if matches!(kind.as_str(), "Crypto" | "Etf") && !is_linked && currency == bitcoin::CURRENCY
+        {
+            let values = match kind.as_str() {
+                "Crypto" => bitcoin::past_values(db, id, today)?,
+                _ => pluang::past_values(db, id, today)?,
+            };
+            if let Some((&first, _)) = values.first_key_value() {
+                let start = opening.map_or(first, |opening| opening.date.min(first));
+                let balance = values.get(&start).copied().unwrap_or(Amount::ZERO);
+                opening = Some(Anchor {
+                    date: start,
+                    balance,
+                });
+                let last = closing.as_ref().map(|closing| closing.date);
+                // Before the first coins there was nothing.
+                let empty = start.series(jiff::Span::new().days(1));
+                let empty = empty.take_while(|date| *date < first);
+                for (date, value) in empty.map(|date| (date, Amount::ZERO)).chain(values) {
+                    if last.is_some_and(|last| date <= last) {
+                        days.entry(date).or_default().valuation = Some(value);
+                    }
+                }
+            }
+        }
         Ok(Self {
             currency,
             holds: Holds::new(&kind)?,
             is_liability,
             is_linked,
-            is_opening_known: opening.is_some(),
+            is_opening_known,
             opening: opening.unwrap_or(Anchor {
                 date: first.unwrap_or(today),
                 balance: Amount::ZERO,

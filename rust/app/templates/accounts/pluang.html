@@ -1,0 +1,79 @@
+{% import "ui.html" as ui %}
+{% macro card(title, text) %}
+<div class="rounded-xl bg-container shadow-border-xs p-4 min-w-0"><h4 class="text-secondary text-sm">{{ title }}</h4><p class="text-lg font-medium text-primary break-words">{{ text }}</p></div>
+{% endmacro %}
+<div class="space-y-4" data-testid="pluang">
+  {% if let Some(page) = sign_in_page %}
+  <div class="bg-container shadow-border-xs rounded-xl p-4 space-y-3 text-sm" data-testid="pluang-signin">
+    <h3 class="font-medium text-primary">Sign in to Pluang</h3>
+    <ol class="list-decimal pl-5 space-y-1 text-secondary">
+      <li><a class="underline text-primary" href="{{ page }}" target="_blank" rel="noopener noreferrer">Open Pluang</a> and say yes. It only asks to read.</li>
+      <li>Your browser then shows that a page cannot be opened. That is expected.</li>
+      <li>Copy the whole address of that page, which starts with <span class="break-all">http://localhost:8765</span>, and paste it here.</li>
+    </ol>
+    <form method="post" action="/accounts/{{ self.account }}/pluang/finish" class="space-y-2">
+      <input type="text" name="pluang[address]" required autocomplete="off" aria-label="Address" placeholder="http://localhost:8765/callback?code=…" class="w-full bg-container border border-secondary rounded-lg text-sm text-primary">
+      {% call ui::submit("Finish signing in") %}{% endcall %}
+    </form>
+  </div>
+  {% endif %}
+
+  {% if let Some(link) = link %}
+  {% if is_reading %}<p class="flex items-center gap-2 text-sm text-secondary">{{ crate::web::ui::icon("loader-circle", "w-4 h-4 fg-gray animate-spin") }}Reading Pluang.</p>{% endif %}
+  <div class="bg-container shadow-border-xs rounded-xl p-4 space-y-2 text-sm">
+    <div class="flex flex-wrap items-center justify-between gap-2">
+      <div><h3 class="font-medium text-primary">Pluang</h3><p class="text-secondary">{{ self.read_at(link) }}</p></div>
+      <div class="flex flex-wrap items-center gap-2">
+        <form method="post" action="/accounts/{{ self.account }}/pluang/read"><button class="rounded-lg px-3 py-2 text-sm font-medium text-primary border border-secondary whitespace-nowrap">Check now</button></form>
+        {% if link.is_signed_out %}<form method="post" action="/accounts/{{ self.account }}/pluang/connect"><button class="rounded-lg px-3 py-2 text-sm font-medium text-primary border border-secondary whitespace-nowrap">Sign in again</button></form>{% endif %}
+        {% call ui::delete_button(format!("/accounts/{}/pluang", self.account), crate::web::ui::confirm_delete("Pluang connection")) %}{% endcall %}
+      </div>
+    </div>
+    {% if let Some(problem) = link.problem %}<p class="text-destructive">{{ problem }}</p>{% endif %}
+    {% if link.read_at.is_some() && position.is_none() %}<p class="text-warning">Pluang does not list {{ symbol }} among your US shares.</p>{% endif %}
+  </div>
+
+  {% if let Some(position) = position %}
+  <div class="grid grid-cols-2 lg:grid-cols-4 gap-2">
+    {% call card("Shares", self.shares(position.units)) %}{% endcall %}
+    {% call card("Cost", self.money(position.cost)) %}{% endcall %}
+    {% call card("Average price", self.average(position)) %}{% endcall %}
+    {% if is_following %}{% let profit = self.profit(position) %}
+    <div class="rounded-xl bg-container shadow-border-xs p-4 min-w-0"><h4 class="text-secondary text-sm">Profit or loss</h4>
+      <p class="text-lg font-medium break-words" style="color: {{ profit.color() }}">{{ profit.value() }}</p>{% if let Some(percent) = profit.percent() %}<p class="text-sm" style="color: {{ profit.color() }}">{{ profit.percent_text() }}</p>{% endif %}
+    </div>
+    {% endif %}
+  </div>
+  {% if position.unexplained > 0 %}<p class="text-sm text-warning">No trade explains {{ self.shares(position.unexplained) }} shares, so their cost is estimated.</p>{% endif %}
+  {% if !position.realised.is_zero() %}<p class="text-sm text-secondary">Profit or loss on shares that you sold: {{ self.money(position.realised) }}.</p>{% endif %}
+  {% if !is_following %}
+  <div class="bg-container shadow-border-xs rounded-xl p-4 space-y-3" data-testid="use-pluang">
+    <h3 class="font-medium text-primary">Use the shares at Pluang?</h3>
+    <dl class="text-sm space-y-1">
+      <div class="flex justify-between gap-4"><dt class="text-secondary">Now, typed by hand</dt><dd class="text-primary">{{ stored }}</dd></div>
+      <div class="flex justify-between gap-4"><dt class="text-secondary">At Pluang</dt><dd class="text-primary">{{ self.shares(position.units) }}</dd></div>
+    </dl>
+    <p class="text-sm text-secondary">Then the shares and the history of this account follow Pluang.</p>
+    <form method="post" action="/accounts/{{ self.account }}/pluang/use">{% call ui::submit("Use Pluang") %}{% endcall %}</form>
+  </div>
+  {% endif %}
+  {% if !position.events.is_empty() %}
+  <div class="bg-container shadow-border-xs rounded-xl p-4 space-y-2">
+    <h3 class="font-medium text-primary">Transactions</h3>
+    {% for event in position.events.iter() %}
+    <div class="flex items-center gap-3 px-2 py-2.5 text-sm">
+      <div class="grow min-w-0"><p class="font-medium text-primary truncate">{% if event.units < 0 %}Sold{% else %}Bought{% endif %}</p><p class="text-secondary">{{ self.day(event) }}</p></div>
+      <div class="shrink-0 text-right"><p class="font-medium text-primary whitespace-nowrap">{{ self.change(event) }}</p><p class="text-secondary whitespace-nowrap">{{ self.money(event.paid) }}</p></div>
+    </div>
+    {% endfor %}
+  </div>
+  {% endif %}
+  {% endif %}
+  {% elif sign_in_page.is_none() %}
+  <div class="bg-container shadow-border-xs rounded-xl p-6 space-y-3 text-center">
+    <h3 class="font-medium text-primary">Follow your shares at Pluang</h3>
+    <p class="text-sm text-secondary">Sign in at Pluang to see what your shares cost and what you gained or lost. The app can only read. The shares of this account stay as they are until you decide otherwise.</p>
+    <form method="post" action="/accounts/{{ self.account }}/pluang/connect">{% call ui::submit("Connect Pluang") %}{% endcall %}</form>
+  </div>
+  {% endif %}
+</div>

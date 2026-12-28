@@ -75,6 +75,44 @@ The rules that are switched on in the app run afterwards. An email that no rule 
 
 The Telegram bot tells everybody in `TELEGRAM_ALLOWED_IDS` what was added, each with a button to undo it, how the balance of the bank compares with the one in the app, and what failed. It says nothing if nothing is new and the balances agree. Without the bot, there is only a line in the log.
 
+### Bitcoin wallets
+
+A Bitcoin account can follow wallets instead of an amount that is typed by hand. The tab "Wallets" of the account takes their extended public keys (`xpub`, `ypub`, `zpub`), and shows what the coins cost, their average price, and the profit or loss. Until you choose "Use my wallets", the account keeps its typed amount.
+
+| Variable | Default | |
+|---|---|---|
+| `BITCOIN_EXPLORER_URL` | `https://mempool.space` | The block explorer. Any that speaks like mempool.space works, also one on your own node |
+
+- **OKX:** see below.
+- **History:** once an account follows its wallets, its balance on past days is the coins it held then at the price of that day, and nothing before the first ones came. Net worth follows. Saved entries are not changed, so removing the wallets brings the old line back. Money that bought the coins only shows as gone if the account it came from has its records.
+- **Cost:** the chain does not know what you paid. Until you type it in, coins cost the closing price of the day (UTC) on which they arrived, from Yahoo. For coins that were bought on an exchange and withdrawn later, that is the wrong day.
+- **Average:** all coins of an account have the same average cost. Coins that are gone take their share of it along.
+- **Own wallets:** a transaction between two wallets of an account only costs its fee, and between two Bitcoin accounts of the household the coins take their cost along. Both are found by themselves if both keys are there. Otherwise, open the transaction and say where the coins are: in a wallet that the app does not know, where they still count, or in another account, which counts them itself.
+- **When:** once a week, because transactions are rare, and with "Check now". After a problem the next day, and every day while files from OKX are not there yet. Past prices are fetched every day. A `xpub` can stand for four kinds of addresses. "Check now" looks for all of them, the others only for those that were used.
+- **Privacy:** the key stays in the database, in plain text, and so in the backups. It cannot spend anything, but shows everything that the wallet does. The explorer is only asked about single addresses. A public one could guess that they belong together.
+
+### OKX
+
+With a key for the API of OKX, a Bitcoin account can also follow the coins there. The button "Connect OKX" is then in the tab "Wallets", for the household of the person who signed up first.
+
+| Variable | Default | |
+|---|---|---|
+| `OKX_API_KEY`, `OKX_SECRET_KEY`, `OKX_PASSPHRASE` | | All three are needed. The app refuses a key that can trade or withdraw. Bind the key to the address of the server |
+| `OKX_API_URL` | `https://openapi.okx.com` | `https://eea.okx.com` for accounts from the EU, `https://us.okx.com` for the US and Australia |
+
+- **Cost:** spot trades and "Convert" count with what was really paid, with the fee. Dollars, USDT and USDC are converted with the rate of the day. Trades with other currencies count with the price of the day.
+- **Older trades:** OKX only tells about the last three months. For what is older, but not more than two years ago, it makes a file for each quarter. The app asks for ten a day and reads them when they are ready.
+- **Withdrawals** to a wallet that the app knows take their real cost along.
+- **Not explained:** if the balance is another one than all of this gives, the difference is a line of its own, whose cost can be typed in. The balance has the funding, trading and flexible savings accounts, but not coins that are staked or lent for a fixed time.
+
+### Pluang
+
+An ETF account can follow the shares of the United States at Pluang, in the tab "Pluang". Somebody signs in at Pluang, which only sends people back to programs on their own computer. So the browser ends on a page that cannot be opened, and its address is pasted into the app. Only the right to read is asked for, and only the tools that read are called. The token is stored in the database, and is renewed with every reading, once a day. If Pluang ends it, the shares stay, and the Telegram bot says so.
+
+- **Cost:** what was paid with fees, in rupiah at the rate of the trade. Pluang only tells the 20 newest trades of each kind, so the app keeps all that it has seen. Shares that no trade explains have an estimated cost.
+- **History:** as for Bitcoin wallets.
+- `PLUANG_MCP_URL` is `https://mcp.pluang.com` unless set.
+
 ### AI
 
 With an AI service, people can ask questions about their data in a chat, and rules can set categories and merchants. Each person has to switch the chat on first. Any service that speaks like OpenAI works.

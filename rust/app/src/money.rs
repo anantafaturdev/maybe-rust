@@ -28,6 +28,15 @@ pub struct Rate(i128);
 
 impl Rate {
     pub const ONE: Self = Self(10i128.pow(RATE));
+    pub const ZERO: Self = Self(0);
+
+    pub fn plus(self, other: Self) -> Self {
+        Self(self.0.saturating_add(other.0))
+    }
+
+    pub fn minus(self, other: Self) -> Self {
+        Self(self.0.saturating_sub(other.0))
+    }
 
     /// A number of shares, which the database stores in ten-thousandths. Their price times this is their value.
     pub fn of_shares(units: i64) -> Self {
@@ -210,6 +219,20 @@ impl Amount {
     pub fn divided_by(self, parts: usize) -> Self {
         let parts = i128::try_from(parts).unwrap_or(i128::MAX);
         Self(self.0.checked_div(parts).unwrap_or(0))
+    }
+
+    pub fn whole_number(number: i64) -> Self {
+        Self(i128::from(number).saturating_mul(Self::ONE.0))
+    }
+
+    /// As much of it as `part` is of `whole`, with the decimals that the database stores. Nothing of nothing.
+    pub fn part(self, part: i64, whole: i64) -> Self {
+        let stored = self.round().0 / Rate::ONE.0;
+        let share = stored
+            .saturating_mul(i128::from(part))
+            .checked_div(i128::from(whole))
+            .unwrap_or(0);
+        Self(share.saturating_mul(Rate::ONE.0))
     }
 
     pub fn abs(self) -> Self {
@@ -650,6 +673,10 @@ mod tests {
         assert_eq!((-stored(10)).divided_by(4).round(), -stored(3));
         assert_eq!(stored(10).divided_by(0), Amount::ZERO);
         assert_eq!((-stored(10)).abs(), stored(10));
+        assert_eq!(stored(10).part(1, 3), stored(3));
+        assert_eq!(stored(10).part(3, 1), stored(30));
+        assert_eq!(stored(10).part(3, 0), Amount::ZERO);
+        assert_eq!(Amount::whole_number(3), stored(30_000));
     }
 
     #[test]

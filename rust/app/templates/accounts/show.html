@@ -48,16 +48,16 @@
       <form action="/accounts/{{ account.id }}" method="get" data-controller="auto-submit-form">
         <input type="hidden" name="tab" value="{{ tab }}">
         <div class="flex items-center gap-2">
-          {% if account.kind.has_trades() %}
+          {% if !views.is_empty() %}
           <select name="chart_view" aria-label="Chart" class="bg-container border border-secondary rounded-lg text-sm pr-7 cursor-pointer text-primary focus:outline-hidden focus:ring-0" data-auto-submit-form-target="auto">
-            {% for (key, label, value) in PARTS.iter() %}<option value="{{ key }}"{% if *value == part %} selected{% endif %}>{{ label }}</option>
+            {% for (key, label) in views.iter() %}<option value="{{ key }}"{% if self.is_view(key) %} selected{% endif %}>{{ label }}</option>
             {% endfor %}</select>
           {% endif %}
           {% call parts::period_select("period", period.key) %}{% endcall %}
         </div>
       </form>
     </div>
-    <div class="px-4">{% call ui::trend(trend, period.comparison) %}{% endcall %}</div>
+    <div class="px-4">{% call ui::trend(trend, self.comparison()) %}{% endcall %}</div>
     <div class="h-64 pb-4"><div id="lineChart" class="w-full h-full" data-controller="time-series-chart" data-time-series-chart-data-value='{{ series.json()|safe }}'></div></div>
   </div>
 
@@ -70,14 +70,16 @@
         {% endfor %}
       </nav>
       <div data-id="activity" data-DS--tabs-target="panel"{% if tab != "activity" %} class="hidden"{% endif %}>{{ feed|safe }}</div>
-      <div data-id="overview" data-DS--tabs-target="panel"{% if tab != "overview" %} class="hidden"{% endif %}>
+      {% if let Some(wallets) = wallets %}<div data-id="wallets" data-DS--tabs-target="panel"{% if tab != "wallets" %} class="hidden"{% endif %}>{{ wallets|safe }}</div>
+      {% elif let Some(pluang) = pluang %}<div data-id="pluang" data-DS--tabs-target="panel"{% if tab != "pluang" %} class="hidden"{% endif %}>{{ pluang|safe }}</div>
+      {% else %}<div data-id="overview" data-DS--tabs-target="panel"{% if tab != "overview" %} class="hidden"{% endif %}>
         <div class="grid grid-cols-2 lg:grid-cols-3 gap-2">
           {% for card in cards.iter() %}
           <div class="rounded-xl bg-container shadow-xs border border-alpha-black-25 p-4"><h4 class="text-secondary text-sm">{{ card.title }}</h4><p class="text-xl font-medium text-primary">{{ card.text }}</p></div>
           {% endfor %}
         </div>
         <div class="flex justify-center py-8"><a class="font-medium whitespace-nowrap inline-flex items-center gap-1 rounded-lg px-3 py-2 text-sm text-primary bg-transparent hover:bg-gray-100 theme-dark:hover:bg-gray-700" data-turbo-frame="modal" href="{{ account.edit_path() }}">Edit account details</a></div>
-      </div>
+      </div>{% endif %}
     </div>
     {% else %}{{ feed|safe }}{% endif %}
   </div>

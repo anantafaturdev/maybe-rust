@@ -12,7 +12,7 @@
     {% if self.has_balance() && !is_linked %}{% call ui::money_field("account_balance", "account[balance]", "account[currency]", "Current balance", balance, currency, true, is_change) %}{% endcall %}{% endif %}
     {% if self.has_subtype() %}{% call ui::select("account_subtype", "account[subtype]", "Subtype", self.subtypes(), &subtype.as_str()) %}{% endcall %}{% endif %}
     {% let rows = details.rows() %}
-    {% if !rows.is_empty() %}
+    {% if !rows.is_empty() && !has_wallets %}
     {% if self.has_balance() %}<hr class="border-divider my-4">{% endif %}
     <div class="space-y-2">{% call fields::details(rows, currency) %}{% endcall %}</div>
     {% endif %}

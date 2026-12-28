@@ -11,10 +11,12 @@
 
 pub mod ai;
 pub mod auth;
+pub mod bitcoin;
 pub mod clock;
 pub mod config;
 pub mod db;
 pub mod error;
+pub mod explorer;
 pub mod http;
 pub mod id;
 pub mod imap;
@@ -22,6 +24,8 @@ pub mod import;
 pub mod mail;
 pub mod model;
 pub mod money;
+pub mod okx;
+pub mod pluang;
 pub mod prices;
 pub mod storage;
 pub mod telegram;

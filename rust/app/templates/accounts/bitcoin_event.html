@@ -1,0 +1,14 @@
+{% import "ui.html" as ui %}
+{% import "dialogs.html" as dialogs %}
+{% call dialogs::modal(self.title(), sheet = true) %}
+<form class="space-y-3" method="post" action="/accounts/{{ account }}/bitcoin/{{ event.txid }}">
+  <input type="hidden" name="_method" value="patch">
+  {% call ui::error(problem) %}{% endcall %}
+  <p class="text-sm text-secondary">{{ self.about() }}</p>
+  {% call ui::select("event_other", "event[other]", "What was it?", self.options(), &self.selected()) %}{% endcall %}
+  {% call ui::money_field("event_paid", "event[paid]", "", self.paid_label(), self.paid, self.currency, false, true, "min='0'") %}{% endcall %}
+  <p class="text-sm text-secondary">{% if !self.estimate().is_empty() %}Leave it empty to use {{ self.source() }}, {{ self.estimate() }}. {% endif %}Coins that you only move keep what they cost. If the other wallet is in this app with its public key, this is found by itself.</p>
+  {% if self.is_on_chain() %}<p class="text-xs text-subdued break-all">Transaction {{ event.txid }}</p>{% endif %}
+  {% call ui::submit("Save") %}{% endcall %}
+</form>
+{% endcall %}

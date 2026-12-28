@@ -13,7 +13,7 @@ use crate::id::Id;
 use crate::model::account::{self, Account, Kind};
 use crate::model::attachment;
 use crate::model::details::Details;
-use crate::model::{options, sync, valuation};
+use crate::model::{bitcoin, options, pluang, sync, valuation};
 use crate::money::{Amount, Currency};
 
 /// Prices of coins and shares are only looked up in this one.
@@ -49,6 +49,8 @@ struct Form {
     subtype: String,
     details: Details,
     has_logo: bool,
+    /// Wallets decide about the amount of coins, so it cannot be typed.
+    has_wallets: bool,
 }
 
 impl Form {
@@ -102,7 +104,9 @@ impl Form {
 
     fn hint(&self) -> &'static str {
         match self.kind.name {
+            "Crypto" if self.has_wallets => "The amount follows the wallets of this account.",
             "Crypto" => "The IDR value is calculated automatically from the current BTC price.",
+            "Etf" if self.has_wallets => "The shares follow Pluang.",
             "Etf" => {
                 "The IDR value is calculated from the latest delayed market price (USD converted to IDR)."
             }
@@ -128,6 +132,9 @@ impl Form {
             self.subtype = subtype.to_owned();
         }
         self.return_to = own_path(request.text("account[return_to]")).to_owned();
+        if self.has_wallets {
+            return;
+        }
         self.details
             .change(|column| request.param(&format!("account[accountable_attributes][{column}]")));
     }
@@ -261,6 +268,7 @@ fn empty_form(kind: &'static Kind, current: &Current) -> Form {
         subtype: String::new(),
         details: Details::empty(kind),
         has_logo: false,
+        has_wallets: false,
     }
 }
 
@@ -344,6 +352,7 @@ fn load(request: &Request, current: &Current) -> Result<Option<(Account, Form)>>
             subtype: account.subtype.clone().unwrap_or_default(),
             details: Details::load(db, kind, account.detail)?,
             has_logo: account.has_logo,
+            has_wallets: bitcoin::is_active(db, id)? || pluang::is_following(db, id)?,
         };
         Ok(Some((account, form)))
     })

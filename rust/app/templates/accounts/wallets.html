@@ -1,0 +1,78 @@
+{% import "ui.html" as ui %}
+{% macro card(title, text) %}
+<div class="rounded-xl bg-container shadow-border-xs p-4 min-w-0"><h4 class="text-secondary text-sm">{{ title }}</h4><p class="text-lg font-medium text-primary break-words">{{ text }}</p></div>
+{% endmacro %}
+<div class="space-y-4" data-testid="wallets">
+  {% if wallets.is_empty() %}
+  <div class="bg-container shadow-border-xs rounded-xl p-6 space-y-3 text-center">
+    <h3 class="font-medium text-primary">Follow your Bitcoin wallets</h3>
+    <p class="text-sm text-secondary">Add the public key of a wallet to see what your coins cost and what you gained or lost. The amount of this account stays as it is until you decide otherwise.</p>
+    <div class="flex justify-center gap-2">{% if offers_okx %}<form method="post" action="/accounts/{{ self.account }}/wallets/okx"><button class="rounded-lg px-3 py-2 text-sm font-medium text-primary border border-secondary whitespace-nowrap">Connect OKX</button></form>{% endif %}{% call ui::primary_link("plus", "Add wallet", format!("/accounts/{}/wallets/new", self.account), "inline-flex items-center gap-1") %}{% endcall %}</div>
+  </div>
+  {% else %}
+  {% if is_reading %}<p class="flex items-center gap-2 text-sm text-secondary">{{ crate::web::ui::icon("loader-circle", "w-4 h-4 fg-gray animate-spin") }}Reading your wallets. This can take a few minutes.</p>{% endif %}
+  {% if self.was_read() %}
+  <div class="grid grid-cols-2 lg:grid-cols-4 gap-2">
+    {% call card("Bitcoin", self.coins(position.amount)) %}{% endcall %}
+    {% call card("Cost", self.money(position.cost)) %}{% endcall %}
+    {% call card("Average price", self.average()) %}{% endcall %}
+    <div class="rounded-xl bg-container shadow-border-xs p-4 min-w-0"><h4 class="text-secondary text-sm">Profit or loss</h4>
+      {% if let Some(profit) = self.profit() %}<p class="text-lg font-medium break-words" style="color: {{ profit.color() }}">{{ profit.value() }}</p>{% if let Some(percent) = profit.percent() %}<p class="text-sm" style="color: {{ profit.color() }}">{{ profit.percent_text() }}</p>{% endif %}
+      {% else %}<p class="text-lg font-medium text-primary">Unknown</p>{% endif %}
+    </div>
+  </div>
+  <p class="text-sm text-secondary">Costs marked as estimated use the price of the day on which the coins arrived.{% if position.away > 0 %} {{ self.coins(position.away) }} of this is in wallets that are not in the list.{% endif %}{% if !position.realised.is_zero() %} Profit or loss on coins that you sold or spent: {{ self.money(position.realised) }}.{% endif %}</p>
+  {% if position.lacks_prices %}<p class="text-sm text-warning">Some past prices are missing, so the cost is too low. Check again later.</p>{% endif %}
+  {% if !is_active %}
+  <div class="bg-container shadow-border-xs rounded-xl p-4 space-y-3" data-testid="use-wallets">
+    <h3 class="font-medium text-primary">Use the amount of your wallets?</h3>
+    <dl class="text-sm space-y-1">
+      <div class="flex justify-between gap-4"><dt class="text-secondary">Now, typed by hand</dt><dd class="text-primary">{{ self.coins(stored) }}</dd></div>
+      <div class="flex justify-between gap-4"><dt class="text-secondary">From your wallets</dt><dd class="text-primary">{{ self.coins(position.amount) }}</dd></div>
+    </dl>
+    <p class="text-sm text-secondary">Then the amount and the value of this account follow your wallets.{% if position.undecided() > 0 %} First look at the coins that were sent, because they count as sold until you say something else.{% endif %}</p>
+    <form method="post" action="/accounts/{{ self.account }}/wallets/use">{% call ui::submit("Use my wallets") %}{% endcall %}</form>
+  </div>
+  {% endif %}
+  {% endif %}
+
+  <div class="bg-container shadow-border-xs rounded-xl p-4 space-y-2">
+    <div class="flex items-center justify-between gap-2">
+      <h3 class="font-medium text-primary">Wallets</h3>
+      <div class="flex items-center gap-2">
+        <form method="post" action="/accounts/{{ self.account }}/wallets/read"><button class="rounded-lg px-3 py-2 text-sm font-medium text-primary border border-secondary whitespace-nowrap">Check now</button></form>
+        {% call ui::primary_link("plus", "Add", format!("/accounts/{}/wallets/new", self.account), "inline-flex items-center gap-1") %}{% endcall %}
+      </div>
+    </div>
+    {% if offers_okx %}<form method="post" action="/accounts/{{ self.account }}/wallets/okx"><button class="rounded-lg px-3 py-2 text-sm font-medium text-primary border border-secondary whitespace-nowrap">Connect OKX</button></form>{% endif %}
+    {% if missing_files > 0 %}<p class="text-sm text-secondary" data-testid="okx-files">OKX still prepares older records ({{ missing_files }} quarters). That can take hours, or a few days for many years. Until then, coins from older trades count as "Not explained by OKX", with an estimated cost.</p>{% endif %}
+    {% for wallet in wallets.iter() %}
+    <div class="flex items-center gap-3 py-2 text-sm">
+      <div class="grow min-w-0">
+        <p class="font-medium text-primary truncate">{{ wallet.name }}</p>
+        <p class="text-secondary truncate">{{ wallet.short_key() }}{% if wallet.read_at.is_some() %} · {{ self.read_at(wallet) }}{% endif %}</p>
+        {% if let Some(problem) = wallet.problem %}<p class="text-destructive">{{ problem }}</p>{% endif %}
+      </div>
+      <p class="shrink-0 text-primary">{% if wallet.read_at.is_some() %}{{ self.coins(wallet.amount) }}{% else %}Not read yet{% endif %}</p>
+      {% call ui::delete_button(format!("/accounts/{}/wallets/{}", self.account, wallet.id), crate::web::ui::confirm_delete("wallet")) %}{% endcall %}
+    </div>
+    {% endfor %}
+  </div>
+
+  {% if !position.events.is_empty() %}
+  <div class="bg-container shadow-border-xs rounded-xl p-4 space-y-2">
+    <h3 class="font-medium text-primary">Transactions</h3>
+    {% if position.undecided() > 0 %}<p class="text-sm text-secondary">Did you send coins to yourself? Open the transaction and say where they are. Otherwise they count as sold.</p>{% endif %}
+    {% for event in position.events.iter() %}
+    {% if !event.is_open() %}<div class="flex items-center gap-3 px-2 py-2.5 text-sm">{% else %}<a class="flex items-center gap-3 px-2 py-2.5 rounded-lg text-sm hover:bg-container-hover" data-turbo-frame="modal" href="/accounts/{{ self.account }}/bitcoin/{{ event.txid }}">{% endif %}
+      <div class="grow min-w-0">
+        <p class="font-medium text-primary truncate">{{ self.title(event) }}{% if event.kind == crate::model::bitcoin::Kind::Gone(false) %} <span class="text-warning">· still yours?</span>{% endif %}</p>
+        <p class="text-secondary">{{ self.day(event) }}{% if !event.is_confirmed %} · not confirmed yet{% endif %}</p>
+      </div>
+      <div class="shrink-0 text-right"><p class="font-medium text-primary whitespace-nowrap">{{ self.change(event) }}</p><p class="text-secondary whitespace-nowrap">{{ self.value(event) }}</p></div>
+    {% if !event.is_open() %}</div>{% else %}</a>{% endif %}
+    {% endfor %}
+  </div>
+  {% endif %}
+  {% endif %}
+</div>

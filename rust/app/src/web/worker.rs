@@ -14,6 +14,7 @@ use super::chat_job;
 use super::enrich_job;
 use super::gmail_job;
 use super::prices_job;
+use super::{pluang_job, wallets_job};
 use crate::clock;
 use crate::error::{Error, Result};
 use crate::model::account::Account;
@@ -23,7 +24,7 @@ use crate::model::job::{self, Job, Schedule};
 use crate::model::{deleted, rule, sync, syncs};
 
 /// The times of `config/schedule.yml` of the Rails app.
-const SCHEDULES: [Schedule; 6] = [
+const SCHEDULES: [Schedule; 8] = [
     Schedule {
         kind: "clean_syncs",
         every: 3600,
@@ -38,6 +39,18 @@ const SCHEDULES: [Schedule; 6] = [
         kind: "etf_prices",
         every: 3600,
         offset: 1800,
+    },
+    // Every day, but it only reads a wallet once a week, because transactions are rare.
+    Schedule {
+        kind: wallets_job::KIND,
+        every: 24 * 3600,
+        offset: 1200,
+    },
+    // Once a day, which also keeps the sign-in alive. Does nothing without one.
+    Schedule {
+        kind: pluang_job::KIND,
+        every: 24 * 3600,
+        offset: 2400,
     },
     // Every 15 minutes. Does nothing without a mailbox.
     Schedule {
@@ -163,7 +176,9 @@ fn run(app: &App, next: &Job) -> Result<()> {
         job::CHAT => chat_job::run(app, next),
         "clean_syncs" => app.db.write(syncs::clean).map(|_| ()),
         "bitcoin_prices" => prices_job::run(app, "Crypto"),
+        wallets_job::KIND => wallets_job::run(app, next),
         "etf_prices" => prices_job::run(app, "Etf"),
+        pluang_job::KIND => pluang_job::run(app, next),
         other => Err(format!("there is no job called {other}").into()),
     }
 }

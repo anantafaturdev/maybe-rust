@@ -4,8 +4,8 @@
 # and the database is a SQLite file in the volume. No Postgres, no Redis.
 #
 # Use with:  docker compose -f compose.yaml up -d
-# Settings:  see README.md "Settings", "Gmail import", "BCA statements", "AI"
-#            and "Telegram bot". Put them in .env next
+# Settings:  see README.md "Settings", "Gmail import", "BCA statements",
+#            "Bitcoin wallets", "AI" and "Telegram bot". Put them in .env next
 #            to this file or in the environment.
 #
 # The app expects a reverse proxy that handles HTTPS. To try it without one,
@@ -51,6 +51,12 @@ services:
       OPENAI_FALLBACK_MODEL: ${OPENAI_FALLBACK_MODEL:-}
       OPENAI_FALLBACK_BASE_URL: ${OPENAI_FALLBACK_BASE_URL:-}
       OPENAI_FALLBACK_ACCESS_TOKEN: ${OPENAI_FALLBACK_ACCESS_TOKEN:-}
+      BITCOIN_EXPLORER_URL: ${BITCOIN_EXPLORER_URL:-}
+      OKX_API_KEY: ${OKX_API_KEY:-}
+      OKX_SECRET_KEY: ${OKX_SECRET_KEY:-}
+      OKX_PASSPHRASE: ${OKX_PASSPHRASE:-}
+      OKX_API_URL: ${OKX_API_URL:-}
+      PLUANG_MCP_URL: ${PLUANG_MCP_URL:-}
       TELEGRAM_BOT_TOKEN: ${TELEGRAM_BOT_TOKEN:-}
       TELEGRAM_ALLOWED_IDS: ${TELEGRAM_ALLOWED_IDS:-}
     healthcheck:

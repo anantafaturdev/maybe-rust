@@ -21,12 +21,16 @@ mod home;
 mod leftovers;
 #[path = "web/limits.rs"]
 mod limits;
+#[path = "web/pluang.rs"]
+mod pluang;
 #[path = "web/storage.rs"]
 mod storage;
 #[path = "web/telegram.rs"]
 mod telegram;
 #[path = "web/transactions.rs"]
 mod transactions;
+#[path = "web/wallets.rs"]
+mod wallets;
 
 use std::collections::BTreeMap;
 use std::fs;
@@ -172,7 +176,21 @@ fn fake_price_server() -> u16 {
             let chart = |price| {
                 format!(r#"{{"chart":{{"result":[{{"meta":{{"regularMarketPrice":{price}}}}}]}}}}"#)
             };
-            let (status, body) = if path.contains("DOWN") {
+            // Past prices: a bitcoin costs 100,000 dollars on every day since 2024.
+            let past = |price| {
+                let days: Vec<_> = (19_723..30_000_i64)
+                    .map(|day| (day * 86_400).to_string())
+                    .collect();
+                let prices = vec![price; days.len()].join(",");
+                format!(
+                    r#"{{"chart":{{"result":[{{"timestamp":[{}],"indicators":{{"quote":[{{"close":[{prices}]}}]}}}}]}}}}"#,
+                    days.join(",")
+                )
+            };
+            let (status, body) = if path.contains("period1") {
+                let is_coin = path.contains("BTC-USD");
+                ("200 OK", past(if is_coin { "100000" } else { "16000" }))
+            } else if path.contains("DOWN") {
                 ("503 Service Unavailable", "{}".to_owned())
             } else if path.contains("bitcoin") {
                 ("200 OK", r#"{"bitcoin":{"idr":1600000000}}"#.to_owned())

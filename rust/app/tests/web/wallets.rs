@@ -239,6 +239,11 @@ fn an_account_follows_its_wallets() {
     let profit = format!("{account}?chart_view=profit");
     let page = browser.get(&profit).body;
     assert!(page.contains("-Rp1.600.000") && page.contains("vs. what it cost"));
+    // The little charts in the list show the gain too, not how the value changed.
+    let small = browser.get(&format!("{account}/sparkline")).body;
+    assert!(small.contains("-0.1%"), "{small}");
+    let all = browser.get("/accountable_sparklines/crypto").body;
+    assert!(all.contains("-0.1%"), "{all}");
     let bought = format!("{account}/bitcoin/{}", txid(1));
     let wrong = browser.post(
         &bought,

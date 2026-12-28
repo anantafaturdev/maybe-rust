@@ -1,5 +1,7 @@
 //! The home page, and the small charts in the list of accounts, which the browser asks for when they are visible.
 
+use super::{pluang, wallets};
+use crate::model::{bitcoin, pluang as holdings};
 use askama::Template;
 use axum::response::Response;
 use jiff::civil::Date;
@@ -274,17 +276,80 @@ impl MonthBudget {
     }
 }
 
+/// The time that the little chart of an account or of a kind of account covers. Coins and funds are held for long.
+fn sparkline_period(kind: &Kind, today: Date) -> Period {
+    let key = match kind.name {
+        "Crypto" => "last_365_days",
+        "Etf" => "last_90_days",
+        _ => period::DEFAULT,
+    };
+    Period::new(key, today)
+}
+
+/// What an account gained compared with what it cost, if that is known: for one that follows wallets or Pluang.
+fn gains(
+    db: &Connection,
+    account: &Account,
+    family: &Family,
+    period: &Period,
+) -> Result<Option<Series>> {
+    let currency = Currency::new(&account.currency, &family.locale);
+    if wallets::has_wallets(account) && bitcoin::is_active(db, account.id)? {
+        let position = bitcoin::position(db, account.id, family)?;
+        let series = bitcoin::profits(db, &position, currency, period, account.balance)?;
+        return Ok(Some(series));
+    }
+    if pluang::has_pluang(account) && holdings::is_following(db, account.id)? {
+        let symbol = holdings::symbol(db, account)?;
+        if let Some(position) = holdings::position(db, family, &symbol)? {
+            let balance = account.balance;
+            let series = holdings::profits(db, &symbol, &position, currency, period, balance)?;
+            return Ok(Some(series));
+        }
+    }
+    Ok(None)
+}
+
+/// The gains of all accounts that have them, added up. All of those are in rupiah.
+fn all_gains(
+    db: &Connection,
+    accounts: &[Account],
+    family: &Family,
+    period: &Period,
+) -> Result<Option<Series>> {
+    let mut sum: Option<Series> = None;
+    for account in accounts {
+        let Some(series) = gains(db, account, family, period)? else {
+            continue;
+        };
+        match &mut sum {
+            // All cover the same days.
+            Some(sum) => {
+                for (all, one) in sum.points.iter_mut().zip(series.points) {
+                    all.start = all.start + one.start;
+                    all.end = all.end + one.end;
+                }
+            }
+            None => sum = Some(series),
+        }
+    }
+    Ok(sum)
+}
+
 pub fn kind_sparkline(request: &mut Request, current: &Current) -> Result<Response> {
     let Some(kind) = Kind::by_key(request.text("kind")) else {
         return missing(request, current);
     };
     let family = &current.family;
-    let period = Period::new(period::DEFAULT, family.today());
+    let period = sparkline_period(kind, family.today());
     let currency = Currency::new(&family.currency, &family.locale);
     let series = request.app.db.read(|db| {
         let mut accounts = Account::visible_in(db, family.id)?;
         accounts.retain(|account| account.kind == kind);
-        Series::load(db, &accounts, currency, &period, kind.is_liability)
+        match all_gains(db, &accounts, family, &period)? {
+            Some(series) => Ok(series),
+            None => Series::load(db, &accounts, currency, &period, kind.is_liability),
+        }
     })?;
     show(&Sparkline {
         frame: format!("{}_sparkline", kind.key),
@@ -296,7 +361,6 @@ pub fn kind_sparkline(request: &mut Request, current: &Current) -> Result<Respon
 
 pub fn account_sparkline(request: &mut Request, current: &Current) -> Result<Response> {
     let family = &current.family;
-    let period = Period::new(period::DEFAULT, family.today());
     let series = request.app.db.read(|db| {
         let id = request.text("id").parse::<Id>().ok();
         let account = match id {
@@ -306,11 +370,17 @@ pub fn account_sparkline(request: &mut Request, current: &Current) -> Result<Res
         let Some(account) = account else {
             return Ok(None);
         };
-        let currency = Currency::new(&account.currency, &family.locale);
-        let is_liability = account.kind.is_liability;
-        let id = account.id;
-        let series = Series::load(db, &[account], currency, &period, is_liability)?;
-        Ok(Some((id, series)))
+        let period = sparkline_period(account.kind, family.today());
+        let series = match gains(db, &account, family, &period)? {
+            Some(series) => series,
+            None => {
+                let currency = Currency::new(&account.currency, &family.locale);
+                let is_liability = account.kind.is_liability;
+                let one = std::slice::from_ref(&account);
+                Series::load(db, one, currency, &period, is_liability)?
+            }
+        };
+        Ok(Some((account.id, series)))
     })?;
     let Some((id, series)) = series else {
         return missing(request, current);

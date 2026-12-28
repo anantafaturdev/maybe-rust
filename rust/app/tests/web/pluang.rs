@@ -209,6 +209,15 @@ fn an_etf_account_follows_pluang() {
             .contains("vs. what it cost")
     );
 
+    // Paid 4.8 million, and 3 shares of 300.50 dollars are worth 14,424,000 now.
+    for path in [
+        format!("{account}/sparkline"),
+        "/accountable_sparklines/etf".into(),
+    ] {
+        let small = browser.get(&path).body;
+        assert!(small.contains("200.5%"), "{small}");
+    }
+
     // The next reading has the next token, and the same trades are not kept twice.
     browser.post(&format!("{account}/pluang/read"), &[]);
     wait_for(&server, "Pluang is read again", JOBS, 0);

@@ -29,11 +29,12 @@
   </header>
 
   <div id="transaction-totals" class="space-y-4" data-live-search-target="part">
+    {% let period = self.period() %}
     {# The space next to the open sidebars decides how large these can be. #}
     <div class="@container"><div class="grid grid-cols-2 lg:grid-cols-3 bg-container rounded-xl shadow-border-xs divide-x divide-alpha-black-100 theme-dark:divide-alpha-white-200">
-      <div class="hidden lg:block p-4 space-y-2"><p class="text-sm text-secondary">Total transactions</p><p class="text-primary font-medium text-base @2xl:text-xl whitespace-nowrap" id="total-transactions">{{ totals.count }}</p></div>
-      <div class="px-4 py-3 lg:p-4 lg:space-y-2"><p class="text-xs lg:text-sm text-secondary">Income</p><p class="text-primary font-medium text-base @2xl:text-xl whitespace-nowrap" id="total-income">{{ self.money(totals.income) }}</p></div>
-      <div class="px-4 py-3 lg:p-4 lg:space-y-2"><p class="text-xs lg:text-sm text-secondary">Expenses</p><p class="text-primary font-medium text-base @2xl:text-xl whitespace-nowrap" id="total-expense">{{ self.money(totals.expense) }}</p></div>
+      <div class="hidden lg:block p-4 space-y-2"><p class="text-sm text-secondary">Total transactions{{ period }}</p><p class="text-primary font-medium text-base @2xl:text-xl whitespace-nowrap" id="total-transactions">{{ totals.count }}</p></div>
+      <div class="px-4 py-3 lg:p-4 lg:space-y-2"><p class="text-xs lg:text-sm text-secondary">Income{{ period }}</p><p class="text-primary font-medium text-base @2xl:text-xl whitespace-nowrap" id="total-income">{{ self.money(totals.income) }}</p></div>
+      <div class="px-4 py-3 lg:p-4 lg:space-y-2"><p class="text-xs lg:text-sm text-secondary">Expenses{{ period }}</p><p class="text-primary font-medium text-base @2xl:text-xl whitespace-nowrap" id="total-expense">{{ self.money(totals.expense) }}</p></div>
     </div></div>
     {% call dashboard::missing_rates(totals.missing, currency.code) %}{% endcall %}
   </div>

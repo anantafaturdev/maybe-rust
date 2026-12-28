@@ -109,7 +109,8 @@ test("whole rupiah have no cents, others keep them", async ({ phone }) => {
 
 test("search while typing, without losing the keyboard", async ({ phone }) => {
   const page = await phone();
-  await page.goto("/transactions?q[search]=");
+  // With a date, the totals are not limited to this month.
+  await page.goto("/transactions?q[search]=&q[start_date]=2000-01-01");
   const field = page.getByLabel("Search transactions");
   await field.tap();
   await field.evaluate((element) => { element.isSame = true; });

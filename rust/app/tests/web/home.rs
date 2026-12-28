@@ -377,7 +377,7 @@ fn what_needs_a_category_is_what_the_filter_finds() {
     assert_eq!(browser.get("/categorize").location, "/");
     assert!(
         browser
-            .get(list)
+            .get(&format!("{list}&q%5Bstart_date%5D=2025-01-01"))
             .body
             .contains(r#"id="total-transactions">6<"#)
     );

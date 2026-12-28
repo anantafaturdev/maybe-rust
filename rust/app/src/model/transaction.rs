@@ -120,6 +120,24 @@ impl Filter {
         filter
     }
 
+    /// The same, from the first day of this month until today. `None` if it already has a date.
+    pub fn month_to_date(&self, today: Date) -> Option<Self> {
+        let dates = [START, END].into_iter().filter_map(|name| self.get(name));
+        if dates.into_iter().any(|date| date.parse::<Date>().is_ok()) {
+            return None;
+        }
+        let mut filter = self.clone();
+        // What is not a date would otherwise be read instead of the ones added here.
+        filter
+            .fields
+            .retain(|(name, _)| *name != START && *name != END);
+        filter
+            .fields
+            .push((START, today.first_of_month().to_string()));
+        filter.fields.push((END, today.to_string()));
+        Some(filter)
+    }
+
     /// The condition for accounts `a`, entries `e` and transactions `t`, with its values.
     fn condition(&self, family: Id) -> Result<(String, Vec<Box<dyn ToSql>>)> {
         let mut parts: Vec<String> = vec![

@@ -58,10 +58,15 @@ fn the_list_has_filters_and_remembers_them() {
         ["Paid", "Lunch &#60;b&#62;", "Refund"],
         "{page}"
     );
-    assert!(page.contains(r#"id="total-transactions">4<"#));
+    // The totals are about this month, the list is not.
+    assert!(page.contains(r#"id="total-transactions">0<"#));
+    assert!(page.contains("Total transactions this month"));
+    let since = browser.get("/transactions?q[start_date]=2026-01-01").body;
+    assert!(since.contains(r#"id="total-transactions">4<"#));
+    assert!(!since.contains("this month"));
     assert!(
-        page.contains(r#"id="total-income">$7.00<"#)
-            && page.contains(r#"id="total-expense">$7.00<"#)
+        since.contains(r#"id="total-income">$7.00<"#)
+            && since.contains(r#"id="total-expense">$7.00<"#)
     );
     assert!(page.contains("+/- $50.00") && !page.contains("Secret"));
 
@@ -183,8 +188,9 @@ fn only_amounts_with_a_missing_rate_are_warned_about() {
         "UPDATE entries SET currency = 'IDR' WHERE name = 'Lunch <b>';",
     );
     let mut browser = server.signed_in("admin@one.test");
-    assert!(browser.get("/transactions").body.contains("missing-rates"));
-    let page = browser.get("/transactions?q[types][]=income").body;
+    let since = "/transactions?q[start_date]=2026-01-01";
+    assert!(browser.get(since).body.contains("missing-rates"));
+    let page = browser.get(&format!("{since}&q[types][]=income")).body;
     assert!(!page.contains("missing-rates"));
 }
 

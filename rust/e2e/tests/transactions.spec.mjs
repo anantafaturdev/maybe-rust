@@ -49,7 +49,8 @@ test("add income, edit every detail, then delete it", async ({ usd: page }) => {
 });
 
 test("filters: combine, remove one, remembered on the next visit", async ({ usd: page }) => {
-  await page.goto("/transactions?q[search]=");
+  // With a date, the totals are not limited to this month.
+  await page.goto("/transactions?q[start_date]=2000-01-01");
   await page.locator("#transaction-filters-button").click();
   const menu = page.locator("#transaction-filters-menu");
   await menu.getByRole("button", { name: "Account" }).click();
@@ -73,7 +74,8 @@ test("filters: combine, remove one, remembered on the next visit", async ({ usd:
 
 test("filter on date, type, amount and merchant", async ({ usd: page }) => {
   const count = async (query) => {
-    await find(page, query);
+    // With a date, the totals are not limited to this month.
+    await find(page, { "q[start_date]": "2000-01-01", ...query });
     return Number((await page.locator("#total-transactions").innerText()).replaceAll(",", ""));
   };
   const all = await count({ "q[start_date]": "2000-01-01" });

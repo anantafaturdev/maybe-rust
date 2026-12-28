@@ -57,6 +57,8 @@ struct Index<'a> {
     filter: &'a Filter,
     pages: Pages,
     totals: Totals,
+    /// The totals are about this month so far, not about the whole list.
+    is_month_to_date: bool,
     /// Of the household, for the totals.
     currency: Currency,
     days: Vec<Day<'a>>,
@@ -176,6 +178,15 @@ impl<'a> Row<'a> {
 }
 
 impl Index<'_> {
+    /// What follows the names of the totals.
+    fn period(&self) -> &'static str {
+        if self.is_month_to_date {
+            " this month"
+        } else {
+            ""
+        }
+    }
+
     fn money(&self, amount: impl Borrow<Amount>) -> String {
         amount.borrow().shown(&self.currency)
     }
@@ -255,8 +266,14 @@ pub fn index(request: &mut Request, current: &Current) -> Result<Response> {
     let mut pages = Pages::new(request.text("page"), size, format!("{LIST}?{fields}"));
 
     let (response, query) = db.read(|db| {
-        let totals = transaction::totals(db, family, &filter)?;
-        pages.end_at(totals.count);
+        let month = filter.month_to_date(family.today());
+        let totals = transaction::totals(db, family, month.as_ref().unwrap_or(&filter))?;
+        // The list and its pages are not limited to the month.
+        let listed = match month {
+            Some(_) => transaction::count(db, family.id, &filter)?,
+            None => totals.count,
+        };
+        pages.end_at(listed);
         let mut query = Serializer::new(fields);
         if pages.current > 1 {
             query.append_pair("page", &pages.current.to_string());
@@ -271,6 +288,7 @@ pub fn index(request: &mut Request, current: &Current) -> Result<Response> {
             layout: Layout::load(db, request, current, &["Home", "Transactions"])?,
             filter: &filter,
             totals,
+            is_month_to_date: month.is_some(),
             currency: Currency::new(&family.currency, &family.locale),
             days: days(&entries, &accounts, &family.locale, family.today()),
             accounts: &accounts,

@@ -29,17 +29,12 @@ app makes a new one and everybody has to sign in again.
 
 1. **Back up first.** Use `rust/app/backup.sh` (see below) or copy the volume
    while the app is stopped.
-2. `git pull`, then `docker compose pull && docker compose up -d` in `rust/app`.
-   This downloads the image (amd64 or arm64) that GitHub published after the
-   checks passed on `main`. While the package is private, run
-   `docker login ghcr.io` first with a token that has only `read:packages`.
-   To build on this machine instead: `docker compose up -d --build`.
+2. `git pull` and `docker compose up -d --build` in `rust/app`.
 3. Watch the log: `docker compose logs -f app`. Unfinished jobs are done again
    after a restart; a sync that was running starts over.
 4. Check the health: `docker inspect --format '{{.State.Health.Status}}' maybe-rust`.
 
-Downgrade is the same with an older image tag (every published image is also
-tagged with its commit). The database keeps the same
+Downgrade is the same with an older image tag. The database keeps the same
 format, so going back to the previous image needs only the old tag.
 
 ## Backup and restore

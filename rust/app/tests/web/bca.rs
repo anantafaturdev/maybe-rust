@@ -209,3 +209,23 @@ fn failures_are_reported_and_add_nothing() {
     );
     assert_eq!((server.value(ENTRIES), server.value(ROWS)), (1, 0));
 }
+
+#[test]
+fn a_withdrawal_is_a_transfer_to_cash() {
+    let telegram = Telegram::start();
+    let mut server = server("bca-cash", &telegram, false);
+    let rows = [(Some("2026-01-05"), 200_000, "DB", "TARIKAN ATM 05/01")];
+    import(&mut server, &statement(&rows, 200_000));
+    assert!(telegram.reply().0.contains("ATM withdrawal"));
+    assert_eq!(server.value("SELECT count(*) FROM transfers"), 1);
+    assert_eq!(
+        server.value("SELECT count(*) FROM transactions t JOIN entries e ON e.entryable_id = t.id
+                      WHERE t.kind = 'funds_movement' AND e.name IN ('ATM withdrawal', 'Transfer to Cash')"),
+        2
+    );
+    // What was there before, and what came out of the machine.
+    assert_eq!(
+        server.value("SELECT balance / 10000 FROM accounts WHERE name = 'Cash'"),
+        250_000
+    );
+}

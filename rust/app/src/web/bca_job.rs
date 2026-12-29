@@ -14,10 +14,13 @@ use crate::model::bca::{self, New, Statement};
 use crate::model::family::Family;
 use crate::model::telegram_tools::{self as tools, MAX_REPLY};
 use crate::model::transaction::{self, Changes};
+use crate::model::transfer::{self, Side};
 use crate::model::user::User;
-use crate::model::{entry, gmail, telegram};
+use crate::model::{entry, gmail, sync, telegram};
 use crate::money::{Amount, Currency};
 
+/// Where the money of a cash machine goes.
+const CASH: &str = "Cash";
 /// Far more than a week of a private account.
 const MAX_FILE: u64 = 1024 * 1024;
 
@@ -95,6 +98,8 @@ fn add(
     let new: Vec<&New> = rows.iter().filter(|new| new.entry.is_none()).collect();
     let mut messages = Vec::new();
     let mut entries = Vec::new();
+    // A withdrawal is a transfer, which has no category.
+    let mut to_categorize = Vec::new();
     if settings.is_dry_run {
         if !new.is_empty() {
             messages.push((would_add(family, &account, &new), None));
@@ -106,6 +111,9 @@ fn add(
                 None => {
                     let entry = save(db, family, &account, one)?;
                     entries.push(entry);
+                    if !(one.row.is_withdrawal() && to_cash(db, family, entry)?) {
+                        to_categorize.push(entry);
+                    }
                     entry
                 }
             };
@@ -115,7 +123,7 @@ fn add(
             gmail::apply_rules(db, family.id)?;
             // What the rules left without a category is for the AI.
             if app.ai.is_some() {
-                gmail::categorize_later(db, family.id, &entries)?;
+                gmail::categorize_later(db, family.id, &to_categorize)?;
             }
         }
         for &entry in &entries {
@@ -157,6 +165,20 @@ fn save(db: &Connection, family: &Family, account: &Account, one: &New) -> Resul
         ..Changes::default()
     };
     transaction::add(db, family, &new, &changes)
+}
+
+/// Makes a transfer to the cash account of a transaction. False if there is no such account, or if the transaction is in
+/// a transfer already, with one that somebody typed in.
+fn to_cash(db: &Connection, family: &Family, entry: Id) -> Result<bool> {
+    let Ok(cash) = bca::account(db, family.id, CASH) else {
+        return Ok(false);
+    };
+    let side = Side::find(db, family.id, entry)?.ok_or("the new transaction is gone")?;
+    if transfer::connect_new(db, &side, &cash)?.is_err() {
+        return Ok(false);
+    }
+    sync::update(db, cash.id, family.today())?;
+    Ok(true)
 }
 
 fn would_add(family: &Family, account: &Account, new: &[&New]) -> String {

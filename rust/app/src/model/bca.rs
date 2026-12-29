@@ -135,13 +135,70 @@ impl Statement {
 }
 
 impl Row {
+    /// Money taken out of a cash machine, which is still there as cash.
+    pub fn is_withdrawal(&self) -> bool {
+        self.amount > Amount::ZERO && self.description.starts_with("TARIKAN ATM")
+    }
+
     /// What the transaction is called.
     pub fn name(&self) -> String {
         match self.description.as_str() {
             "" => "BCA".into(),
-            text => shorten(text, 120),
+            _ if self.is_withdrawal() => "ATM withdrawal".into(),
+            text => shorten(
+                &transfer(text)
+                    .or_else(|| qr_payment(text))
+                    .unwrap_or_else(|| text.into()),
+                120,
+            ),
         }
     }
+}
+
+/// `TRSF E-BANKING DB 2912/FTSCY/WS95031 100000.00 ADA LOVELACE 0000` is "Transfer to Ada Lovelace". What somebody wrote
+/// with the transfer stays in front of the name.
+fn transfer(text: &str) -> Option<String> {
+    let text = text.strip_prefix("TRSF E-BANKING ")?;
+    let (way, text) = text.split_once(' ')?;
+    let way = match way {
+        "DB" => "to",
+        "CR" => "from",
+        _ => return None,
+    };
+    let (reference, text) = text.split_once(' ')?;
+    let (amount, who) = text.split_once(' ')?;
+    if !reference.contains("/FTSCY/") || Amount::plain(amount).is_none() {
+        return None;
+    }
+    let who = match words(who)?.as_str() {
+        // The bank cuts off "Fliptech Lentera Inspirasi Pertiwi".
+        "Fliptech Lentera I" => "Flip".into(),
+        _ => words(who)?,
+    };
+    Some(format!("Transfer {way} {who}"))
+}
+
+/// `TRANSAKSI DEBIT TGL: 1229 QR 451 00000.00COFFEE SHOP 0000` is "QR Coffee Shop".
+fn qr_payment(text: &str) -> Option<String> {
+    let text = text.strip_prefix("TRANSAKSI DEBIT TGL: ")?;
+    let (_day, text) = text.split_once(' ')?;
+    let (_bank, text) = text.strip_prefix("QR ")?.split_once(' ')?;
+    let merchant = words(text.strip_prefix("00000.00")?)?;
+    Some(format!("QR {merchant}"))
+}
+
+/// Without the `0000` at the end, and not all in capitals. None if nothing is left.
+fn words(text: &str) -> Option<String> {
+    let text = text.strip_suffix("0000").unwrap_or(text);
+    let words: Vec<String> = text
+        .split_whitespace()
+        .map(|word| {
+            let mut letters = word.chars();
+            let first = letters.next().into_iter();
+            first.chain(letters.flat_map(char::to_lowercase)).collect()
+        })
+        .collect();
+    (!words.is_empty()).then(|| words.join(" "))
 }
 
 /// The active account with this name in a household.
@@ -322,6 +379,47 @@ mod tests {
                 {{"date":"2026-01-02","amount":"5000.00","direction":"CR","description":"B"}},
                 {{"date":null,"amount":"1000.00","direction":"DB","description":"C"}}]}}"#
         )
+    }
+
+    #[test]
+    fn names_are_cleaned() {
+        let name = |description: &str| {
+            Row {
+                date: Date::constant(2026, 1, 1),
+                is_pending: false,
+                amount: Amount::ZERO,
+                description: description.into(),
+            }
+            .name()
+        };
+        for (description, clean) in [
+            (
+                "TRSF E-BANKING DB 2912/FTSCY/WS95031 100000.00 ADA LOVELACE 0000",
+                "Transfer to Ada Lovelace",
+            ),
+            (
+                "TRSF E-BANKING CR 2512/FTSCY/WS95271 500000.00 lunch ADA 0000",
+                "Transfer from lunch Ada",
+            ),
+            (
+                "TRSF E-BANKING DB 2512/FTSCY/WS95031 300371.00 FLIPTECH LENTERA I 0000",
+                "Transfer to Flip",
+            ),
+            (
+                "TRANSAKSI DEBIT TGL: 1229 QR 451 00000.00COFFEE SHOP 0000",
+                "QR Coffee Shop",
+            ),
+        ] {
+            assert_eq!(name(description), clean);
+        }
+        // What is unfamiliar stays as it is.
+        for description in [
+            "BIAYA ADM",
+            "TRSF E-BANKING DB 0000",
+            "TRANSAKSI DEBIT TGL: 1229 QR 451 00000.00 0000",
+        ] {
+            assert_eq!(name(description), description);
+        }
     }
 
     #[test]

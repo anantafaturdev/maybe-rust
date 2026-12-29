@@ -408,26 +408,17 @@ fn cards(db: &Connection, account: &Account, currency: &Currency) -> Result<Vec<
     };
     let details = Details::load(db, account.kind, account.detail)?;
     let money = |amount: Amount| amount.shown(currency);
-    let known_money = |column| details.amount(column).map(money).unwrap_or_default();
-    let percent = |column, decimals: u32| {
-        let number = details.amount(column).map(|n| n.to_f64());
-        number.map_or(String::new(), |n| format!("{n:.*}%", decimals as usize))
-    };
     let now = money(account.balance);
     Ok(match account.kind.name {
         "CreditCard" => {
-            let or_zero = |column| money(details.amount(column).unwrap_or(Amount::ZERO));
-            let expires = details.get("expiration_date").parse::<Date>().ok();
+            let limit = details.amount("available_credit");
+            let available = limit.map(|limit| money(limit - account.balance));
+            let expires = details.get("expiration_date").to_owned();
             vec![
-                card("Amount Owed", now),
-                card("Available Credit", known_money("available_credit")),
-                card("Minimum Payment", or_zero("minimum_payment")),
-                card("APR", percent("apr", 2)),
-                card(
-                    "Expiration Date",
-                    expires.map(ui::long_date).unwrap_or_default(),
-                ),
-                card("Annual Fee", or_zero("annual_fee")),
+                card("Total Spent", now),
+                card("Available Credit", available.unwrap_or_default()),
+                card("Credit Limit", limit.map(money).unwrap_or_default()),
+                card("Expiration Date", expires),
             ]
         }
         _ => Vec::new(),

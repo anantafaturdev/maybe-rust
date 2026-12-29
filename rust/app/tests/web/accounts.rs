@@ -95,14 +95,14 @@ fn forms_for_accounts() {
         ),
         (
             "/credit_cards",
-            "account[accountable_attributes][apr]",
+            "account[accountable_attributes][available_credit]",
             "-5",
-            "APR must be greater than or equal to 0",
+            "Credit limit must be greater than or equal to 0",
         ),
         (
             "/credit_cards",
             "account[accountable_attributes][expiration_date]",
-            "x",
+            "13/31",
             "Expiration date is not valid",
         ),
         (
@@ -169,13 +169,20 @@ fn forms_for_accounts() {
         ("account[name]", "Card"),
         ("account[balance]", "600"),
         ("account[accountable_attributes][available_credit]", "1200"),
-        ("account[accountable_attributes][apr]", "15.25"),
+        ("account[accountable_attributes][expiration_date]", "2/31"),
     ];
     let card = browser.post("/credit_cards", &form).location;
     let page = browser.get(&format!("/credit_cards/{}/edit", id(&card)));
     assert!(page.body.contains("value=\"Card\"") && page.body.contains("value=\"1200\""));
+    assert!(page.body.contains("value=\"02/31\""));
     let page = browser.get(&format!("{card}?tab=overview")).body;
-    for text in ["Amount Owed", "$600.00", "$1,200.00", "15.25%", "Unknown"] {
+    for text in [
+        "Total Spent",
+        "$600.00",
+        "Credit Limit",
+        "$1,200.00",
+        "02/31",
+    ] {
         assert!(page.contains(text), "{text}");
     }
 

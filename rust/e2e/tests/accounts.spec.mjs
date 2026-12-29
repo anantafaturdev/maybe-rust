@@ -16,9 +16,8 @@ test("cash, investment and credit card accounts, and net worth adds up", async (
   await create(page, "Cash", "My cash", "1000.99");
   await create(page, "Investment", "My broker", 2000);
   await create(page, "Credit Card", "My card", 500, async (form) => {
-    await form.getByLabel("Available credit").fill("1000");
-    await form.getByLabel("APR").fill("15.25");
-    await form.getByLabel("Annual fee").fill("100");
+    await form.getByLabel("Credit limit").fill("1000");
+    await form.getByLabel("Expiration date").fill("12/31");
   });
 
   // 1000.99 + 2000 - 500

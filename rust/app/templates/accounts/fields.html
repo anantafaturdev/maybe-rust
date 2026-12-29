@@ -1,10 +1,8 @@
 {% import "ui.html" as ui %}
 {# What is only asked for one kind of account. #}
-{% macro details(rows, currency) %}
-{% for row in rows.iter() %}
-<div class="flex items-center gap-2">
-  {% for (field, value) in row.iter() %}
-  <div class="grow min-w-0">
+{% macro details(details, currency) %}
+{% for (field, value) in details.all() %}
+  <div>
     {% let id = format!("account_accountable_attributes_{}", field.column) %}
     {% let name = format!("account[accountable_attributes][{}]", field.column) %}
     {% let more = format!("placeholder='{}'", field.placeholder) %}
@@ -19,9 +17,9 @@
     {% call ui::money_field(id, name, "", field.label, value, currency, field.is_required, true) %}{% endcall %}
     {% when crate::model::details::Input::Date %}
     {% call ui::field(id, name, "date", field.label, value, field.is_required) %}{% endcall %}
+    {% when crate::model::details::Input::MonthYear %}
+    {% call ui::field(id, name, "text", field.label, value, field.is_required, format!("{more} maxlength='5'")) %}{% endcall %}
     {% endmatch %}
   </div>
-  {% endfor %}
-</div>
 {% endfor %}
 {% endmacro %}

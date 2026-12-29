@@ -20,6 +20,8 @@ pub enum Input {
     /// The same, but typed as text, because a number of coins can be written with a comma.
     Exact(u32),
     Date,
+    /// A month as "MM/YY", as printed on cards.
+    MonthYear,
 }
 
 pub struct Field {
@@ -28,8 +30,6 @@ pub struct Field {
     pub placeholder: &'static str,
     pub input: Input,
     pub is_required: bool,
-    /// Next to the field before it.
-    pub is_beside: bool,
 }
 
 const fn field(
@@ -44,18 +44,12 @@ const fn field(
         placeholder: example,
         input,
         is_required: false,
-        is_beside: false,
     }
 }
 
 impl Field {
     const fn required(mut self) -> Self {
         self.is_required = true;
-        self
-    }
-
-    const fn beside(mut self) -> Self {
-        self.is_beside = true;
         self
     }
 }
@@ -71,17 +65,15 @@ static ETF: [Field; 2] = [
     field("symbol", "Ticker", "VGT", Input::Text).required(),
     field("shares", "Shares", "0.000000", Input::Exact(6)).required(),
 ];
-static CREDIT_CARD: [Field; 5] = [
+static CREDIT_CARD: [Field; 2] = [
+    // The column is named after what Postgres kept in it. Here it is the limit, and what is available follows.
+    field("available_credit", "Credit limit", "10000", Input::Money(2)),
     field(
-        "available_credit",
-        "Available credit",
-        "10000",
-        Input::Number(2, "0.01"),
+        "expiration_date",
+        "Expiration date",
+        "MM/YY",
+        Input::MonthYear,
     ),
-    field("minimum_payment", "Minimum payment", "100", Input::Money(2)),
-    field("apr", "APR", "15.99", Input::Number(2, "0.01")).beside(),
-    field("expiration_date", "Expiration date", "", Input::Date),
-    field("annual_fee", "Annual fee", "99", Input::Number(2, "0.01")).beside(),
 ];
 
 pub fn fields(kind: &Kind) -> &'static [Field] {
@@ -130,6 +122,11 @@ impl Details {
         let mut values = Vec::with_capacity(list.len());
         for (position, field) in list.iter().enumerate() {
             values.push(match (row.get(position)?, &field.input) {
+                // Dates that were saved with a day.
+                (Value::Text(text), Input::MonthYear) => match text.parse::<Date>() {
+                    Ok(date) => format!("{:02}/{:02}", date.month(), date.year() % 100),
+                    Err(_) => text,
+                },
                 (Value::Text(text), _) => text,
                 (
                     Value::Integer(units),
@@ -164,15 +161,14 @@ impl Details {
         found.map_or("", String::as_str)
     }
 
-    pub fn rows(&self) -> Vec<Vec<(&'static Field, &str)>> {
-        let mut rows: Vec<Vec<_>> = Vec::new();
-        for (field, value) in fields(self.kind).iter().zip(&self.values) {
-            match rows.last_mut() {
-                Some(row) if field.is_beside => row.push((field, value.as_str())),
-                _ => rows.push(vec![(field, value.as_str())]),
-            }
-        }
-        rows
+    pub fn all(&self) -> impl Iterator<Item = (&'static Field, &str)> {
+        fields(self.kind)
+            .iter()
+            .zip(self.values.iter().map(String::as_str))
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.values.is_empty()
     }
 
     pub fn amount(&self, column: &str) -> Option<Amount> {
@@ -246,7 +242,7 @@ fn store(field: &Field, text: &str) -> Result<Value, &'static str> {
             Ok(Value::Null)
         };
     }
-    let is_number = !matches!(field.input, Input::Text | Input::Date);
+    let is_number = !matches!(field.input, Input::Text | Input::Date | Input::MonthYear);
     if is_number && text.starts_with('-') {
         return Err("must be greater than or equal to 0");
     }
@@ -260,6 +256,20 @@ fn store(field: &Field, text: &str) -> Result<Value, &'static str> {
             .parse::<Date>()
             .ok()
             .map(|d| Value::Text(d.to_string())),
+        Input::MonthYear => month_year(text).map(Value::Text),
     }
     .ok_or("is not valid")
+}
+
+/// "2/31" as "02/31". None if this is no month with a year of two digits.
+fn month_year(text: &str) -> Option<String> {
+    let (month, year) = text.split_once('/')?;
+    let is_digits = |part: &str| part.bytes().all(|byte| byte.is_ascii_digit());
+    if !is_digits(month) || month.len() > 2 || !is_digits(year) || year.len() != 2 {
+        return None;
+    }
+    let month: u8 = month.parse().ok()?;
+    (1..=12)
+        .contains(&month)
+        .then(|| format!("{month:02}/{year}"))
 }

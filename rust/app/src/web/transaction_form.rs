@@ -11,12 +11,14 @@ use rusqlite::Connection;
 
 use super::access::missing;
 use super::layout::show_dialog;
-use super::request::{Current, Request, redirect};
+use super::request::{Current, Flash, Request, redirect};
 use super::transactions::{LIST, Row, STILL_USED, choices, ids, is_still_used};
 use super::ui;
+use crate::auth::{random, to_hex};
 use crate::error::Result;
 use crate::id::Id;
 use crate::model::account::{Account, Status, manual_accounts};
+use crate::model::edited::{self, Kept};
 use crate::model::entry::{self, Entry, Kind};
 use crate::model::label::{self, Category, Choice};
 use crate::model::options::CURRENCIES;
@@ -75,6 +77,15 @@ struct Drawer<'a> {
     merchant: Vec<Id>,
     merchants: Vec<Choice>,
     problem: &'a str,
+    /// Another one each time the drawer is opened, so that all that was changed in it is undone at once.
+    opening: String,
+}
+
+/// The message with the button "Undo".
+#[derive(Template)]
+#[template(path = "layouts/flash.html")]
+struct UndoMessage {
+    flash: Flash,
 }
 
 /// The list that opens when somebody clicks on the category in a row.
@@ -401,6 +412,7 @@ fn show_drawer(request: &mut Request, current: &Current, problem: &str) -> Resul
             merchant: merchant.iter().copied().collect(),
             merchants: choices(label::merchants(db, family.id, *merchant)?),
             problem,
+            opening: to_hex(&random::<8>()?),
             entry: &entry,
         };
         Ok(Some(dialog.render()?))
@@ -518,6 +530,7 @@ pub fn update(request: &mut Request, current: &Current) -> Result<Response> {
             entry: Box<Entry>,
             offer: Option<String>,
             moved: bool,
+            kept: Kept,
         },
         Problem(&'static str),
         Missing,
@@ -531,7 +544,10 @@ pub fn update(request: &mut Request, current: &Current) -> Result<Response> {
             Ok(changes) => changes,
             Err(problem) => return Ok(Done::Problem(problem)),
         };
+        let before = edited::snapshot(db, &old)?;
         transaction::change(db, family, &old, &changes)?;
+        let after = edited::snapshot(db, &old)?;
+        let kept = edited::keep(db, family.id, &old, request.text("opening"), before, after)?;
         let moved = changes.moves_money();
         let entry = Entry::find(db, family.id, old.id)?.ok_or("the transaction is gone")?;
         let before = category(&old).map(|category| category.id);
@@ -553,20 +569,25 @@ pub fn update(request: &mut Request, current: &Current) -> Result<Response> {
             entry: Box::new(entry),
             offer,
             moved,
+            kept,
         })
     })?;
-    let (entry, offer, moved) = match done {
+    let (entry, offer, moved, kept) = match done {
         Done::Missing => return missing(request, current),
         Done::Problem(problem) => return show_drawer(request, current, problem),
         Done::Saved {
             entry,
             offer,
             moved,
-        } => (entry, offer, moved),
+            kept,
+        } => (entry, offer, moved, kept),
     };
     let behind = request.page_behind_or(LIST);
     if !request.wants_stream() {
-        request.notice("Entry updated");
+        match kept {
+            Kept::Change(kept) => request.notice_with_undo("Entry updated", kept),
+            _ => request.notice("Entry updated"),
+        }
         return redirect(&behind);
     }
 
@@ -595,6 +616,22 @@ pub fn update(request: &mut Request, current: &Current) -> Result<Response> {
     let is_home = behind.split('?').next() == Some("/");
     if moved || is_home {
         actions += r#"<turbo-stream action="reload_on_close"></turbo-stream>"#;
+    }
+    let message = match kept {
+        Kept::Change(kept) => Some(
+            UndoMessage {
+                flash: Flash::with_undo("Entry updated", kept),
+            }
+            .render()?,
+        ),
+        Kept::Reverted => Some(String::new()),
+        Kept::Nothing => None,
+    };
+    // Shown when the drawer closes, because nobody can reach it behind the drawer.
+    if let Some(message) = message {
+        actions += &format!(
+            r#"<turbo-stream action="undo_on_close"><template>{message}</template></turbo-stream>"#
+        );
     }
     Ok(ui::stream(&actions))
 }

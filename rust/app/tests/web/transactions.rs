@@ -796,6 +796,45 @@ fn what_was_deleted_comes_back_once() {
 }
 
 #[test]
+fn what_was_changed_in_the_drawer_is_undone_at_once() {
+    // Otherwise it is found to be the other half of the lunch.
+    let apart = "UPDATE entries SET amount = -60000 WHERE id = unhex(printf('%032x', 33));";
+    let server = start("undo-change", apart);
+    let mut browser = server.signed_in("admin@one.test");
+    let page = browser.get("/transactions").body;
+    let entry = page.split("data-entry-id=\"").nth(2).expect(&page);
+    let path = format!("/transactions/{}", entry.split('"').next().unwrap());
+    let before = everything(&server);
+    let change = |browser: &mut Browser, opening: &str, field: &str, value: &str| {
+        let fields = [("_method", "patch"), ("opening", opening), (field, value)];
+        assert_eq!(browser.post(&path, &fields).status, 303);
+        browser.get("/transactions").body
+    };
+
+    // Saving what is there already offers nothing.
+    let page = change(&mut browser, "a", "entry[excluded]", "0");
+    assert!(!page.contains("action=\"/deleted/"), "{page}");
+
+    // Two changes in one drawer are undone together.
+    change(&mut browser, "a", "entry[name]", "Oops");
+    let page = change(&mut browser, "a", "entry[amount]", "123");
+    let undo = undo_path(&page);
+    browser.post(&undo, &[]);
+    assert!(browser.get("/transactions").body.contains("Change undone"));
+    assert_same(&everything(&server), &before);
+
+    // Not over what was changed afterwards, but other fields do not matter.
+    let first = undo_path(&change(&mut browser, "b", "entry[name]", "One"));
+    let second = undo_path(&change(&mut browser, "c", "entry[name]", "Two"));
+    browser.post(&first, &[]);
+    let page = browser.get("/transactions").body;
+    assert!(page.contains("This cannot be undone anymore"), "{page}");
+    assert!(page.contains("Two"));
+    browser.post(&second, &[]);
+    assert!(browser.get("/transactions").body.contains("One"));
+}
+
+#[test]
 fn another_one_is_added_and_often_added_ones_are_offered() {
     let server = start("another", "");
     let mut browser = server.signed_in("admin@one.test");

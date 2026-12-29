@@ -95,7 +95,8 @@ CREATE TABLE IF NOT EXISTS app_bca_rows (
 ) STRICT;
 CREATE INDEX IF NOT EXISTS app_bca_rows_on_entry ON app_bca_rows (entry_id);
 
--- Transactions that were deleted within the last hour, so that they can come back. See model/deleted.rs.
+-- Transactions that were deleted or changed within the last hour, so that they can come back or the change can be
+-- undone. See model/deleted.rs and model/edited.rs.
 CREATE TABLE IF NOT EXISTS app_deleted (
   id BLOB NOT NULL PRIMARY KEY DEFAULT (randomblob(16)),
   family_id BLOB NOT NULL,

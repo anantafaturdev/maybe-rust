@@ -16,10 +16,11 @@ use super::ui::{self, Page, Pages};
 use crate::error::{Error, Result};
 use crate::id::Id;
 use crate::model::account::Account;
+use crate::model::deleted::{self, Restored};
 use crate::model::entry::{Category, Entry, Kind, Transfer};
 use crate::model::label::{self, Choice, Label};
 use crate::model::transaction::{self, Changes, Filter, Totals, UNCATEGORIZED};
-use crate::model::{deleted, session, sync, transfer};
+use crate::model::{session, sync, transfer};
 use crate::money::{Amount, Currency};
 
 pub const LIST: &str = "/transactions";
@@ -483,23 +484,29 @@ pub fn delete_many(request: &mut Request, current: &Current) -> Result<Response>
     redirect(&request.page_behind_or(LIST))
 }
 
-/// The button "Undo" of the message that something was deleted.
+/// The button "Undo" of the message that something was deleted or changed.
 pub fn restore(request: &mut Request, current: &Current) -> Result<Response> {
     let id = request.text("id").parse::<Id>().ok();
-    let count = request.app.db.write(|db| {
-        let accounts = match id {
+    let restored = request.app.db.write(|db| {
+        let restored = match id {
             Some(id) => deleted::restore(db, current.family.id, id)?,
-            None => Vec::new(),
+            None => Restored::Nothing,
         };
-        let count = accounts.len();
-        if count > 0 {
-            recalculate(db, current, accounts)?;
+        match &restored {
+            Restored::Deleted(accounts) if !accounts.is_empty() => {
+                recalculate(db, current, accounts.iter().copied())?;
+            }
+            Restored::Changed(account) => recalculate(db, current, [*account])?,
+            _ => {}
         }
-        Ok(count)
+        Ok(restored)
     })?;
-    match count {
-        0 => request.alert("This cannot be undone anymore"),
-        count => request.notice(&format!("{} restored", counted(count))),
+    match restored {
+        Restored::Changed(_) => request.notice("Change undone"),
+        Restored::Deleted(accounts) if !accounts.is_empty() => {
+            request.notice(&format!("{} restored", counted(accounts.len())));
+        }
+        _ => request.alert("This cannot be undone anymore"),
     }
     redirect(&request.page_behind_or(LIST))
 }

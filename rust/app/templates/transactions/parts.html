@@ -42,9 +42,10 @@
 {% endmacro %}
 
 {# A switch with an explanation, in a form of its own that saves it. #}
-{% macro setting(path, id, name, title, text, is_on) %}
+{% macro setting(path, opening, id, name, title, text, is_on) %}
 <form class="p-3 flex cursor-pointer items-center gap-4 justify-between" action="{{ path }}" method="post" data-controller="auto-submit-form">
   <input type="hidden" name="_method" value="patch">
+  <input type="hidden" name="opening" value="{{ opening }}">
   <div class="text-sm space-y-1"><h4 class="text-primary">{{ title }}</h4><p class="text-secondary">{{ text }}</p></div>
   {% call ui::toggle(id, name, is_on) %}{% endcall %}
 </form>

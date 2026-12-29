@@ -8,6 +8,7 @@ use rusqlite::{Connection, OptionalExtension, params, params_from_iter};
 use serde_json::{Map, Value, json};
 
 use super::account::{Account, Status};
+use super::edited;
 use super::entry::{Entry, Kind};
 use super::transaction::is_transfer;
 use crate::auth::{from_hex, to_hex};
@@ -17,7 +18,7 @@ use crate::id::Id;
 /// Longer than the message with the button is shown, also in a page that stays open.
 const KEPT_SECONDS: i64 = 60 * 60;
 
-type Row = Map<String, Value>;
+pub(super) type Row = Map<String, Value>;
 
 /// Deletes these transactions, and returns what `restore` needs. The accounts have to be calculated again.
 pub fn delete(db: &Connection, family: Id, entries: &[Entry]) -> Result<Id> {
@@ -70,9 +71,18 @@ fn copy(db: &Connection, entry: &Entry) -> Result<Value> {
     }))
 }
 
-/// Brings them back, once. Returns the accounts, one for each transaction, which have to be calculated again. Empty if
-/// it is too late.
-pub fn restore(db: &Connection, family: Id, id: Id) -> Result<Vec<Id>> {
+/// What the button "Undo" did. The accounts have to be calculated again.
+pub enum Restored {
+    /// One account for each transaction that came back.
+    Deleted(Vec<Id>),
+    /// A change was undone. See `edited`.
+    Changed(Id),
+    /// It is too late.
+    Nothing,
+}
+
+/// Brings them back or undoes the change, once.
+pub fn restore(db: &Connection, family: Id, id: Id) -> Result<Restored> {
     forget(db)?;
     let content: Option<String> = db
         .query_row(
@@ -81,18 +91,21 @@ pub fn restore(db: &Connection, family: Id, id: Id) -> Result<Vec<Id>> {
             |row| row.get(0),
         )
         .optional()?;
-    let kept: Vec<Value> = match content {
-        Some(content) => {
-            serde_json::from_str(&content).map_err(|error| format!("a deleted entry: {error}"))?
-        }
-        None => return Ok(Vec::new()),
+    let Some(content) = content else {
+        return Ok(Restored::Nothing);
+    };
+    let content: Value =
+        serde_json::from_str(&content).map_err(|error| format!("a deleted entry: {error}"))?;
+    let Some(kept) = content.as_array() else {
+        let account = edited::revert(db, &content)?;
+        return Ok(account.map_or(Restored::Nothing, Restored::Changed));
     };
     let mut accounts = Vec::new();
     // The last one was deleted when the others were gone already.
     for one in kept.iter().rev() {
         accounts.extend(restore_one(db, family, one)?);
     }
-    Ok(accounts)
+    Ok(Restored::Deleted(accounts))
 }
 
 fn restore_one(db: &Connection, family: Id, kept: &Value) -> Result<Option<Id>> {
@@ -187,7 +200,7 @@ fn drop_missing(db: &Connection, table: &str, row: &mut Row, column: &str) -> Re
 }
 
 /// Whether the row that this column points to is there. Also true if it points to nothing.
-fn exists(db: &Connection, table: &str, row: &Row, column: &str) -> Result<bool> {
+pub(super) fn exists(db: &Connection, table: &str, row: &Row, column: &str) -> Result<bool> {
     let Some(id) = id_in(row, column) else {
         return Ok(true);
     };
@@ -195,11 +208,11 @@ fn exists(db: &Connection, table: &str, row: &Row, column: &str) -> Result<bool>
     Ok(db.query_row(&sql, [id], |row| row.get(0))?)
 }
 
-fn id_in(row: &Row, column: &str) -> Option<Id> {
+pub(super) fn id_in(row: &Row, column: &str) -> Option<Id> {
     row.get(column)?.get("hex")?.as_str()?.parse().ok()
 }
 
-fn rows(db: &Connection, sql: &str, id: Id) -> Result<Vec<Value>> {
+pub(super) fn rows(db: &Connection, sql: &str, id: Id) -> Result<Vec<Value>> {
     let mut statement = db.prepare(sql)?;
     let columns: Vec<String> = statement.column_names().map(str::to_owned).collect();
     let rows = statement.query_map([id], |row| {
@@ -219,7 +232,7 @@ fn rows(db: &Connection, sql: &str, id: Id) -> Result<Vec<Value>> {
     Ok(rows.collect::<rusqlite::Result<_>>()?)
 }
 
-fn to_sql(value: &Value) -> Sql {
+pub(super) fn to_sql(value: &Value) -> Sql {
     match value {
         Value::Number(number) => match number.as_i64() {
             Some(number) => Sql::Integer(number),

@@ -18,6 +18,7 @@ pub mod claims;
 pub mod comparison;
 pub mod deleted;
 pub mod details;
+pub mod edited;
 pub mod enrich;
 pub mod entry;
 pub mod exchange_rate;

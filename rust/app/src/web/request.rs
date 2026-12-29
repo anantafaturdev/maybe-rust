@@ -336,7 +336,7 @@ pub struct Flash {
     pub id: String,
     /// The value of its cookie, which the browser deletes when it shows the message.
     pub token: String,
-    /// What the button "Undo" brings back.
+    /// What the button "Undo" brings back or undoes.
     pub undo: Option<Id>,
 }
 
@@ -585,11 +585,9 @@ impl Request {
         self.next_flash = Some(Flash::new(false, text));
     }
 
-    /// With a button that brings back what was deleted.
+    /// With a button that brings back what was deleted, or undoes a change.
     pub fn notice_with_undo(&mut self, text: &str, deleted: Id) {
-        let mut flash = Flash::new(false, text);
-        flash.undo = Some(deleted);
-        self.next_flash = Some(flash);
+        self.next_flash = Some(Flash::with_undo(text, deleted));
     }
 
     pub fn alert(&mut self, text: &str) {
@@ -655,6 +653,13 @@ impl Request {
 }
 
 impl Flash {
+    /// A message with the button, for a page that is open already.
+    pub fn with_undo(text: &str, kept: Id) -> Self {
+        let mut flash = Self::new(false, text);
+        flash.undo = Some(kept);
+        flash
+    }
+
     fn new(is_alert: bool, text: &str) -> Self {
         Self {
             is_alert,

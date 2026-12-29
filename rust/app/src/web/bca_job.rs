@@ -202,25 +202,19 @@ fn balances(
         "BCA, {} to {}\nBank balance: {}",
         statement.from.strftime("%d %b"),
         statement.to.strftime("%d %b"),
-        show(statement.closing)
+        show(statement.balance)
     );
-    if statement.booked != statement.closing {
-        text += &format!("\nWithout pending: {}", show(statement.booked));
-    }
     text += &format!("\nApp balance: {}", show(account.balance));
     let balance = account.balance + missing.unwrap_or(Amount::ZERO);
     if missing.is_some() {
         text += &format!("\nApp balance with these: {}", show(balance));
-    }
-    if statement.pending > 0 {
-        text += &format!("\nPending, not added yet: {}", statement.pending);
     }
     text += &if statement.agrees_with(balance) {
         "\nThe balances agree.".to_owned()
     } else {
         format!(
             "\n⚠️ The balances differ by {}.",
-            show((statement.booked.whole() - balance.whole()).abs())
+            show((statement.balance.whole() - balance.whole()).abs())
         )
     };
     text

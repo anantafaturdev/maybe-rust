@@ -104,7 +104,8 @@ fn rows_of_a_statement_are_added_once() {
     let mut server = server("bca", &telegram, false);
     import(&mut server, &statement(&WEEK, 1_000));
     let mut undo = Vec::new();
-    for name in ["QR COFFEE", "QR COFFEE", "ATM CASH", "SALARY"] {
+    // What is pending comes first.
+    for name in ["WAITING", "QR COFFEE", "QR COFFEE", "ATM CASH", "SALARY"] {
         let (text, body) = telegram.reply();
         assert!(
             text.starts_with("Added from BCA\n") && text.contains(name),
@@ -113,40 +114,39 @@ fn rows_of_a_statement_are_added_once() {
         assert!(body["reply_parameters"].is_null());
         undo.extend(buttons(&body));
     }
-    assert_eq!(undo.len(), 4);
+    assert_eq!(undo.len(), 5);
     let (text, body) = telegram.reply();
-    assert!(
-        text.contains("The balances agree.") && text.contains("Pending, not added yet: 1"),
-        "{text}"
-    );
+    assert!(text.contains("The balances agree."), "{text}");
     assert!(buttons(&body).is_empty() && telegram.is_quiet());
-    assert_eq!(server.value(ENTRIES), 5);
+    assert_eq!(server.value(ENTRIES), 6);
     // The one that was typed in is remembered as well.
-    assert_eq!(server.value(ROWS), 5);
-    assert_eq!(server.value(BALANCE), 200_000);
+    assert_eq!(server.value(ROWS), 6);
+    assert_eq!(server.value(BALANCE), 193_000);
     assert_eq!(server.value("SELECT count(*) FROM transfers"), 1);
 
     // The same again says nothing.
     import(&mut server, &statement(&WEEK, 1_000));
     assert!(telegram.is_quiet());
-    assert_eq!(server.value(ENTRIES), 5);
+    assert_eq!(server.value(ENTRIES), 6);
 
-    // A third coffee is new, and what was pending has a date now.
+    // What was pending has a date and another description now, and is not added again. A third coffee is new.
     let mut more = WEEK.to_vec();
-    more[6].0 = Some("2026-01-07");
+    more[6] = (Some("2026-01-07"), 7_000, "DB", "BOOKED");
     more.push(COFFEE);
     import(&mut server, &statement(&more, 1_000));
-    assert!(telegram.reply().0.contains("WAITING"));
     let (text, coffee) = telegram.reply();
     assert!(text.contains("QR COFFEE"), "{text}");
     assert!(telegram.reply().0.contains("The balances agree."));
     assert_eq!(server.value(ENTRIES), 7);
+    assert_eq!(server.value(ROWS), 7);
+    import(&mut server, &statement(&more, 1_000));
+    assert!(telegram.is_quiet());
 
     // What was undone does not come back, but the balances differ then.
     let (notice, text) = telegram.pressed(1, &buttons(&coffee)[0]);
     assert_eq!(notice, "Undone");
     assert!(text.contains("QR COFFEE"), "{text}");
-    assert_eq!(telegram.pressed(2, &undo[2]).0, "Undone");
+    assert_eq!(telegram.pressed(2, &undo[3]).0, "Undone");
     assert_eq!(server.value(ENTRIES), 5);
     assert_eq!(server.value("SELECT count(*) FROM transfers"), 0);
     import(&mut server, &statement(&more, 1_000));
@@ -166,7 +166,7 @@ fn a_dry_run_only_reports() {
     for _ in 0..2 {
         import(&mut server, &statement(&WEEK, 1_000));
         let (text, body) = telegram.reply();
-        assert!(text.contains("Would add 4 to BCA:"), "{text}");
+        assert!(text.contains("Would add 5 to BCA:"), "{text}");
         assert!(text.contains("SALARY") && !text.contains("TYPED IN") && !text.contains("TOO OLD"));
         assert!(buttons(&body).is_empty());
         let (text, _) = telegram.reply();

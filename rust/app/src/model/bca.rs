@@ -16,6 +16,8 @@ use crate::money::Amount;
 const CURRENCY: &str = "IDR";
 /// How many days a transaction that somebody typed in can be away from the row of the bank.
 const NEARBY: i64 = 1;
+/// How many days can pass until the bank gives a pending row its date.
+const LONGEST_PENDING: i64 = 7;
 const LONGEST_PROBLEM: usize = 500;
 /// The bank counts this in its balance, but it cannot be spent, and the app does not count it.
 const HELD: &str = "10000";
@@ -49,11 +51,9 @@ struct FileRow {
 pub struct Statement {
     pub from: Date,
     pub to: Date,
-    /// The balance that the bank shows at the end, without what it holds back.
-    pub closing: Amount,
-    /// The same without the rows that are pending.
-    pub booked: Amount,
-    /// Those with a date.
+    /// The balance at the end with every row, pending ones too, and without what the bank holds back.
+    pub balance: Amount,
+    /// A pending row has the last day of the statement.
     pub rows: Vec<Row>,
     pub pending: usize,
 }
@@ -61,6 +61,7 @@ pub struct Statement {
 #[derive(Clone, Debug, PartialEq)]
 pub struct Row {
     pub date: Date,
+    pub is_pending: bool,
     /// Money that comes in is negative, as in an entry.
     pub amount: Amount,
     pub description: String,
@@ -89,17 +90,24 @@ impl Statement {
                 "CR" => -size,
                 _ => return Err(wrong.into()),
             };
-            if let Some(date) = row.date {
-                spent = spent + size;
-                rows.push(Row {
-                    date: day(&date)?,
-                    amount: size,
-                    description: row.description,
-                });
-            } else {
-                spent_pending = spent_pending + size;
-                pending += 1;
-            }
+            let is_pending = row.date.is_none();
+            let date = match row.date {
+                Some(date) => {
+                    spent = spent + size;
+                    day(&date)?
+                }
+                None => {
+                    spent_pending = spent_pending + size;
+                    pending += 1;
+                    day(&file.to)?
+                }
+            };
+            rows.push(Row {
+                date,
+                is_pending,
+                amount: size,
+                description: row.description,
+            });
         }
         let closing = amount(&file.closing)?;
         let booked = amount(&file.opening)? - spent;
@@ -114,17 +122,15 @@ impl Statement {
         Ok(Self {
             from: day(&file.from)?,
             to: day(&file.to)?,
-            closing: closing - held,
-            booked: booked - held,
+            balance: booked - spent_pending - held,
             rows,
             pending,
         })
     }
 
-    /// Whether the balance in the app is right. What is pending can be typed in already, or not.
-    /// Cents do not count.
+    /// Whether the balance in the app is right. Cents do not count.
     pub fn agrees_with(&self, balance: Amount) -> bool {
-        balance.whole() == self.closing.whole() || balance.whole() == self.booked.whole()
+        balance.whole() == self.balance.whole()
     }
 }
 
@@ -166,9 +172,14 @@ pub struct New {
     number: i64,
     /// The transaction for it, if somebody or something else recorded it already.
     pub entry: Option<Id>,
+    /// What was remembered while it was pending, now that it has a date.
+    was_pending: Option<i64>,
 }
 
 /// The rows since `after` that are not remembered. One transaction stands for one row only, those of the same day first.
+///
+/// A pending row is remembered as such, with "PEND" and the day when it was first seen instead of a date. When the bank
+/// gives it a date, maybe with another description, it keeps its transaction.
 pub fn new_rows(
     db: &Connection,
     account: Id,
@@ -179,9 +190,40 @@ pub fn new_rows(
         "SELECT EXISTS (SELECT 1 FROM app_bca_rows
          WHERE account_id = ? AND date = ? AND amount = ? AND description = ? AND number = ?)",
     )?;
+    let mut still_pending = db.prepare(
+        "SELECT rowid FROM app_bca_rows
+         WHERE account_id = ? AND date LIKE 'PEND %' AND amount = ? AND description = ? ORDER BY date",
+    )?;
+    let mut booked_now = db.prepare(
+        "SELECT rowid, entry_id FROM app_bca_rows
+         WHERE account_id = ?1 AND date LIKE 'PEND %' AND amount = ?2
+           AND julianday(?4) - julianday(substr(date, 6)) BETWEEN -?5 AND ?6
+         ORDER BY description != ?3, date",
+    )?;
     let mut new: Vec<New> = Vec::new();
+    // The records of pending rows that stand for a row of this statement.
+    let mut used = HashSet::new();
+    // Those that are still pending come first, so that no row with a date takes their record.
+    for row in statement.rows.iter().filter(|row| row.is_pending) {
+        let mut records = still_pending.query(params![account, row.amount, row.description])?;
+        let mut is_known = false;
+        while let Some(record) = records.next()? {
+            if used.insert(record.get::<_, i64>(0)?) {
+                is_known = true;
+                break;
+            }
+        }
+        if !is_known && row.date >= after {
+            new.push(New {
+                row: row.clone(),
+                number: 0,
+                entry: None,
+                was_pending: None,
+            });
+        }
+    }
     for (place, row) in statement.rows.iter().enumerate() {
-        if row.date < after {
+        if row.is_pending || row.date < after {
             continue;
         }
         let same = statement.rows.iter().take(place).filter(|one| *one == row);
@@ -191,13 +233,32 @@ pub fn new_rows(
             params![account, day, row.amount, row.description, number],
             |row| row.get(0),
         )?;
-        if !is_known {
-            new.push(New {
-                row: row.clone(),
-                number,
-                entry: None,
-            });
+        if is_known {
+            continue;
         }
+        let mut one = New {
+            row: row.clone(),
+            number,
+            entry: None,
+            was_pending: None,
+        };
+        let mut records = booked_now.query(params![
+            account,
+            row.amount,
+            row.description,
+            day,
+            NEARBY,
+            LONGEST_PENDING
+        ])?;
+        while let Some(record) = records.next()? {
+            let id = record.get(0)?;
+            if used.insert(id) {
+                one.was_pending = Some(id);
+                one.entry = Some(record.get(1)?);
+                break;
+            }
+        }
+        new.push(one);
     }
     let mut recorded = db.prepare(
         "SELECT e.id FROM entries e
@@ -206,7 +267,7 @@ pub fn new_rows(
            AND NOT EXISTS (SELECT 1 FROM app_bca_rows r WHERE r.entry_id = e.id)
          ORDER BY e.date, e.created_at, e.id",
     )?;
-    let mut taken = HashSet::new();
+    let mut taken: HashSet<Id> = new.iter().filter_map(|one| one.entry).collect();
     for days in 0..=NEARBY {
         for one in new.iter_mut().filter(|one| one.entry.is_none()) {
             let day = one.row.date.to_string();
@@ -226,17 +287,26 @@ pub fn new_rows(
 
 /// Never look at this row again.
 pub fn remember(db: &Connection, account: Id, new: &New, entry: Id) -> Result<()> {
+    if let Some(record) = new.was_pending {
+        db.execute("DELETE FROM app_bca_rows WHERE rowid = ?", [record])?;
+    }
+    let (date, amount, description) = (new.row.date, new.row.amount, &new.row.description);
+    let (date, number) = if new.row.is_pending {
+        let date = format!("PEND {date}");
+        let number = db.query_row(
+            "SELECT coalesce(max(number), 0) + 1 FROM app_bca_rows
+             WHERE account_id = ? AND date = ? AND amount = ? AND description = ?",
+            params![account, date, amount, description],
+            |row| row.get(0),
+        )?;
+        (date, number)
+    } else {
+        (date.to_string(), new.number)
+    };
     db.execute(
         "INSERT INTO app_bca_rows (account_id, date, amount, description, number, entry_id)
          VALUES (?, ?, ?, ?, ?, ?)",
-        params![
-            account,
-            new.row.date.to_string(),
-            new.row.amount,
-            new.row.description,
-            new.number,
-            entry
-        ],
+        params![account, date, amount, description, number, entry],
     )?;
     Ok(())
 }
@@ -259,10 +329,10 @@ mod tests {
         // With and without what is pending.
         for closing in ["73999.50", "74999.50"] {
             let statement = Statement::parse(&file(closing)).unwrap();
-            assert_eq!((statement.rows.len(), statement.pending), (2, 1));
-            assert_eq!(statement.booked.to_string(), "64999.5");
+            assert_eq!((statement.rows.len(), statement.pending), (3, 1));
+            assert_eq!(statement.balance.to_string(), "63999.5");
             assert_eq!(statement.rows[1].amount.to_string(), "-5000.0");
-            assert!(statement.agrees_with(statement.booked));
+            assert!(statement.agrees_with(statement.balance));
             assert!(!statement.agrees_with(Amount::ZERO));
         }
         let problem = |text: &str| Statement::parse(text).err().unwrap().to_string();

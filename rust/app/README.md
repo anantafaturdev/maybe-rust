@@ -69,7 +69,7 @@ The rules that are switched on in the app run afterwards. An email that no rule 
 
 - **Nothing twice:** the app remembers every row by its day, amount, direction and description, and how many look the same. So what you undo or delete stays away.
 - **Recorded already:** if the account has a transaction with the same amount and direction at most one day away, typed in or from the bot, that one stands for the row. Each stands for one row only. A transaction that you type in after its row was added is there twice, so delete one.
-- **Pending:** rows that the bank shows as `PEND` are left alone until they have a date.
+- **Pending:** rows that the bank shows as `PEND` are added right away, with the day of the statement. When the bank gives one a date within 7 days, it keeps its transaction, also if the description changed. One that the bank drops stays in the app, and the balances then differ.
 - **Categories:** the rules that are switched on run on what was added, and the AI is asked about the rest if there is one. Transfers between accounts are found as usual.
 - **Wrong numbers:** if the rows do not add up to the closing balance, nothing of the statement is added.
 

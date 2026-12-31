@@ -42,6 +42,9 @@ pub struct Rule {
     fields: Fields,
     #[serde(default)]
     amount: AmountStyle,
+    /// The email is about money that comes in, so the transaction amount is negative.
+    #[serde(default)]
+    incoming: bool,
     /// Splits the value of `name` into a name and an account number.
     split: Option<String>,
     /// A list of products, which is the `{value}` of the name if there is one.
@@ -132,6 +135,13 @@ impl Rules {
         }
         if rules.senders.is_empty() {
             return Err("the Gmail rules name no sender".into());
+        }
+        if rules
+            .rules
+            .iter()
+            .any(|rule| rule.incoming && rule.interest.is_some())
+        {
+            return Err("a Gmail rule cannot be both incoming and interest".into());
         }
         Ok(rules)
     }
@@ -459,7 +469,10 @@ impl Rule {
 
     /// The payment that the email is about, if it has all that is needed.
     pub fn payment(&self, mail: &Mail) -> Option<Payment> {
-        let (found, amount, date) = self.values(mail)?;
+        let (found, mut amount, date) = self.values(mail)?;
+        if self.incoming {
+            amount = -amount;
+        }
         let (value, number) = match &self.split {
             Some(mark) => {
                 let mut parts = found.split(mark.as_str()).map(str::trim);
@@ -748,6 +761,16 @@ mod tests {
                 None,
                 "75000.0",
                 "2026-12-12"
+            )
+        );
+        assert_eq!(
+            found(include_str!("../../tests/data/gmail/received.eml")),
+            expected(
+                "Transfer From Budi Santoso",
+                None,
+                None,
+                "-125000.0",
+                "2026-12-17"
             )
         );
         let shop = include_str!("../../tests/data/gmail/shop.eml");

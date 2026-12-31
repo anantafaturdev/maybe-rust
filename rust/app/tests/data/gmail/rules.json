@@ -18,6 +18,13 @@
       "overrides": [{ "number": "1234567890", "name": "Pay rent", "category": "Rent" }]
     },
     {
+      "source": "transfer_in",
+      "subject": "Money Received",
+      "fields": { "name": "Dari", "amount": "Jumlah", "date": "Tanggal & Waktu" },
+      "incoming": true,
+      "name": "Transfer from {value}"
+    },
+    {
       "source": "shop_card",
       "subject": "*payment has been confirmed*",
       "only_if": { "field": "Payment Method", "contains": "Credit/Debit Card" },

@@ -1,0 +1,11 @@
+Message-ID: <received@example.test>
+From: noreply@bank.example
+To: me@example.test
+Subject: Money Received
+Date: Thu, 17 Dec 2026 09:00:00 +0700
+Content-Type: text/plain; charset=utf-8
+
+Tanggal & Waktu: 17 Desember 2026, 09.00
+Dari: BUDI SANTOSO
+Ke: Main Wallet • 1234567890
+Jumlah: Rp125.000

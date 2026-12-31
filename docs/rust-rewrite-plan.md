@@ -78,7 +78,7 @@ Custom features, all in scope:
 
 | Feature | What it does |
 |---|---|
-| Gmail import | Every 15 minutes, reads payment emails over IMAP and creates transactions: QR payments, outgoing transfers, deposit interest and online shopping paid by card. Skips emails it already handled. Rules run first, then AI categorises what is left |
+| Gmail import | Every 15 minutes, reads payment emails over IMAP and creates transactions: QR payments, outgoing and incoming transfers, deposit interest and online shopping paid by card. Skips emails it already handled. Rules run first, then AI categorises what is left |
 | Bitcoin accounts | Stores an amount in BTC. The value in IDR is updated every hour |
 | ETF accounts | Stores a ticker and a number of shares. The value in IDR is updated every hour |
 | Order within a day | Transactions can be dragged into a different order within the same day, and the order is saved |

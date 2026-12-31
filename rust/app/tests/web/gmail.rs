@@ -17,11 +17,12 @@ const WALLET: &str = "
     INSERT INTO categories (family_id, name, created_at, updated_at)
     VALUES (unhex(printf('%032x', 1)), 'Transportation', '', '');";
 
-const EMAILS: [&str; 9] = [
+const EMAILS: [&str; 10] = [
     "qr",
     "parking",
     "transfer",
     "transfer_other",
+    "received",
     "opened",
     "matured",
     "unknown",
@@ -171,10 +172,13 @@ fn payments_in_emails_become_transactions_once() {
         );
     }
 
-    assert_eq!(noted(&server, "created"), 6);
+    assert_eq!(noted(&server, "created"), 7);
     assert_eq!(noted(&server, "skipped_unparsed"), 1);
-    assert_eq!(server.value("SELECT count(*) FROM gmail_messages"), 7);
-    assert_eq!(server.value("SELECT count(*) FROM entries"), 6);
+    assert_eq!(server.value("SELECT count(*) FROM gmail_messages"), 8);
+    assert_eq!(server.value("SELECT count(*) FROM entries"), 7);
+    let received =
+        "SELECT count(*) FROM entries WHERE name = 'Transfer From Budi Santoso' AND amount < 0";
+    assert_eq!(server.value(received), 1);
     // The one from before the date is left alone.
     let old = "SELECT count(*) FROM gmail_messages WHERE message_id LIKE '%old@%'";
     assert_eq!(server.value(old), 0);
@@ -199,8 +203,8 @@ fn payments_in_emails_become_transactions_once() {
     };
     assert!(read(&asked) >= EMAILS.len(), "{asked:?}");
     assert!(read(&again) <= 2, "{again:?}");
-    assert_eq!(server.value("SELECT count(*) FROM entries"), 5);
-    assert_eq!(server.value("SELECT count(*) FROM gmail_messages"), 7);
+    assert_eq!(server.value("SELECT count(*) FROM entries"), 6);
+    assert_eq!(server.value("SELECT count(*) FROM gmail_messages"), 8);
 }
 
 #[test]

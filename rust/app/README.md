@@ -53,7 +53,7 @@ Which emails mean what is in the file of rules. **It is personal, so keep it out
 - `account`: the account that transactions go to. `senders`: emails from these are read.
 - Each rule has the `subject` of its emails, where `*` is any text, and the labels in front of the name, amount and date in `fields`, such as `Amount: Rp20.000`.
 - `amount` is `indonesian` (`Rp1.234,50`) unless it is `digits`, where only the digits count.
-- Optional: `name`, `merchant`, `category` and `account` of the transaction, `only_if`, `split` for an account number after the name, `products` for a list of what was bought, `overrides` for a certain merchant or account number, and `interest` for a deposit that ran out, where only what is more than was put in counts as income.
+- Optional: `incoming` for an email about money that comes in, `name`, `merchant`, `category` and `account` of the transaction, `only_if`, `split` for an account number after the name, `products` for a list of what was bought, `overrides` for a certain merchant or account number, and `interest` for a deposit that ran out, where only what is more than was put in counts as income.
 
 The rules that are switched on in the app run afterwards. An email that no rule can read is noted and left alone.
 

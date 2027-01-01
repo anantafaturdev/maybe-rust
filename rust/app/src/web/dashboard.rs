@@ -24,7 +24,7 @@ use crate::model::cashflow::{Cashflow, Total};
 use crate::model::exchange_rate::Missing;
 use crate::model::family::Family;
 use crate::model::period::{self, Period};
-use crate::model::series::{Escaped, Series};
+use crate::model::series::{Escaped, Series, Trend};
 use crate::model::transaction::{self, Filter};
 use crate::money::{Amount, Currency};
 
@@ -41,6 +41,8 @@ struct Home<'a> {
     has_accounts: bool,
     net_worth: Series,
     period: Period,
+    /// The card about coins and funds, if the cost of any of them is known.
+    investments: Option<Investments>,
     spending: Spending,
     budget: Option<MonthBudget>,
     new_budget_path: String,
@@ -49,6 +51,87 @@ struct Home<'a> {
     categorize: Option<String>,
     recent: Vec<Row<'a>>,
     cashflow: Sankey,
+}
+
+/// What the coins and funds with a known cost are worth, compared with that.
+struct Investments {
+    currency: Currency,
+    total: Invested,
+    kinds: Vec<Invested>,
+}
+
+struct Invested {
+    name: &'static str,
+    /// The account, or the list of accounts if there are several.
+    path: String,
+    cost: Amount,
+    value: Amount,
+}
+
+impl Investments {
+    fn load(db: &Connection, accounts: &[Account], family: &Family) -> Result<Option<Self>> {
+        let mut kinds = Vec::new();
+        for (name, kind, tab) in [("Bitcoin", "Crypto", "wallets"), ("ETF", "Etf", "pluang")] {
+            let (mut ids, mut spent, mut value) = (Vec::new(), Amount::ZERO, Amount::ZERO);
+            for account in accounts.iter().filter(|account| account.kind.name == kind) {
+                if let Some(cost) = cost(db, account, family)? {
+                    ids.push(account.id);
+                    spent = spent + cost;
+                    value = value + account.balance;
+                }
+            }
+            // Nothing is there, and nothing was paid for it.
+            if spent.is_zero() && value.is_zero() {
+                continue;
+            }
+            let path = match ids[..] {
+                [id] => format!("/accounts/{id}?tab={tab}"),
+                _ => "/accounts".to_owned(),
+            };
+            kinds.push(Invested {
+                name,
+                path,
+                cost: spent,
+                value,
+            });
+        }
+        if kinds.is_empty() {
+            return Ok(None);
+        }
+        let total = Invested {
+            name: "Investments",
+            path: "/accounts".to_owned(),
+            cost: kinds.iter().map(|one| one.cost).sum(),
+            value: kinds.iter().map(|one| one.value).sum(),
+        };
+        // Only accounts in rupiah have a cost.
+        let currency = Currency::new(bitcoin::CURRENCY, &family.locale);
+        Ok(Some(Self {
+            currency,
+            total,
+            kinds,
+        }))
+    }
+
+    fn gain<'a>(&'a self, one: &Invested) -> Trend<'a> {
+        Trend::new(one.cost, one.value, &self.currency)
+    }
+
+    fn money(&self, amount: &Amount) -> String {
+        amount.round_to_whole().shown(&self.currency)
+    }
+}
+
+/// What an account that follows wallets or Pluang cost. Its balance is what it is worth.
+fn cost(db: &Connection, account: &Account, family: &Family) -> Result<Option<Amount>> {
+    if wallets::has_wallets(account) && bitcoin::is_active(db, account.id)? {
+        return Ok(Some(bitcoin::position(db, account.id, family)?.cost));
+    }
+    if pluang::has_pluang(account) && holdings::is_following(db, account.id)? {
+        let symbol = holdings::symbol(db, account)?;
+        return Ok(holdings::position(db, family, &symbol)?.map(|position| position.cost));
+    }
+    Ok(None)
 }
 
 /// What was spent from the 1st until today, and until the same day of last month.
@@ -170,6 +253,7 @@ pub fn home(request: &mut Request, current: &Current) -> Result<Response> {
             has_accounts: Account::any(db, family.id)?,
             net_worth: Series::load(db, &accounts, currency, &period, false)?,
             period,
+            investments: Investments::load(db, &accounts, family)?,
             spending: Spending::load(db, family, today)?,
             new_budget_path: format!("{budget_path}/edit"),
             budget: MonthBudget::load(db, family, today, budget_path)?,

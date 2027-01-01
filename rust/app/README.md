@@ -93,6 +93,8 @@ A Bitcoin account can follow wallets instead of an amount that is typed by hand.
 - **When:** once a week, because transactions are rare, and with "Check now". After a problem the next day, and every day while files from OKX are not there yet. Past prices are fetched every day. A `xpub` can stand for four kinds of addresses. "Check now" looks for all of them, the others only for those that were used.
 - **Privacy:** the key stays in the database, in plain text, and so in the backups. It cannot spend anything, but shows everything that the wallet does. The explorer is only asked about single addresses. A public one could guess that they belong together.
 
+Home has a card with the profit or loss of all Bitcoin and ETF accounts together, of those whose cost is known because they follow wallets or Pluang.
+
 ### OKX
 
 With a key for the API of OKX, a Bitcoin account can also follow the coins there. The button "Connect OKX" is then in the tab "Wallets", for the household of the person who signed up first.

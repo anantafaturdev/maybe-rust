@@ -259,6 +259,17 @@ fn an_account_follows_its_wallets() {
     assert!(small.contains("-0.1%"), "{small}");
     let all = browser.get("/accountable_sparklines/crypto").body;
     assert!(all.contains("-0.1%"), "{all}");
+    let home = browser.get("/").body;
+    let (_, card) = home.split_once("id=\"investments\"").expect("the card");
+    let card = card.split("</section>").next().unwrap();
+    assert!(
+        card.contains("-Rp1.600.000") && card.contains("Bitcoin") && !card.contains("ETF"),
+        "{card}"
+    );
+    assert!(
+        card.contains(&format!("href=\"{account}?tab=wallets\"")),
+        "{card}"
+    );
     let bought = format!("{account}/bitcoin/{}", txid(1));
     let wrong = browser.post(
         &bought,

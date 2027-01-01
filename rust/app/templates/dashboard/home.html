@@ -38,6 +38,25 @@
     </div>
   </section>
 
+  {% if let Some(investments) = investments %}
+  <section id="investments" class="bg-container rounded-xl shadow-border-xs p-4 space-y-2">
+    <h2 class="text-sm text-secondary font-medium">Investments</h2>
+    {% let total = investments.gain(investments.total) %}
+    <p class="flex flex-wrap items-baseline gap-x-2 font-medium" style="color: {{ total.color() }}"><span class="text-2xl break-all">{{ total.value() }}</span>{% if total.percent().is_some() %}<span class="text-sm">{{ total.percent_text() }}</span>{% endif %}</p>
+    <div class="flex flex-wrap gap-x-4 text-sm text-secondary"><p class="whitespace-nowrap">Value {{ investments.money(investments.total.value) }}</p><p class="whitespace-nowrap">Cost {{ investments.money(investments.total.cost) }}</p></div>
+    <div class="h-px bg-surface-inset"></div>
+    <div>
+      {% for one in investments.kinds %}
+      {% let gain = investments.gain(one) %}
+      <a class="flex flex-wrap justify-between items-center gap-x-4 py-1.5 text-sm rounded-md hover:bg-container-hover" href="{{ one.path }}">
+        <span class="text-primary font-medium">{{ one.name }}</span>
+        <span class="font-medium whitespace-nowrap" style="color: {{ gain.color() }}">{{ gain.value() }}{% if gain.percent().is_some() %} ({{ gain.percent_text() }}){% endif %}</span>
+      </a>
+      {% endfor %}
+    </div>
+  </section>
+  {% endif %}
+
   {% include "dashboard/month.html" %}
 
   <section>

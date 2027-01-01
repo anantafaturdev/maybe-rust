@@ -186,6 +186,8 @@ fn an_etf_account_follows_pluang() {
     for secret in ["token-of-pluang-", "hidden-secret"] {
         assert!(!page.contains(secret), "{secret}");
     }
+    // Nothing is known about its cost until it follows.
+    assert!(!browser.get("/").body.contains("id=\"investments\""));
     // Nothing changes until somebody says so.
     assert_eq!(server.value(SHARES), 5_000_000);
 
@@ -216,6 +218,13 @@ fn an_etf_account_follows_pluang() {
     ] {
         let small = browser.get(&path).body;
         assert!(small.contains("200.5%"), "{small}");
+    }
+
+    let home = browser.get("/").body;
+    let (_, card) = home.split_once("id=\"investments\"").expect("the card");
+    let card = card.split("</section>").next().unwrap();
+    for text in ["ETF", "200.5%", "Cost Rp4.800.000", "Value Rp14.424.000"] {
+        assert!(card.contains(text), "{text}: {card}");
     }
 
     let page = browser.get(&tab).body;

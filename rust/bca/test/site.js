@@ -44,10 +44,10 @@ async function site({ page = statement(), form = true } = {}) {
             <input type="hidden" name="value(r1)" value="1">
             <select name="value(D1)"><option value="0">account</option></select>
             <select name="value(startDt)">${options(31)}</select><select name="value(startMt)">${options(12)}</select>
-            <select name="value(startYr)"><option value="2027" selected>2027</option></select>
+            <select name="value(startYr)"><option value="2026">2026</option><option value="2027" selected>2027</option></select>
             <!--<select name="thn1"><option value="1999">1999</option></select>-->
             <select name="value(endDt)">${options(31)}</select><select name="value(endMt)">${options(12)}</select>
-            <select name="value(endYr)"><option value="2027" selected>2027</option></select>
+            <select name="value(endYr)"><option value="2026">2026</option><option value="2027" selected>2027</option></select>
             <input type="submit" value="Lihat Mutasi Rekening"></form>`
         : '<p>No dates here</p>';
       const pages = {

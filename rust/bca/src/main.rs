@@ -528,6 +528,22 @@ fn statement_form_fields(html: &str, from: NaiveDate, to: NaiveDate) -> Result<V
             fields.push((name.to_string(), value));
         }
     }
+    // Without the years, the site takes the current one for both, and refuses a week that starts in December.
+    for (name, wanted) in [("value(startYr)", from.year()), ("value(endYr)", to.year())] {
+        let Some((_, inner)) = selects.iter().find(|(tag, _)| attr(tag, "name").as_deref() == Some(name)) else {
+            continue;
+        };
+        let value = select_options(inner)
+            .into_iter()
+            .find(|option| option.value.trim().parse::<i32>().ok() == Some(wanted))
+            .map(|option| option.value)
+            .ok_or_else(|| "the site is unfamiliar: the year of the statement cannot be chosen".to_string())?;
+        if let Some(field) = fields.iter_mut().find(|(field_name, _)| field_name == name) {
+            field.1 = value;
+        } else {
+            fields.push((name.to_string(), value));
+        }
+    }
     Ok(fields)
 }
 
@@ -1159,7 +1175,11 @@ fn balance(rows: &[Vec<Vec<String>>], opening: bool) -> Result<i64, Problem> {
         if let Some(after) = rest.strip_prefix(':') {
             rest = after.trim_start();
         }
-        let value = cents(rest).ok_or("a balance on the statement page cannot be read")?;
+        let value = cents(rest).ok_or_else(|| {
+            // The shape of what is there, without the numbers, to see what changed.
+            let shape: String = rest.chars().map(|c| if c.is_ascii_digit() { '#' } else { c }).take(60).collect();
+            format!("a balance on the statement page cannot be read: {} is \"{shape}\"", prefix)
+        })?;
         if !found.contains(&value) {
             found.push(value);
         }
@@ -1172,8 +1192,13 @@ fn balance(rows: &[Vec<Vec<String>>], opening: bool) -> Result<i64, Problem> {
 
 fn parse_statement(html: &str, from: NaiveDate, to: NaiveDate) -> Result<Statement, Problem> {
     let rows = extract_table_rows(html);
-    let opening = balance(&rows, true)?;
     let closing = balance(&rows, false)?;
+    // A week without transactions has no opening balance, only the closing one.
+    let is_quiet = rows.iter().any(|row| row.iter().flatten().any(|line| line.trim().eq_ignore_ascii_case("TIDAK ADA TRANSAKSI")));
+    let opening = match balance(&rows, true) {
+        Err(_) if is_quiet => closing,
+        opening => opening?,
+    };
     let strange = "the statement page is unfamiliar: a row has not all of a day, a description, one amount and DB or CR";
 
     let mut transactions: Vec<(Option<String>, i64, String, String)> = Vec::new();
@@ -1240,6 +1265,10 @@ fn parse_statement(html: &str, from: NaiveDate, to: NaiveDate) -> Result<Stateme
         }
         Some(sum)
     };
+    // Rows on a page that says there are none would make the opening balance a guess.
+    if is_quiet && !transactions.is_empty() {
+        return Err("the statement page is unfamiliar: it has rows but says there are none".into());
+    }
     let adds_up = after(false) == Some(closing) || after(true) == Some(closing);
     if !adds_up {
         return Err("the rows of the statement do not add up to its closing balance".into());
@@ -1278,6 +1307,20 @@ mod tests {
   <table><tr><td>SALDO AWAL</td><td>:</td><td>Rp. 100,000.00</td></tr><tr><td>SALDO AKHIR</td><td>:</td><td>{closing}</td></tr></table>
 </td></tr></table>"#
         )
+    }
+
+    #[test]
+    fn a_week_without_transactions_has_no_opening_balance() {
+        let page = |note: &str, rows: &str| {
+            fake_statement(rows, "1,000.00").replace("Rp. 100,000.00", "").replace("<table><tr><td>TGL.", &format!("<table><tr><td>{note}</td></tr></table><table><tr><td>TGL."))
+        };
+        let parse = |html: String| parse_statement(&html, date(2026, 12, 28), date(2027, 1, 3));
+        let quiet = parse(page("TIDAK ADA TRANSAKSI", "")).unwrap();
+        assert_eq!((quiet.opening.as_str(), quiet.closing.as_str(), quiet.rows.len()), ("1000.00", "1000.00", 0));
+        // Any other page without an opening balance is still refused, and so are rows on a page that has none.
+        assert!(parse(page("TANGGAL AWAL LEBIH BESAR DARI TANGGAL AKHIR", "")).is_err());
+        let row = "<tr><td>PEND</td><td>A</td><td>5.00</td><td>DB</td></tr>";
+        assert!(parse(page("TIDAK ADA TRANSAKSI", row)).is_err());
     }
 
     #[test]
@@ -1340,7 +1383,7 @@ mod tests {
             <select name="value(D1)"><option value="0">account</option></select>
             <select name="value(startDt)"><option value="01">1</option><option value="28" selected>28</option></select>
             <select name="value(startMt)"><option value="12" selected>12</option></select>
-            <select name="value(startYr)"><option value="2027" selected>2027</option></select>
+            <select name="value(startYr)"><option value="2026">2026</option><option value="2027" selected>2027</option></select>
             <!--<select name="thn1"><option value="1999" selected>1999</option></select>-->
             <select name="value(endDt)"><option value="03" selected>3</option></select>
             <select name="value(endMt)"><option value="01" selected>1</option></select>
@@ -1354,7 +1397,7 @@ mod tests {
             ("value(D1)", "0"),
             ("value(startDt)", "28"),
             ("value(startMt)", "12"),
-            ("value(startYr)", "2027"),
+            ("value(startYr)", "2026"),
             ("value(endDt)", "03"),
             ("value(endMt)", "01"),
             ("value(endYr)", "2027"),

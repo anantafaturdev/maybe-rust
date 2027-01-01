@@ -218,6 +218,9 @@ fn an_etf_account_follows_pluang() {
         assert!(small.contains("200.5%"), "{small}");
     }
 
+    let page = browser.get(&tab).body;
+    assert!(page.contains("Transactions checked ") && page.contains("Price updated "));
+
     // The next reading has the next token, and the same trades are not kept twice.
     browser.post(&format!("{account}/pluang/read"), &[]);
     wait_for(&server, "Pluang is read again", JOBS, 0);

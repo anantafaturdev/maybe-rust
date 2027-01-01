@@ -12,7 +12,7 @@ use crate::id::Id;
 use crate::model::account::Account;
 use crate::model::family::Family;
 use crate::model::pluang::{self, Event, Link, Position};
-use crate::model::{bitcoin, job, period};
+use crate::model::{bitcoin, job, valuation};
 use crate::money::{Amount, Currency};
 use crate::pluang::{self as client, Failure};
 
@@ -34,6 +34,8 @@ pub struct Panel {
     pub position: Option<Position>,
     pub is_following: bool,
     is_reading: bool,
+    /// When the price behind the value was looked up.
+    price_at: Option<i64>,
     /// The shares that the account counts with now.
     stored: String,
     balance: Amount,
@@ -53,6 +55,10 @@ impl Panel {
             position: pluang::position(db, family, &symbol)?,
             is_following: pluang::is_following(db, account.id)?,
             is_reading: job::is_waiting(db, family.id, &format!(r#"["{}"]"#, pluang_job::KIND))?,
+            price_at: match pluang::is_following(db, account.id)? {
+                true => valuation::price_time(db, account.id)?,
+                false => None,
+            },
             stored: details.get("shares").to_owned(),
             balance: account.balance,
             symbol,
@@ -81,14 +87,12 @@ impl Panel {
         crate::model::series::Trend::new(position.cost, self.balance, &self.currency)
     }
 
-    fn read_at(&self, link: &Link) -> String {
-        let time = link
-            .read_at
-            .and_then(|at| jiff::Timestamp::from_second(at).ok());
-        time.map_or(String::new(), |time| {
-            let day = period::day_of(time, self.timezone.as_deref());
-            format!("Checked {}", ui::long_date(day))
-        })
+    fn transactions_checked(&self, link: &Link) -> Option<String> {
+        ui::moment(link.read_at?, self.timezone.as_deref())
+    }
+
+    fn price_updated(&self) -> Option<String> {
+        ui::moment(self.price_at?, self.timezone.as_deref())
     }
 
     fn day(&self, event: &Event) -> String {

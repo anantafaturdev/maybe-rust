@@ -22,7 +22,7 @@
   {% if is_reading %}<p class="flex items-center gap-2 text-sm text-secondary">{{ crate::web::ui::icon("loader-circle", "w-4 h-4 fg-gray animate-spin") }}Reading Pluang.</p>{% endif %}
   <div class="bg-container shadow-border-xs rounded-xl p-4 space-y-2 text-sm">
     <div class="flex flex-wrap items-center justify-between gap-2">
-      <div><h3 class="font-medium text-primary">Pluang</h3><p class="text-secondary">{{ self.read_at(link) }}</p></div>
+      <div><h3 class="font-medium text-primary">Pluang</h3>{% if position.is_none() %}{% if let Some(time) = self.transactions_checked(link) %}<p class="text-secondary">Transactions checked {{ time }}</p>{% endif %}{% endif %}</div>
       <div class="flex flex-wrap items-center gap-2">
         <form method="post" action="/accounts/{{ self.account }}/pluang/read"><button class="rounded-lg px-3 py-2 text-sm font-medium text-primary border border-secondary whitespace-nowrap">Check now</button></form>
         {% if link.is_signed_out %}<form method="post" action="/accounts/{{ self.account }}/pluang/connect"><button class="rounded-lg px-3 py-2 text-sm font-medium text-primary border border-secondary whitespace-nowrap">Sign in again</button></form>{% endif %}
@@ -44,6 +44,10 @@
     </div>
     {% endif %}
   </div>
+  <p class="flex flex-wrap gap-x-3 text-xs text-secondary" data-testid="checked">
+    {% if let Some(time) = self.transactions_checked(link) %}<span>Transactions checked {{ time }}</span>{% endif %}
+    {% if let Some(time) = self.price_updated() %}<span>Price updated {{ time }}</span>{% endif %}
+  </p>
   {% if position.unexplained > 0 %}<p class="text-sm text-warning">No trade explains {{ self.shares(position.unexplained) }} shares, so their cost is estimated.</p>{% endif %}
   {% if !position.realised.is_zero() %}<p class="text-sm text-secondary">Profit or loss on shares that you sold: {{ self.money(position.realised) }}.</p>{% endif %}
   {% if !is_following %}

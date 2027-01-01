@@ -16,7 +16,7 @@ use crate::id::Id;
 use crate::model::account::Account;
 use crate::model::bitcoin::{self, Event, Kind, Other, Position, Wallet};
 use crate::model::family::Family;
-use crate::model::{job, okx, period};
+use crate::model::{job, okx, period, valuation};
 use crate::money::{Amount, Currency};
 
 const BREADCRUMBS: &[&str] = &["Home", "Accounts"];
@@ -46,6 +46,8 @@ pub struct Panel {
     offers_okx: bool,
     /// Files with older trades that OKX still has to make.
     missing_files: i64,
+    /// When the price behind the profit or loss was looked up.
+    price_at: Option<i64>,
 }
 
 impl Panel {
@@ -72,7 +74,30 @@ impl Panel {
             position,
             offers_okx: has_okx && okx::is_offered(db, family.id)?,
             missing_files: okx::missing_files(db, account.id)?,
+            // Before the account follows its wallets, the price is the one of a past day.
+            price_at: match is_active {
+                true => valuation::price_time(db, account.id)?,
+                false => None,
+            },
         })
+    }
+
+    /// When the transactions of all wallets were read: the one that was read the longest ago.
+    fn transactions_checked(&self) -> Option<String> {
+        let oldest = self
+            .wallets
+            .iter()
+            .filter_map(|wallet| wallet.read_at)
+            .min()?;
+        ui::moment(oldest, self.timezone.as_deref())
+    }
+
+    fn price_updated(&self) -> Option<String> {
+        ui::moment(self.price_at?, self.timezone.as_deref())
+    }
+
+    fn has_problem(&self) -> bool {
+        self.wallets.iter().any(|wallet| wallet.problem.is_some())
     }
 
     fn was_read(&self) -> bool {

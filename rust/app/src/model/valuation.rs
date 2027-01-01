@@ -140,6 +140,21 @@ pub fn change(db: &Connection, entry: Id, date: Date, balance: Amount) -> Result
     Ok(())
 }
 
+/// Notes that the price behind the value of an account was just looked up, also if it is the same as before.
+pub fn save_price_time(db: &Connection, account: Id, at: i64) -> Result<()> {
+    db.execute(
+        "INSERT INTO app_price_times (account_id, at) VALUES (?1, ?2)
+         ON CONFLICT (account_id) DO UPDATE SET at = excluded.at",
+        params![account, at],
+    )?;
+    Ok(())
+}
+
+pub fn price_time(db: &Connection, account: Id) -> Result<Option<i64>> {
+    let sql = "SELECT at FROM app_price_times WHERE account_id = ?";
+    Ok(db.query_row(sql, [account], |row| row.get(0)).optional()?)
+}
+
 /// Why an account cannot have a balance update on this day. `entry` is the one that is being changed.
 pub fn problem(
     db: &Connection,

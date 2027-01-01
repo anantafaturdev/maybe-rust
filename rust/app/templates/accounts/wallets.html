@@ -21,6 +21,11 @@
       {% else %}<p class="text-lg font-medium text-primary">Unknown</p>{% endif %}
     </div>
   </div>
+  <p class="flex flex-wrap gap-x-3 text-xs text-secondary" data-testid="checked">
+    {% if let Some(time) = self.transactions_checked() %}<span>Transactions checked {{ time }}</span>{% endif %}
+    {% if let Some(time) = self.price_updated() %}<span>Price updated {{ time }}</span>{% endif %}
+  </p>
+  {% if self.has_problem() %}<p class="text-sm text-warning">The last check had a problem. Press Check now to try again.</p>{% endif %}
   <p class="text-sm text-secondary">Costs marked as estimated use the price of the day on which the coins arrived.{% if position.away > 0 %} {{ self.coins(position.away) }} of this is in wallets that are not in the list.{% endif %}{% if !position.realised.is_zero() %} Profit or loss on coins that you sold or spent: {{ self.money(position.realised) }}.{% endif %}</p>
   {% if position.lacks_prices %}<p class="text-sm text-warning">Some past prices are missing, so the cost is too low. Check again later.</p>{% endif %}
   {% if !is_active %}

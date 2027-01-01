@@ -235,6 +235,21 @@ fn an_account_follows_its_wallets() {
     assert_eq!(on("2025-01-11"), 1_600_000_000);
     assert_eq!(on("2025-03-01"), 1_598_400_000);
 
+    // Both times are told, because they are not the same.
+    browser.post(&format!("{account}/sync"), &[]);
+    server.execute(
+        "INSERT INTO app_jobs (kind, run_at, created_at) VALUES ('bitcoin_prices', '2000-01-01', '2000-01-01')",
+    );
+    browser.post(&format!("{account}/sync"), &[]);
+    wait_for(
+        &server,
+        "the price is looked up",
+        "SELECT count(*) FROM app_price_times",
+        1,
+    );
+    let page = browser.get(&tab).body;
+    assert!(page.contains("Transactions checked ") && page.contains("Price updated "));
+
     // It costs what was paid, so only the fee is lost.
     let profit = format!("{account}?chart_view=profit");
     let page = browser.get(&profit).body;

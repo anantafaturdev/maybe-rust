@@ -294,3 +294,9 @@ CREATE TABLE IF NOT EXISTS app_insights (
   created_at TEXT NOT NULL,
   PRIMARY KEY (family_id, facts)
 ) STRICT;
+
+-- When the price behind the value of a coin or fund account was looked up the last time, in seconds since 1970.
+CREATE TABLE IF NOT EXISTS app_price_times (
+  account_id BLOB NOT NULL PRIMARY KEY REFERENCES accounts (id) ON DELETE CASCADE,
+  at INTEGER NOT NULL
+) STRICT;

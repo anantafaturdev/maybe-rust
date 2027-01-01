@@ -3,6 +3,7 @@
 use rusqlite::Connection;
 
 use super::App;
+use crate::clock;
 use crate::db::Pool;
 use crate::error::Result;
 use crate::id::Id;
@@ -85,6 +86,8 @@ fn revalue(
                 valuation::set_current(db, &account, value, family.today())?;
             }
             sync::update_and_match(db, account.id, &family)?;
+            let now = i64::try_from(clock::unix(clock::now())).unwrap_or(i64::MAX);
+            valuation::save_price_time(db, account.id, now)?;
             Ok(is_new)
         })?;
         if is_new && !changed.contains(&family_id) {

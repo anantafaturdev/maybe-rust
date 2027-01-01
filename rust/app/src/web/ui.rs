@@ -1,5 +1,8 @@
 //! What templates use: the data for the layout, and small pieces of HTML.
 
+use crate::model::period;
+use jiff::Timestamp;
+use jiff::tz::TimeZone;
 use std::borrow::Borrow;
 use std::sync::LazyLock;
 
@@ -74,6 +77,18 @@ pub fn short_date(date: Date, today: Date) -> String {
         false => "%a, %b %-d, %Y",
     };
     date.strftime(format).to_string()
+}
+
+/// Such as "2 Jan, 14:00" where the household is, with the year if it is not this one.
+pub fn moment(at: i64, timezone: Option<&str>) -> Option<String> {
+    let time = Timestamp::from_second(at).ok()?;
+    let zone = timezone.and_then(|name| TimeZone::get(name).ok());
+    let time = zone.unwrap_or(TimeZone::UTC).to_datetime(time);
+    let format = match time.date().year() == period::today(timezone).year() {
+        true => "%-d %b, %H:%M",
+        false => "%-d %b %Y, %H:%M",
+    };
+    Some(time.strftime(format).to_string())
 }
 
 pub const PAGE_SIZES: [usize; 4] = [10, 20, 30, 50];

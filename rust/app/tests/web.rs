@@ -15,6 +15,8 @@ mod bills;
 mod chats;
 #[path = "web/gmail.rs"]
 mod gmail;
+#[path = "web/health.rs"]
+mod health;
 #[path = "web/home.rs"]
 mod home;
 #[path = "web/leftovers.rs"]

@@ -467,6 +467,15 @@ impl Rule {
         Some((name, amount, date))
     }
 
+    /// Whether the email is one that this rule takes, as far as can be said: not if `only_if` rules it out.
+    pub fn is_wanted(&self, mail: &Mail) -> bool {
+        self.only_if.as_ref().is_none_or(|condition| {
+            let value = field(&mail.body, &condition.field);
+            let wanted = condition.contains.to_lowercase();
+            value.is_none_or(|value| value.to_lowercase().contains(&wanted))
+        })
+    }
+
     /// The payment that the email is about, if it has all that is needed.
     pub fn payment(&self, mail: &Mail) -> Option<Payment> {
         let (found, mut amount, date) = self.values(mail)?;

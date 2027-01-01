@@ -6,7 +6,7 @@ use std::path::{Path, PathBuf};
 
 use rusqlite::Connection;
 
-use super::App;
+use super::{App, health_job};
 use crate::error::{Error, Result};
 use crate::id::Id;
 use crate::model::account::Account;
@@ -16,7 +16,7 @@ use crate::model::telegram_tools::{self as tools, MAX_REPLY};
 use crate::model::transaction::{self, Changes};
 use crate::model::transfer::{self, Side};
 use crate::model::user::User;
-use crate::model::{entry, gmail, sync, telegram};
+use crate::model::{entry, gmail, health, sync, telegram};
 use crate::money::{Amount, Currency};
 
 /// Where the money of a cash machine goes.
@@ -32,7 +32,14 @@ pub fn run(app: &App) -> Result<()> {
     for (place, path) in files.iter().enumerate() {
         // The balance in the app is the one of now, so only the newest statement can be compared with it.
         let is_newest = place + 1 == files.len();
-        if let Err(error) = import(app, path, is_newest) {
+        let done = import(app, path, is_newest);
+        let now = health_job::now();
+        let problem = done.as_ref().err().map(ToString::to_string);
+        let worked_at = problem.is_none().then_some(now);
+        let name = health_job::BCA.name;
+        app.db
+            .write(|db| health::note(db, name, worked_at, problem.as_deref(), now))?;
+        if let Err(error) = done {
             eprintln!("BCA import: {error}");
             let text = format!("BCA sync failed: {error}");
             // If not even this can be saved, the file stays and is tried again.

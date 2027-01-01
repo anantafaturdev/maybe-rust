@@ -13,6 +13,7 @@ use super::bill_job;
 use super::chat_job;
 use super::enrich_job;
 use super::gmail_job;
+use super::health_job;
 use super::prices_job;
 use super::{pluang_job, wallets_job};
 use crate::clock;
@@ -24,7 +25,7 @@ use crate::model::job::{self, Job, Schedule};
 use crate::model::{deleted, rule, sync, syncs};
 
 /// The times of `config/schedule.yml` of the Rails app.
-const SCHEDULES: [Schedule; 8] = [
+const SCHEDULES: [Schedule; 9] = [
     Schedule {
         kind: "clean_syncs",
         every: 3600,
@@ -69,6 +70,12 @@ const SCHEDULES: [Schedule; 8] = [
         kind: "bill_reminders",
         every: 900,
         offset: 450,
+    },
+    // Last, so that the imports have their turn first after a pause.
+    Schedule {
+        kind: health_job::KIND,
+        every: 900,
+        offset: 600,
     },
 ];
 
@@ -171,6 +178,7 @@ fn run(app: &App, next: &Job) -> Result<()> {
         "gmail_import" => gmail_job::run(app),
         "bca_import" => bca_job::run(app),
         "bill_reminders" => bill_job::run(app),
+        health_job::KIND => health_job::run(app),
         "auto_categorize" => enrich_job::run(app, next, Subject::Categories),
         "auto_detect_merchants" => enrich_job::run(app, next, Subject::Merchants),
         job::CHAT => chat_job::run(app, next),

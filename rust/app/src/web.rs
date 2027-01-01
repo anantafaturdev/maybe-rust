@@ -17,6 +17,7 @@ mod dashboard;
 mod enrich_job;
 mod files;
 mod gmail_job;
+mod health_job;
 mod insight;
 mod invitations;
 mod layout;

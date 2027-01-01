@@ -115,6 +115,19 @@ An ETF account can follow the shares of the United States at Pluang, in the tab 
 - **History:** as for Bitcoin wallets.
 - `PLUANG_MCP_URL` is `https://mcp.pluang.com` unless set.
 
+### When an import stops
+
+With the Telegram bot, the app looks every 15 minutes whether the imports still work. It says once that one is broken, and once that it works again. Working means that a run ended well, also if it found nothing new.
+
+| Import | Broken if it has not worked for |
+|---|---|
+| Gmail | 1 hour |
+| BCA | 25 hours |
+| Pluang | 49 hours. A sign-out is told right away |
+| Bitcoin wallets and OKX | 9 days, or if checks keep failing for 2 days |
+
+It also says right away when a rule takes the subject of an email but cannot read the rest, because then a payment is missing.
+
 ### AI
 
 With an AI service, people can ask questions about their data in a chat, and rules can set categories and merchants. Each person has to switch the chat on first. Any service that speaks like OpenAI works.

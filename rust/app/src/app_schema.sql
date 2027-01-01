@@ -300,3 +300,12 @@ CREATE TABLE IF NOT EXISTS app_price_times (
   account_id BLOB NOT NULL PRIMARY KEY REFERENCES accounts (id) ON DELETE CASCADE,
   at INTEGER NOT NULL
 ) STRICT;
+
+-- Whether each import still works. Times are in seconds since 1970.
+CREATE TABLE IF NOT EXISTS app_imports (
+  name TEXT NOT NULL PRIMARY KEY,
+  worked_at INTEGER NOT NULL,
+  failing_since INTEGER,
+  problem TEXT,
+  is_told INTEGER NOT NULL DEFAULT 0
+) STRICT;

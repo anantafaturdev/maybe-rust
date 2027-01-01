@@ -98,7 +98,7 @@ fn server(name: &str, is_dry_run: bool) -> (Server, Receiver<String>) {
     server_with(name, is_dry_run, Vec::new())
 }
 
-fn server_with(
+pub(super) fn server_with(
     name: &str,
     is_dry_run: bool,
     more: Vec<(&'static str, String)>,
@@ -123,7 +123,7 @@ fn server_with(
 }
 
 /// Runs the import now rather than at the next quarter of an hour, and gives back what was asked of the mailbox.
-fn import(server: &mut Server, commands: &Receiver<String>) -> Vec<String> {
+pub(super) fn import(server: &mut Server, commands: &Receiver<String>) -> Vec<String> {
     server.stop();
     server.execute(
         "INSERT INTO app_jobs (kind, dedupe, payload, status, attempts, run_at, created_at)

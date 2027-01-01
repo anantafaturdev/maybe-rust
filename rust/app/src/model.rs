@@ -25,6 +25,7 @@ pub mod exchange_rate;
 pub mod expense;
 pub mod family;
 pub mod gmail;
+pub mod health;
 pub mod holding;
 pub mod household;
 pub mod insight;

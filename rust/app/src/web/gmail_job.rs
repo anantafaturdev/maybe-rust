@@ -5,7 +5,7 @@ use std::fs;
 
 use jiff::Timestamp;
 
-use super::App;
+use super::{App, health_job};
 use crate::clock;
 use crate::config::Gmail;
 use crate::error::{Error, Result};
@@ -13,6 +13,7 @@ use crate::id::Id;
 use crate::imap::Mailbox;
 use crate::model::family::Family;
 use crate::model::gmail::{self, Mail, Payment, Rules};
+use crate::model::health;
 use crate::money::Amount;
 
 /// What the emails of one run added.
@@ -34,6 +35,17 @@ struct Run<'a> {
 }
 
 pub fn run(app: &App) -> Result<()> {
+    let done = import(app);
+    let now = health_job::now();
+    let problem = done.as_ref().err().map(ToString::to_string);
+    let worked_at = problem.is_none().then_some(now);
+    let name = health_job::GMAIL.name;
+    app.db
+        .write(|db| health::note(db, name, worked_at, problem.as_deref(), now))?;
+    done
+}
+
+fn import(app: &App) -> Result<()> {
     let Some(settings) = &app.config.gmail else {
         return Ok(());
     };
@@ -66,6 +78,18 @@ pub fn run(app: &App) -> Result<()> {
     // Also what was added before something failed needs its rules and balances.
     finish(app, &added)?;
     done
+}
+
+/// What is said about a payment that was not added.
+fn missing(mail: &Mail, why: &str) -> String {
+    let subject = gmail::shorten(&mail.subject, 100);
+    let day = mail
+        .sent
+        .map(|(_, day)| format!(" of {}", day.strftime("%-d %b")));
+    let day = day.unwrap_or_default();
+    format!(
+        "⚠️ The email \"{subject}\"{day} {why}, so no transaction was added. Please add it yourself."
+    )
 }
 
 /// `OR FROM "a" FROM "b"` for any number of senders.
@@ -137,7 +161,12 @@ impl Run<'_> {
             .map(|(payment, deposit)| (rule, payment, deposit))
         });
         let Some((rule, mut payment, deposit)) = found else {
-            return self.note(mail, "skipped_unparsed", None, &BTreeMap::new());
+            // Most emails that no rule takes are about something else. One that a rule does take is a payment.
+            let rule = self.rules.rule_for(&mail.subject);
+            let warning = rule
+                .is_some_and(|rule| rule.is_wanted(mail))
+                .then(|| missing(mail, "could not be read"));
+            return self.note(mail, "skipped_unparsed", None, &BTreeMap::new(), warning);
         };
         let (family, account) = match &payment.account {
             Some(name) => match self.app.db.read(|db| gmail::account_named(db, name))? {
@@ -176,7 +205,9 @@ impl Run<'_> {
                 .filter(|(_, interest)| *interest > Amount::ZERO);
             let Some((principal, interest)) = interest else {
                 eprintln!("Gmail import: the opening of a deposit is missing, so it needs a look");
-                return self.note(mail, "needs_review", Some(&payment), &more);
+                let why = "pays out a deposit, but the email about opening it was not found";
+                let warning = Some(missing(mail, why));
+                return self.note(mail, "needs_review", Some(&payment), &more, warning);
             };
             more.insert("maturity_amount", payment.amount.to_string());
             more.insert("principal", principal.to_string());
@@ -203,20 +234,26 @@ impl Run<'_> {
         Ok(())
     }
 
-    /// Notes an email that adds nothing, unless this is a dry run.
+    /// Notes an email that adds nothing, and says so if something is missing now, unless this is a dry run.
     fn note(
         &self,
         mail: &Mail,
         status: &str,
         payment: Option<&Payment>,
         more: &BTreeMap<&str, String>,
+        warning: Option<String>,
     ) -> Result<()> {
         if self.settings.is_dry_run {
             return Ok(());
         }
-        self.app
-            .db
-            .write(|db| gmail::record(db, mail, status, None, payment, more))
+        // Together, so that it is said exactly once.
+        self.app.db.write(|db| {
+            gmail::record(db, mail, status, None, payment, more)?;
+            match &warning {
+                Some(text) => health_job::tell(db, self.app, text),
+                None => Ok(()),
+            }
+        })
     }
 }
 

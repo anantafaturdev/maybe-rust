@@ -1,14 +1,13 @@
 # BCA statement reader
 
-Signs in to the mobile site of BCA, reads the statement of the last 7 days, and leaves one JSON file for the app, which [adds what is new](../app/README.md#bca-statements). A small Chromium signs in once and hands the session cookies to the Rust reader `bca_fetch`, which fetches and checks the statement; both run in one container that starts, does this once and ends. It only reads: it never opens a page for payments.
+Signs in to the mobile site of BCA, reads the statement of the last 7 days, and leaves one JSON file for the app, which [adds what is new](../app/README.md#bca-statements). [Blood Browser](https://github.com/context-dot-dev/blood-browser), driven by Playwright, signs in once and hands the session cookies to the Rust reader `bca_fetch`, which fetches and checks the statement; both run in one container that starts, does this once and ends. It only reads: it never opens a page for payments.
 
 ## Set up
 
-1. Build the image. The base is the image of the browser tests, because it has Playwright and only the small Chromium. The `Dockerfile` says how to use the official image instead.
+1. Build the image. The browser comes from a fixed version of its own image.
 
    ```sh
    cargo build --release
-   docker build -t maybe-e2e ../e2e   # once
    docker build -t maybe-bca .
    ```
 

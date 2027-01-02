@@ -17,7 +17,7 @@ WORK="$(mktemp -d)"
 export VOLUME="maybe-reference-bca-$$" STATE="$WORK/state" ENV_FILE="$WORK/login" IMAGE="$IMAGE-test" NAME="maybe-reference-bca-$$"
 trap 'docker volume rm -f "$VOLUME" >/dev/null; rm -rf "$WORK"' EXIT
 
-docker build -q -t maybe-reference-bca ${BASE:+--build-arg BASE="$BASE"} . >/dev/null
+docker build -q -t maybe-reference-bca . >/dev/null
 mkdir "$WORK/context"
 cp -R test "$WORK/context/test"
 printf 'FROM maybe-reference-bca\nCOPY test /bca/test\nENTRYPOINT ["node", "/bca/test/entry.js"]\n' >"$WORK/context/Dockerfile"

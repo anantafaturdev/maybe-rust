@@ -3,10 +3,10 @@
 ## Status
 
 Complete and deployed. The cron path `/root/production/maybe-rust/rust/bca/run.sh`
-uses the hybrid Playwright + Rust reader:
+uses the hybrid browser + Rust reader:
 
-- `session.cjs` signs in with the small Chromium (BCA's login form needs fields
-  added by its page scripts), saves the private session cookies and closes the
+- `session.cjs` signs in with Blood Browser 0.1.14, driven by Playwright (BCA's
+  login form needs fields added by its page scripts), saves the private session cookies and closes the
   browser.
 - `bca_fetch` loads those cookies, fetches and parses the last 7 days statement,
   validates the rows against the opening and closing balances, writes the app's
@@ -60,5 +60,5 @@ statement sum, and logout.
 
 - After the next real cron run, confirm in the log/statement that logout worked
   and that manual BCA login is available.
-- Optional future work: replace the Chromium-containing base image with a
-  smaller browser image if the image size matters.
+- Blood Browser is young and has had no security audit. To go back to Chromium,
+  revert the commit that brought it in and build the image again.

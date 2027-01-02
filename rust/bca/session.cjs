@@ -1,14 +1,17 @@
 // Signs in to the mobile site of BCA once and leaves the session cookies for bca_fetch.
 //
-// It does this in a browser, because the login form needs fields that only the scripts of the page add.
+// It does this in a browser (Blood Browser, which Playwright drives over the DevTools protocol), because the login form needs fields that only the scripts of the page add.
 // The cookies are a secret of the run: they are written to a private file and the browser is closed,
 // so bca_fetch can fetch the statement with them and then log out. It never prints or saves the user ID, the PIN or a page.
 'use strict';
 const fs = require('node:fs');
 const path = require('node:path');
+const { spawn } = require('node:child_process');
+const { chromium } = require('playwright-core');
 
 const SITE = 'https://m.klikbca.com/login.jsp';
 const LOCK = 'login.lock';
+const PORT = 9222;
 const ENDED = { ok: 0, failed: 1, locked: 3 };
 const USER_AGENT =
   'Mozilla/5.0 (Linux; Android 14; Pixel 7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0 Mobile Safari/537.36';
@@ -47,12 +50,39 @@ function clean(text, secrets) {
   return shown.replace(/\d+/g, '#').replace(/\s+/g, ' ').trim().slice(0, 200);
 }
 
-function loadPlaywright() {
-  try {
-    return require('@playwright/test').chromium;
-  } catch {
-    return require('playwright').chromium;
+/** Starts the browser, which listens only inside the container, and connects to it. Closing ends both. */
+async function openBrowser() {
+  // Without the environment of the run, which has no business in the browser.
+  const server = spawn('blood-browser', ['serve', '--cdp', '--host', '127.0.0.1', '--port', String(PORT)], {
+    stdio: 'ignore',
+    env: { PATH: process.env.PATH, HOME: '/tmp' },
+  });
+  let isGone = false;
+  const gone = new Promise((resolve) => {
+    const end = () => {
+      isGone = true;
+      resolve();
+    };
+    server.once('exit', end);
+    server.once('error', end);
+  });
+  const stop = async () => {
+    server.kill('SIGKILL');
+    await gone;
+  };
+  for (let i = 0; i < 100 && !isGone; i++) {
+    try {
+      const browser = await chromium.connectOverCDP(`http://127.0.0.1:${PORT}`);
+      return {
+        newContext: (options) => browser.newContext(options),
+        close: () => browser.close().finally(stop),
+      };
+    } catch {
+      await new Promise((resolve) => setTimeout(resolve, 100));
+    }
   }
+  await stop();
+  throw new Error('the browser did not start');
 }
 
 /** Signs in and returns the cookies of the context. Leaves login.lock on a refused login. */
@@ -71,8 +101,7 @@ async function login({ user, pin, state, url = SITE, now = new Date(), until = 1
   });
 
   const work = async () => {
-    const chromium = loadPlaywright();
-    const launched = await chromium.launch();
+    const launched = await openBrowser();
     if (stopped) {
       await launched.close().catch(() => {});
       throw new Problem(`it was stopped, at this step: ${step}`);

@@ -20,7 +20,9 @@ export default class extends Controller {
       this.input.removeAttribute("step");
       this.input.addEventListener("paste", this.onPaste);
       this.input.addEventListener("blur", this.onBlur);
-      if (this.groupsValue) this.input.addEventListener("input", this.onInput);
+      this.input.addEventListener("input", this.onInput);
+      // Some browsers only say so at the end, such as for an accent that waits for its letter.
+      this.input.addEventListener("compositionend", this.onInput);
       this.form = this.input.form;
       this.form?.addEventListener("formdata", this.onFormData);
       if (this.groupsValue) this.onBlur();
@@ -32,6 +34,7 @@ export default class extends Controller {
     this.input.removeEventListener("paste", this.onPaste);
     this.input.removeEventListener("blur", this.onBlur);
     this.input.removeEventListener("input", this.onInput);
+    this.input.removeEventListener("compositionend", this.onInput);
     this.form?.removeEventListener("formdata", this.onFormData);
   }
 
@@ -39,14 +42,13 @@ export default class extends Controller {
   // "Rp 1.250.000,50" -> "1250000.50" -> "1250000.50".
   normalize(text) {
     if (!/\d/.test(text)) return null;
-    const negative = /^\s*-/.test(text);
     // Drop "Rp", spaces and stray separators ("Rp. 32.200", "32.200,-").
     const cleaned = text.replace(/[^\d.,]/g, "").replace(/^[.,]+|[.,]+$/g, "");
     // Exactly three digits after the last separator are thousands ("32.200"), otherwise decimals ("10,5"). Nothing
     // but a zero in front means decimals too ("0.500"), as on the server.
     const decimal = cleaned.match(/^0+[.,](\d+)$/) ?? cleaned.match(/[.,](\d{1,2}|\d{4,})$/);
     const whole = decimal ? cleaned.slice(0, -decimal[1].length - 1) : cleaned;
-    return (negative ? "-" : "") + whole.replace(/[.,]/g, "") + (decimal ? `.${decimal[1]}` : "");
+    return whole.replace(/[.,]/g, "") + (decimal ? `.${decimal[1]}` : "");
   }
 
   // "1250000.50" -> "1.250.000,50"
@@ -70,6 +72,8 @@ export default class extends Controller {
   // Puts points between the thousands while somebody types digits. Whoever types a point or a comma knows how to
   // write the amount, so then nothing changes until the field is left: "10.5" must not become "105".
   onInput() {
+    this.#dropOthers();
+    if (!this.groupsValue) return;
     const text = this.input.value;
     const points = (value) => value.split(".").length;
     const isByHand = !/^[\d.]*$/.test(text) || points(text) > points(this.shown ?? "");
@@ -83,6 +87,16 @@ export default class extends Controller {
     // The caret stays in front of the same digits.
     let position = value.length;
     for (let digits = 0; digits < after; position--) if (value[position - 1] !== ".") digits++;
+    this.input.setSelectionRange(position, position);
+  }
+
+  // Takes out all that no amount has, such as letters. The caret stays where it was.
+  #dropOthers() {
+    const text = this.input.value;
+    const clean = (value) => value.replace(/[^\d.,]/g, "");
+    if (clean(text) === text) return;
+    const position = clean(text.slice(0, this.input.selectionStart ?? text.length)).length;
+    this.input.value = clean(text);
     this.input.setSelectionRange(position, position);
   }
 

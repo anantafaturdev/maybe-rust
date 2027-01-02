@@ -571,6 +571,35 @@ test("a transfer starts with two accounts that are never the same", async ({ bro
   await context.close();
 });
 
+test("an amount only takes digits, points and commas", async ({ phone }) => {
+  const page = await phone();
+  for (const [path, id] of [["/transactions/new", "entry_amount"], ["/transactions/new?nature=inflow", "entry_amount"], ["/transfers/new", "transfer_amount"]]) {
+    await page.goto(path);
+    const amount = page.locator(`#${id}`);
+    await amount.pressSequentially("`fsd-fds ");
+    await expect(amount).toHaveValue("");
+    await amount.pressSequentially("1a2b5x000");
+    await expect(amount).toHaveValue("125.000");
+    // In the middle, the caret stays where it was.
+    await amount.evaluate((element) => element.setSelectionRange(1, 1));
+    await amount.pressSequentially("z9");
+    await expect(amount).toHaveValue("1.925.000");
+    await amount.fill("");
+    await amount.pressSequentially("10,5x0");
+    await expect(amount).toHaveValue("10,50");
+    const paste = (text) => amount.evaluate((element, text) => {
+      element.value = "";
+      const clipboardData = new DataTransfer();
+      clipboardData.setData("text", text);
+      element.dispatchEvent(new ClipboardEvent("paste", { clipboardData, bubbles: true, cancelable: true }));
+    }, text);
+    await paste("Rp 1.250.000,50");
+    await expect(amount).toHaveValue("1.250.000,50");
+    await paste("-Rp32.200");
+    await expect(amount).toHaveValue("32.200");
+  }
+});
+
 test("the amount keeps its points while it is sent", async ({ browser }) => {
   const { context, page } = await own(browser);
   await page.request.post("/depositories", { form: { "account[name]": "Cash", "account[balance]": 1000, "account[currency]": "IDR", "account[accountable_type]": "" }, maxRedirects: 0 });

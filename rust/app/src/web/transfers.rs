@@ -11,15 +11,17 @@ use super::access::missing;
 use super::layout::show_dialog;
 use super::request::{Current, Request, redirect};
 use super::transaction_form::{leave, replace_dialog};
+use super::transactions::{STILL_USED, is_still_used, recalculate};
 use super::ui;
 use crate::error::Result;
 use crate::id::Id;
 use crate::model::account::Account;
 use crate::model::account::manual_accounts;
+use crate::model::entry::Entry;
 use crate::model::label::Choice;
 use crate::model::transaction::is_possible;
 use crate::model::transfer::{self, Side, Transfer};
-use crate::model::{session, sync};
+use crate::model::{deleted, session, sync};
 use crate::money::{Amount, Currency};
 
 const TRANSACTIONS: &str = "/transactions";
@@ -300,28 +302,36 @@ pub fn update(request: &mut Request, current: &Current) -> Result<Response> {
     if status.is_none() && request.wants_stream() {
         return Ok(ui::stream(""));
     }
-    request.notice("Transfer updated");
+    request.notice(match status {
+        Some("rejected") => "Not a transfer anymore",
+        _ => "Transfer updated",
+    });
     redirect(&request.back_or(TRANSACTIONS))
 }
 
-pub fn remove(request: &mut Request, current: &Current) -> Result<Response> {
+/// Deletes both transactions. To keep them, somebody says that they are no transfer: see `update`.
+pub fn delete(request: &mut Request, current: &Current) -> Result<Response> {
     let id = request.text("id").parse::<Id>().ok();
-    let is_found = request.app.db.write(|db| {
-        let transfer = find(db, current, id)?;
-        transfer.as_ref().map(|t| t.remove(db)).transpose()?;
-        Ok(transfer.is_some())
-    })?;
-    if !is_found {
-        return missing(request, current);
+    let family = current.family.id;
+    let deleted = request.app.db.write(|db| {
+        let Some(transfer) = find(db, current, id)? else {
+            return Ok(None);
+        };
+        let mut entries = Vec::new();
+        for side in [&transfer.outflow, &transfer.inflow] {
+            entries.extend(Entry::find(db, family, side.entry)?);
+        }
+        let kept = deleted::delete(db, family, &entries)?;
+        recalculate(db, current, entries.iter().map(|entry| entry.account))?;
+        Ok(Some(kept))
+    });
+    match deleted {
+        Ok(Some(kept)) => request.notice_with_undo("Transfer deleted", kept),
+        Ok(None) => return missing(request, current),
+        Err(error) if is_still_used(&error) => request.alert(STILL_USED),
+        Err(error) => return Err(error),
     }
-    request.notice("Transfer removed");
-    // The page of the transfer itself is gone.
-    let back = request.back_or(TRANSACTIONS);
-    redirect(if back == request.path {
-        TRANSACTIONS
-    } else {
-        &back
-    })
+    redirect(&request.page_behind_or(TRANSACTIONS))
 }
 
 /// The transaction whose entry is in the address.

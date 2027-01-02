@@ -517,6 +517,31 @@ test("a transfer starts with two accounts that are never the same", async ({ bro
   await from.selectOption({ label: "Cash" });
   await expect(to).toHaveValue("");
 
+  // Deleting one takes both halves, and Undo brings them back.
+  const rows = page.locator("[data-entry-id]");
+  const open = async () => {
+    await page.goto("/transactions?q[search]=Card with");
+    await expect(rows).toHaveCount(2);
+    await rows.first().getByRole("link", { name: /to Card with/ }).tap();
+    await expect(dialog(page).getByRole("button", { name: "Delete", exact: true })).toBeVisible();
+  };
+  await open();
+  expect(await misfits(page)).toEqual([]);
+  await dialog(page).getByRole("button", { name: "Delete", exact: true }).tap();
+  await expectMessage(page, "Transfer deleted", () => confirm(page));
+  await expect(rows).toHaveCount(1);
+  await page.locator("#notification-tray").getByRole("button", { name: "Undo" }).tap();
+  await expect(rows).toHaveCount(2);
+  await page.goto("/transactions?q[search]=from Cash");
+  await expect(rows).toHaveCount(2);
+  await expect(rows.getByText("Uncategorized").filter({ visible: true })).toHaveCount(0);
+
+  // Two that do not belong together stay, each on its own.
+  await open();
+  await expectMessage(page, "Not a transfer anymore", () => dialog(page).getByRole("button", { name: "Not a transfer" }).tap());
+  await page.goto("/transactions?q[search]=from Cash");
+  await expect(rows.getByText("Uncategorized").filter({ visible: true })).toHaveCount(1);
+
   // With the keyboard open.
   await page.setViewportSize({ width: 384, height: 400 });
   await page.goto("/transfers/new");

@@ -424,7 +424,7 @@ impl Transfer {
     }
 
     /// Both transactions stay, and count as income and expense again.
-    pub fn remove(&self, db: &Connection) -> Result<()> {
+    fn remove(&self, db: &Connection) -> Result<()> {
         db.execute("DELETE FROM transfers WHERE id = ?", [self.id])?;
         set_kind(db, self.inflow.transaction, "standard")?;
         set_kind(db, self.outflow.transaction, "standard")

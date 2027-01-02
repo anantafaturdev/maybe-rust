@@ -495,7 +495,7 @@ fn transaction_routes() -> Router<Arc<App>> {
             "/transfers/{id}",
             on(GET, SignedIn(transfers::show))
                 .merge(on(PATCH, SignedIn(transfers::update)))
-                .merge(on(DELETE, SignedIn(transfers::remove))),
+                .merge(on(DELETE, SignedIn(transfers::delete))),
         )
         .route(
             "/transactions/{id}/transfer_match/new",

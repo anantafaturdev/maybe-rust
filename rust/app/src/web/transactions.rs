@@ -416,7 +416,7 @@ fn selected(db: &Connection, family: Id, ids: &[Id]) -> Result<Vec<Entry>> {
 }
 
 /// Calculates these accounts again, each one once.
-fn recalculate(
+pub fn recalculate(
     db: &Connection,
     current: &Current,
     accounts: impl IntoIterator<Item = Id>,

@@ -35,11 +35,12 @@
               <h4 class="text-sm font-medium px-3 py-2 rounded-xl bg-surface">Settings</h4>
               <div class="flex items-center justify-between gap-2 p-3">
                 <div class="text-sm space-y-1">
-                  <h4 class="text-primary">Remove transfer?</h4>
-                  <p class="text-secondary">This removes the transfer. It will not delete the underlying transactions.</p>
+                  <h4 class="text-primary">Not a transfer?</h4>
+                  <p class="text-secondary">Keeps both transactions, as an expense and an income. They will not be matched again.</p>
                 </div>
-                <form class="button_to" method="post" action="/transfers/{{ transfer.id }}" data-turbo-frame="_top"><input type="hidden" name="_method" value="delete"><button class="rounded-lg px-3 py-2 whitespace-nowrap text-red-500 text-sm font-medium border border-secondary" data-turbo-confirm="{{ crate::web::ui::confirm("Remove transfer?", "This removes the transfer. It will not delete the underlying transactions.", "Remove transfer", "destructive") }}">Remove transfer</button></form>
+                <form class="button_to" method="post" action="/transfers/{{ transfer.id }}" data-turbo-frame="_top"><input type="hidden" name="_method" value="patch"><input type="hidden" name="transfer[status]" value="rejected"><button class="rounded-lg px-3 py-2 whitespace-nowrap text-primary text-sm font-medium border border-secondary hover:bg-surface-hover">Not a transfer</button></form>
               </div>
+              {% let path = format!("/transfers/{}", self.transfer.id) %}{% call ui::delete_section("Delete transfer", "Deletes it from both accounts, and changes their balances. You can undo it for a few seconds.", path, crate::web::ui::confirm("Delete transfer?", "It is deleted from both accounts. You can undo this for a few seconds.", "Delete transfer", "destructive")) %}{% endcall %}
             </section>
           </div>
         </div>

@@ -1032,14 +1032,55 @@ fn transfers_are_confirmed_rejected_and_removed() {
     assert_eq!(server.value(standard), 5);
     assert_eq!(browser.post(&transfer, &status("rejected")).status, 404);
 
-    let server = start("transfers-removed");
+    assert!(browser.get("/").body.contains("Not a transfer anymore"));
+
+    // Deleting takes both halves, and Undo brings them back as they were.
+    let server = start("transfers-deleted");
     let mut browser = server.signed_in("admin@one.test");
-    let page = browser.post(&transfer, &delete);
-    assert_eq!(page.location, "/transactions");
-    assert!(browser.get("/").body.contains("Transfer removed"));
-    assert_eq!(server.value("SELECT count(*) FROM transfers"), 0);
-    assert_eq!(server.value("SELECT count(*) FROM rejected_transfers"), 0);
-    assert_eq!(server.value(standard), 5);
+    // These two fit together as well, and would be found.
+    Database::open(&server.file)
+        .unwrap()
+        .writer
+        .execute_batch("DELETE FROM entries WHERE name = 'Refund'")
+        .unwrap();
+    let entries = server.value("SELECT count(*) FROM entries");
+    let page = browser.get(&transfer).body;
+    assert!(page.contains("Delete transfer") && page.contains("Not a transfer"));
+    browser.post(&transfer, &status("confirmed"));
+    browser.get("/transactions");
+    let balance = |name| {
+        server.value(&format!(
+            "SELECT balance FROM accounts WHERE name LIKE '{name}'"
+        ))
+    };
+    let mut delete_and_undo = || {
+        let page = browser.post(&transfer, &delete);
+        assert_eq!(page.location, "/transactions");
+        let page = browser.get("/transactions").body;
+        assert!(page.contains("Transfer deleted"));
+        assert_eq!(server.value("SELECT count(*) FROM transfers"), 0);
+        assert_eq!(server.value("SELECT count(*) FROM entries"), entries - 2);
+        assert_eq!(browser.post(&transfer, &delete).status, 404);
+        let without = [balance("%mine%"), balance("Card")];
+
+        let undo = page
+            .split("action=\"/deleted/")
+            .nth(1)
+            .expect("an undo button");
+        let undo = format!("/deleted/{}", undo.split('"').next().unwrap());
+        browser.post(&undo, &[]);
+        browser.get("/transactions");
+        assert_eq!(server.value("SELECT count(*) FROM entries"), entries);
+        assert_eq!(server.value(confirmed), 1);
+        assert!(browser.get(&transfer).body.contains("Old note"));
+        (without, [balance("%mine%"), balance("Card")])
+    };
+    // The balances of the test data were never calculated, so the first time does that.
+    let (_, with) = delete_and_undo();
+    let (without, again) = delete_and_undo();
+    assert_eq!(again, with);
+    // The bank has the money again, and the card its debt.
+    assert_eq!(without, [with[0] + 500_000, with[1] + 500_000]);
 }
 
 #[test]

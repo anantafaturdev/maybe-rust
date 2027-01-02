@@ -144,8 +144,15 @@ test.describe("transfers", () => {
 
     await page.getByRole("link", { name: "Transfer to To there" }).click();
     await dialog(page).getByText("Settings", { exact: true }).click();
-    await dialog(page).getByRole("button", { name: /Remove transfer|Delete/ }).click();
-    await expectMessage(page, "Transfer removed", () => confirm(page));
+    await dialog(page).getByRole("button", { name: "Delete", exact: true }).click();
+    await expectMessage(page, "Transfer deleted", () => confirm(page));
+    await expect(row(page, "Transfer to To there")).toHaveCount(0);
+    await page.locator("#notification-tray").getByRole("button", { name: "Undo" }).click();
+    await expect(row(page, "Transfer to To there")).toBeVisible();
+
+    await page.getByRole("link", { name: "Transfer to To there" }).click();
+    await dialog(page).getByText("Settings", { exact: true }).click();
+    await expectMessage(page, "Not a transfer anymore", () => dialog(page).getByRole("button", { name: "Not a transfer" }).click());
 
     // Both transactions are still there, and can be matched again.
     await page.goto("/transactions");

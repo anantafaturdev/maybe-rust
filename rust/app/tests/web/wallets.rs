@@ -3,10 +3,12 @@
 use std::collections::HashMap;
 use std::io::{BufRead, BufReader, Write};
 use std::net::TcpListener;
-use std::sync::{Arc, Mutex};
-use std::time::{Duration, Instant};
+use std::sync::{Arc, LazyLock, Mutex};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use app::bitcoin::{Key, Script};
+use jiff::Timestamp;
+use jiff::tz::TimeZone;
 use serde_json::{Value, json};
 
 use super::{Browser, PEOPLE, Server};
@@ -14,8 +16,13 @@ use super::{Browser, PEOPLE, Server};
 /// The examples of BIP 84 and BIP 86.
 const FIRST: &str = "zpub6rFR7y4Q2AijBEqTUquhVz398htDFrtymD9xYYfG1m4wAcvPhXNfE3EfH1r1ADqtfSdVCToUG868RvUUkgDKf31mGDtKsAYz2oz2AGutZYs";
 const SECOND: &str = "xpub6BgBgsespWvERF3LHQu6CnqdvfEvtMcQjYrcRzx53QJjSxarj2afYWcLteoGVky7D3UKDP9QyrLprQ3VCECoY49yfdDEHGCtMMj92pReUsQ";
-/// January 10th, 2025. The coins are bought then, for 1.6 billion rupiah each, which is also the price of today.
-const BOUGHT: i64 = 1_736_500_000;
+/// At noon, 300 days ago, because the app only keeps the last two years of a new account. The coins come on the days
+/// after it, for 1.6 billion rupiah each, which is also the price of today.
+static BOUGHT: LazyLock<i64> = LazyLock::new(|| {
+    let now = SystemTime::now().duration_since(UNIX_EPOCH).unwrap();
+    let today = i64::try_from(now.as_secs()).unwrap() / 86_400;
+    (today - 300) * 86_400 + 43_200
+});
 const PATCH: (&str, &str) = ("_method", "patch");
 const DELETE: (&str, &str) = ("_method", "delete");
 
@@ -25,6 +32,12 @@ type OkxState = Arc<Mutex<(String, Vec<String>)>>;
 fn address(key: &str, chain: u32, number: u32, script: Script) -> String {
     let chain = Key::parse(key).unwrap().chain(chain).unwrap();
     chain.address(number, script).unwrap()
+}
+
+/// Such as 2026-03-01, this many days after `BOUGHT`.
+fn day(after: i64) -> String {
+    let time = Timestamp::from_second(*BOUGHT + after * 86_400).unwrap();
+    TimeZone::UTC.to_datetime(time).date().to_string()
 }
 
 fn txid(number: u32) -> String {
@@ -38,7 +51,7 @@ fn transaction(number: u32, from: &[(&str, i64)], to: &[(&str, i64)]) -> Value {
     json!({
         "txid": txid(number),
         "fee": sum(from) - sum(to),
-        "status": { "confirmed": true, "block_time": BOUGHT + i64::from(number) * 86_400 },
+        "status": { "confirmed": true, "block_time": *BOUGHT + i64::from(number) * 86_400 },
         "vin": from.iter().map(|one| json!({ "prevout": output(one) })).collect::<Vec<_>>(),
         "vout": to.iter().map(output).collect::<Vec<_>>(),
     })
@@ -225,15 +238,16 @@ fn an_account_follows_its_wallets() {
     wait_for(&server, "the value follows", BALANCE, 1_598_400_000);
 
     // The past is what the wallets held, not what was typed.
-    let on = |day: &str| {
+    let on = |after: i64| {
         server.value(&format!(
             "SELECT b.balance / 10000 FROM balances b JOIN accounts a ON a.id = b.account_id
-             WHERE a.name = 'Coins' AND b.date = '{day}'"
+             WHERE a.name = 'Coins' AND b.date = '{}'",
+            day(after)
         ))
     };
-    assert_eq!((on("2025-01-01"), on("2025-01-10")), (0, 0));
-    assert_eq!(on("2025-01-11"), 1_600_000_000);
-    assert_eq!(on("2025-03-01"), 1_598_400_000);
+    assert_eq!((on(-9), on(0)), (0, 0));
+    assert_eq!(on(1), 1_600_000_000);
+    assert_eq!(on(50), 1_598_400_000);
 
     // Both times are told, because they are not the same.
     browser.post(&format!("{account}/sync"), &[]);
@@ -329,9 +343,7 @@ fn an_account_follows_its_wallets() {
     assert_eq!(server.value("SELECT count(*) FROM app_bitcoin_accounts"), 0);
     assert!(browser.get(&format!("{edit}/edit")).body.contains(coins));
     // And the past is again what was typed at the start.
-    let past = "SELECT b.balance / 10000 FROM balances b JOIN accounts a ON a.id = b.account_id
-                WHERE a.name = 'Coins' AND b.date = '2025-03-01'";
-    assert_eq!(server.value(past), 800_000_000);
+    assert_eq!(on(50), 800_000_000);
 }
 
 /// With an account for each wallet, coins and their cost go from one to the other, and count once.

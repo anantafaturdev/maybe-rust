@@ -43,3 +43,14 @@
 </div>
 {% endif %}
 {% endmacro %}
+
+{# One of the two accounts in the form. #}
+{% macro account(side, label, accounts, is_hinted) %}
+<div class="form-field"><div class="form-field__body">
+  <div class="flex items-center justify-between gap-2"><label class="form-field__label" for="transfer_{{ side }}_account_id">{{ label }}{% call ui::star() %}{% endcall %}</label>{% if is_hinted %}<span class="text-xs text-secondary" data-transfer-form-target="hint">Last used</span>{% endif %}</div>
+  <select class="form-field__input text-ellipsis" name="transfer[{{ side }}_account_id]" id="transfer_{{ side }}_account_id" data-transfer-form-target="{{ side }}" data-action="transfer-form#choose" required>
+    <option value="">Select an account</option>
+    {% for account in accounts.iter() %}<option value="{{ account.id }}"{% if self.is_chosen(side, account) %} selected{% endif %}>{{ account.name }}</option>
+    {% endfor %}</select>
+</div></div>
+{% endmacro %}

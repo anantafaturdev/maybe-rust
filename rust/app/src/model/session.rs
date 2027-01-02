@@ -82,3 +82,23 @@ pub fn set_last_account(db: &Connection, id: Id, account: Id) -> Result<()> {
     )?;
     Ok(())
 }
+
+/// The account that money left with the last transfer, or else the one of the last transaction.
+pub fn last_transfer_account(db: &Connection, id: Id) -> Result<Option<Id>> {
+    let account: Option<String> = db.query_row(
+        "SELECT coalesce(data ->> '$.last_transfer_account', data ->> '$.last_account') FROM sessions WHERE id = ?",
+        [id],
+        |row| row.get(0),
+    )?;
+    Ok(account.and_then(|account| account.parse().ok()))
+}
+
+/// Apart from the account of transactions: who moves money from the bank still pays with the card.
+pub fn set_last_transfer_account(db: &Connection, id: Id, account: Id) -> Result<()> {
+    db.execute(
+        "UPDATE sessions SET updated_at = ?3, data = json_patch(coalesce(data, '{}'),
+             json_object('last_transfer_account', ?2)) WHERE id = ?1",
+        params![id, account.to_string(), now()],
+    )?;
+    Ok(())
+}

@@ -144,12 +144,6 @@ impl NewDialog<'_> {
         self.last_account.is_some() && self.request.param("entry[account_id]").is_none()
     }
 
-    /// Those that have a button.
-    fn usual_dates(&self) -> [(Date, &'static str); 2] {
-        let yesterday = self.today.yesterday().unwrap_or(self.today);
-        [(self.today, "Today"), (yesterday, "Yesterday")]
-    }
-
     fn open_tab(&self) -> &'static str {
         if self.is_income { "Income" } else { "Expense" }
     }
@@ -200,6 +194,12 @@ impl CategoryMenu<'_> {
     fn is_chosen(&self, category: &Category) -> bool {
         self.chosen == Some(category.id)
     }
+}
+
+/// Those that have a button in the forms for something new.
+pub fn usual_dates(today: &Date) -> [(Date, &'static str); 2] {
+    let yesterday = today.yesterday().unwrap_or(*today);
+    [(*today, "Today"), (yesterday, "Yesterday")]
 }
 
 fn nature(entry: &Entry) -> &'static str {
@@ -283,6 +283,15 @@ pub fn leave(request: &Request, to: &str) -> Result<Response> {
     )))
 }
 
+/// Shows another dialog in the place of the one that sent a form.
+pub fn replace_dialog(dialog: &impl Template) -> Result<Response> {
+    // Every page has an empty frame for dialogs. One that was opened by its address has another one.
+    Ok(ui::stream(&format!(
+        r#"<turbo-stream action="replace" targets="turbo-frame#modal:has(dialog)"><template>{}</template></turbo-stream>"#,
+        dialog.render()?
+    )))
+}
+
 pub fn create(request: &mut Request, current: &Current) -> Result<Response> {
     let family = &current.family;
     let name = request.text("entry[name]").trim();
@@ -338,11 +347,7 @@ pub fn create(request: &mut Request, current: &Current) -> Result<Response> {
         if request.frame().is_some() && request.wants_stream() {
             // The messages of the page are behind the dialog, so it says itself what was added.
             let dialog = new_dialog(request, current, "", Some(added))?;
-            // Every page has an empty frame for dialogs. One that was opened by its address has another one.
-            return Ok(ui::stream(&format!(
-                r#"<turbo-stream action="replace" targets="turbo-frame#modal:has(dialog)"><template>{}</template></turbo-stream>"#,
-                dialog.render()?
-            )));
+            return replace_dialog(&dialog);
         }
         request.notice("Transaction created");
         return redirect(&format!("{LIST}/new"));

@@ -138,7 +138,7 @@ test.describe("transfers", () => {
     await dialog(page).getByLabel(label("From")).selectOption({ label: "From here" });
     await dialog(page).getByLabel(label("To")).selectOption({ label: "To there" });
     await dialog(page).getByLabel("Amount").fill("50000");
-    await dialog(page).getByRole("button", { name: "Create transfer" }).click();
+    await dialog(page).getByRole("button", { name: "Add transfer" }).click();
     await expect(row(page, "Transfer to To there")).toBeVisible();
     await expect(row(page, "Transfer from From here")).toHaveCount(0); // a transfer is one row in this list
 

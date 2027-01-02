@@ -29,6 +29,52 @@
 <a class="px-2 py-1.5 rounded-md text-center text-sm font-medium {% if is_open %}bg-container text-primary shadow-sm{% else %}hover:bg-container text-subdued hover:text-primary hover:shadow-sm{% endif %}" data-turbo-frame="modal" href="{{ path }}">{{ text }}</a>
 {% endmacro %}
 
+{# What the forms for an expense, an income and a transfer share. `more` is written into the page as it is. #}
+{% macro amount(id, name, symbol, value, more) %}
+<div class="text-center pb-1">
+  <label class="text-xs text-secondary" for="{{ id }}">Amount</label>
+  <div class="flex items-baseline justify-center gap-1.5">
+    <span class="text-xl font-medium text-secondary">{{ symbol }}</span>
+    {# As wide as what is typed, in browsers that can do that. #}
+    <input class="w-44 supports-[field-sizing:content]:w-auto field-sizing-content min-w-6 max-w-[85%] p-0 border-none bg-transparent text-4xl font-medium text-primary placeholder:text-subdued focus:outline-hidden focus:ring-0" type="text" name="{{ name }}" id="{{ id }}" value="{{ value }}" inputmode="decimal" autocomplete="off" placeholder="0" required autofocus {{ more|safe }}>
+  </div>
+</div>
+{% endmacro %}
+
+{# In a form with the script date_shortcuts_controller.js. #}
+{% macro dates(id, name, value, today) %}
+<div class="flex gap-2">
+  {% for (value, text) in crate::web::transaction_form::usual_dates(today) %}<button type="button" data-date-shortcuts-target="shortcut" data-action="date-shortcuts#choose" data-value="{{ value }}" aria-pressed="false" class="px-3 py-2 text-sm font-medium rounded-lg bg-surface-inset text-primary aria-pressed:bg-inverse aria-pressed:text-inverse">{{ text }}</button>
+  {% endfor %}
+  {# The field covers its button, so that a tap opens the calendar of the phone. #}
+  <div data-date-shortcuts-target="other" class="relative inline-flex items-center gap-1.5 px-3 py-2 text-sm font-medium rounded-lg bg-surface-inset text-primary data-active:bg-inverse data-active:text-inverse focus-within:ring-4 focus-within:ring-alpha-black-200 theme-dark:focus-within:ring-alpha-white-300">
+    {{ crate::web::ui::icon("calendar", "w-4 h-4 text-current") }}<span class="whitespace-nowrap" data-date-shortcuts-target="text">Pick a date</span>
+    <input class="absolute inset-0 w-full h-full opacity-0 cursor-pointer" type="date" name="{{ name }}" id="{{ id }}" aria-label="Date" value="{{ value }}" max="{{ today }}" required data-date-shortcuts-target="date" data-action="date-shortcuts#show click->date-shortcuts#open">
+  </div>
+</div>
+{% endmacro %}
+
+{% macro note(id, name, value) %}
+<details{% if !value.is_empty() %} open{% endif %}>
+  <summary class="inline-flex items-center gap-1 py-1 text-sm font-medium text-secondary cursor-pointer">{{ crate::web::ui::icon("plus", "w-4 h-4 text-current") }} Add a note</summary>
+  <div class="mt-1">{% call ui::notes_field(id, name, "Notes", "Enter a note", value) %}{% endcall %}</div>
+</details>
+{% endmacro %}
+
+{% macro buttons(text) %}
+{# Stays visible above the keyboard. #}
+<div class="sticky bottom-0 -mx-4 px-4 -mb-4 pt-1 pb-4 bg-container"><div class="flex gap-2">
+  {# The first button is the one that Enter presses. #}
+  <div class="grow order-last">{% call ui::submit(text) %}{% endcall %}</div>
+  <button name="another" value="1" class="shrink-0 rounded-lg px-3 py-2 text-sm font-medium text-primary border border-secondary hover:bg-surface-hover" data-turbo-submits-with="Adding…">Add another</button>
+</div></div>
+{% endmacro %}
+
+{# Says what was added a moment ago, when somebody goes on with another one. An `amount` of its own is never cut off. #}
+{% macro added(what, amount = "") %}
+<p class="mb-3 flex items-center gap-2 text-sm text-primary" role="status">{{ crate::web::ui::icon("check", "w-4 h-4 shrink-0 text-green-600") }}<span class="min-w-0 truncate">Added {{ what }}</span>{% if !amount.is_empty() %}<span class="shrink-0">{{ amount }}</span>{% endif %}</p>
+{% endmacro %}
+
 {# Like `ui::choice`, with a few words at the right that say why something is chosen already. The script of the form
    shows and hides them. #}
 {% macro hinted_choice(id, name, label, options, selected, none, required, hint, is_hinted, target) %}

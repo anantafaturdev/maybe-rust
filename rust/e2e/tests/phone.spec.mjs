@@ -479,6 +479,52 @@ test("several are added in a row, and often added ones with a tap", async ({ pho
   await expectMessage(page, "3 transactions deleted", () => confirm(page));
 });
 
+test("a transfer starts with two accounts that are never the same", async ({ browser }) => {
+  const { context, page } = await own(browser, "light", { width: 360, height: 660 });
+  for (const [kind, name] of [["depositories", "Cash"], ["credit_cards", "Card with a rather long name"]]) {
+    await page.request.post(`/${kind}`, { form: { "account[name]": name, "account[balance]": 1000, "account[currency]": "IDR", "account[accountable_type]": "" }, maxRedirects: 0 });
+  }
+  await page.goto("/transfers/new");
+  const form = dialog(page);
+  const [amount, from, to] = [form.locator("#transfer_amount"), form.getByLabel(label("From")), form.getByLabel(label("To"))];
+  const chosen = (select) => select.locator("option:checked");
+  for (const text of ["500000", "600000"]) {
+    await expect(amount).toBeFocused();
+    await amount.pressSequentially(text);
+    await from.selectOption({ label: "Cash" });
+    await expect(to.locator("option", { hasText: "Cash" })).toBeDisabled();
+    await to.selectOption({ label: "Card with a rather long name" });
+    await form.getByRole("button", { name: "Yesterday" }).tap();
+    await form.getByRole("button", { name: "Add another" }).tap();
+    await expect(form.getByRole("status")).toContainText("Added Cash → Card with a rather long name");
+    await expect(amount).toHaveValue("");
+    await expect(chosen(from)).toHaveText("Cash");
+    await expect(to).toHaveValue("");
+    await expect(form.getByRole("button", { name: "Yesterday" })).toHaveAttribute("aria-pressed", "true");
+    expect(await misfits(page)).toEqual([]);
+  }
+
+  await page.goto("/transfers/new");
+  await expect(form.getByText("Last used")).toBeVisible();
+  await form.getByRole("group", { name: "Often used" }).getByRole("button", { name: /Cash/ }).tap();
+  await expect(chosen(to)).toHaveText("Card with a rather long name");
+  await expect(amount).toHaveValue("");
+  await expect(amount).toBeFocused();
+  await form.getByRole("button", { name: "Swap accounts" }).tap();
+  await expect(chosen(from)).toHaveText("Card with a rather long name");
+  await expect(chosen(to)).toHaveText("Cash");
+  // The one that is already at the other side leaves it.
+  await from.selectOption({ label: "Cash" });
+  await expect(to).toHaveValue("");
+
+  // With the keyboard open.
+  await page.setViewportSize({ width: 384, height: 400 });
+  await page.goto("/transfers/new");
+  await expect(form.getByRole("button", { name: "Add transfer" })).toBeInViewport({ ratio: 1 });
+  await expect(amount).toBeInViewport({ ratio: 1 });
+  await context.close();
+});
+
 // A household for one test, because the others count what was spent.
 const own = async (browser, colorScheme = "light", viewport = { width: 360, height: 800 }) => {
   const context = await browser.newContext({ baseURL: process.env.BASE_URL, timezoneId: "Asia/Jakarta", colorScheme, viewport, isMobile: true, hasTouch: true });

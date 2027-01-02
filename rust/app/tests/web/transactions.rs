@@ -583,12 +583,7 @@ fn new_transfers() {
             ("transfer[date]", "2026-01-07"),
         ]
     };
-    assert!(
-        browser
-            .get("/transfers/new")
-            .body
-            .contains("Create transfer")
-    );
+    assert!(browser.get("/transfers/new").body.contains("Add transfer"));
     for (from, to, amount, problem) in [
         (
             bank.as_str(),
@@ -615,6 +610,103 @@ fn new_transfers() {
     );
     let new = "SELECT sum(amount * (amount > 0)) - sum(amount * (amount < 0)) FROM entries WHERE date = '2026-01-07'";
     assert_eq!(server.value(new), 250_000);
+}
+
+#[test]
+fn another_transfer_is_added_and_often_used_accounts_are_offered() {
+    let server = start("transfer-another", "");
+    let mut browser = server.signed_in("admin@one.test");
+    let (bank, card) = (id(20), id(21));
+    let today = today(None).to_string();
+    let form = |more: &[(&'static str, &'static str)]| {
+        let mut form = vec![
+            ("transfer[from_account_id]", bank.as_str()),
+            ("transfer[to_account_id]", card.as_str()),
+            ("transfer[amount]", "12.50"),
+            ("transfer[date]", today.as_str()),
+        ];
+        form.extend(more);
+        form
+    };
+    let chosen = format!(r#"<option value="{bank}" selected>"#);
+    let first = browser.get("/transfers/new").body;
+    assert!(!first.contains(" selected>") && !first.contains("Last used"));
+    let more = [("another", "1"), ("transfer[notes]", "For <b>")];
+    let answer = send(&mut browser, "/transfers", FRAME, &form(&more)).body;
+    assert!(
+        answer.starts_with(r#"<turbo-stream action="replace""#),
+        "{answer}"
+    );
+    assert!(
+        answer.contains(
+            "Added It&#39;s &#60;mine&#62; → Card</span><span class=\"shrink-0\">$12.50<"
+        ),
+        "{answer}"
+    );
+    assert_eq!(
+        server.value("SELECT count(*) FROM transfers WHERE notes = 'For <b>'"),
+        1
+    );
+    // The next one only keeps its day and where the money comes from.
+    assert!(answer.contains(r#"id="transfer_amount" value="""#) && !answer.contains("For "));
+    assert!(answer.contains(&format!(r#"value="{today}""#)));
+    assert!(answer.contains(&chosen));
+    assert_eq!(answer.matches(" selected>").count(), 1);
+    assert!(!answer.contains("Often used"));
+
+    let answer = send(&mut browser, "/transfers", FRAME, &form(&[])).body;
+    assert!(answer.contains(r#"action="redirect""#));
+    let page = browser.get("/transfers/new").body;
+    assert!(page.contains("Often used") && page.contains("Last used") && page.contains(&chosen));
+    assert!(page.contains(&format!(
+        r#"from-param="{bank}" data-transfer-form-to-param="{card}""#
+    )));
+    // An expense does not start with the account of a transfer, and others see nothing.
+    assert!(
+        !browser
+            .get("/transactions/new")
+            .body
+            .contains(&format!("<option value=\"{bank}\" selected>"))
+    );
+    let other = server
+        .signed_in("admin@two.test")
+        .get("/transfers/new")
+        .body;
+    assert!(!other.contains("Often used") && !other.contains(&bank));
+}
+
+#[test]
+fn a_transfer_without_an_exchange_rate_is_not_saved() {
+    let server = start(
+        "transfer-rate",
+        "UPDATE accounts SET currency = 'EUR' WHERE name = 'Card';
+         INSERT INTO exchange_rates (from_currency, to_currency, date, rate, created_at, updated_at)
+         VALUES ('USD', 'EUR', '2026-01-08', '0.5', '', '');",
+    );
+    let mut browser = server.signed_in("admin@one.test");
+    let rows = "SELECT (SELECT count(*) FROM entries) * 1000 + (SELECT count(*) FROM transfers)";
+    let before = server.value(rows);
+    let (bank, card) = (id(20), id(21));
+    let form = |date| {
+        [
+            ("transfer[from_account_id]", bank.as_str()),
+            ("transfer[to_account_id]", card.as_str()),
+            ("transfer[amount]", "10"),
+            ("transfer[date]", date),
+        ]
+    };
+    let page = send(&mut browser, "/transfers", FRAME, &form("2026-01-07"));
+    assert_eq!(page.status, 422);
+    assert!(
+        page.body
+            .contains("There is no exchange rate from USD to EUR for that day")
+    );
+    assert!(page.body.contains(r#"id="transfer_amount" value="10""#));
+    assert_eq!(server.value(rows), before);
+
+    send(&mut browser, "/transfers", FRAME, &form("2026-01-08"));
+    let arrived = "SELECT amount FROM entries WHERE date = '2026-01-08' AND currency = 'EUR'";
+    assert_eq!(server.value(arrived), -50_000);
 }
 
 #[test]

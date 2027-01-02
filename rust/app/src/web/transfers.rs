@@ -10,20 +10,21 @@ use rusqlite::Connection;
 use super::access::missing;
 use super::layout::show_dialog;
 use super::request::{Current, Request, redirect};
-use super::transaction_form::leave;
-use super::transactions::choices;
+use super::transaction_form::{leave, replace_dialog};
 use super::ui;
 use crate::error::Result;
 use crate::id::Id;
 use crate::model::account::Account;
 use crate::model::account::manual_accounts;
 use crate::model::label::Choice;
-use crate::model::sync;
 use crate::model::transaction::is_possible;
 use crate::model::transfer::{self, Side, Transfer};
+use crate::model::{session, sync};
 use crate::money::{Amount, Currency};
 
 const TRANSACTIONS: &str = "/transactions";
+/// Pairs of accounts that have a button in the form, at most.
+const MAX_ROUTES: usize = 4;
 /// How the other half of a transfer is chosen.
 pub const METHODS: [(&str, &str); 2] = [
     ("existing", "Match existing transaction (recommended)"),
@@ -43,11 +44,19 @@ struct Drawer<'a> {
 #[template(path = "transfers/new.html")]
 struct NewDialog<'a> {
     request: &'a Request,
-    accounts: Vec<Choice>,
+    accounts: Vec<Account>,
+    /// The account that the last transfer came from, if it can still be chosen.
+    last_from: Option<Id>,
+    /// Accounts that money often moves between, to start with two of them.
+    routes: Vec<(Choice, Choice)>,
+    currency: &'a str,
+    locale: &'a str,
     /// Whether the field for the amount shows points between thousands, as people write rupiah.
     has_groups: bool,
     today: Date,
     problem: &'a str,
+    /// The accounts and the amount of what was added a moment ago, if somebody goes on with another one.
+    added: Option<(String, String)>,
 }
 
 #[derive(Template)]
@@ -64,11 +73,35 @@ struct MatchDialog {
 
 impl NewDialog<'_> {
     fn typed(&self, field: &str) -> &str {
+        // The next one starts empty. Only its day and the account that it comes from stay.
+        if self.added.is_some() {
+            return "";
+        }
         self.request.text(&format!("transfer[{field}]"))
     }
 
-    fn chosen(&self, field: &str) -> Vec<Id> {
-        self.typed(field).parse().into_iter().collect()
+    /// Whether it is selected at the side "from" or "to".
+    fn is_chosen(&self, side: &str, account: &Account) -> bool {
+        let chosen = match side {
+            "from" => self.chosen_from(),
+            _ => self.typed("to_account_id").parse().ok(),
+        };
+        chosen == Some(account.id)
+    }
+
+    fn chosen_from(&self) -> Option<Id> {
+        match self.request.param("transfer[from_account_id]") {
+            Some(id) => id.parse().ok(),
+            None => self.last_from,
+        }
+    }
+
+    fn is_last_from(&self) -> bool {
+        self.last_from.is_some() && self.request.param("transfer[from_account_id]").is_none()
+    }
+
+    fn symbol(&self) -> String {
+        Currency::new(self.currency, self.locale).symbol
     }
 
     fn date(&self) -> String {
@@ -100,23 +133,46 @@ pub fn new(request: &mut Request, current: &Current) -> Result<Response> {
 
 /// Shows the form, and again with what was entered if there is a problem.
 fn show_new(request: &Request, current: &Current, problem: &str) -> Result<Response> {
-    let accounts = request
-        .app
-        .db
-        .read(|db| manual_accounts(db, current.family.id))?;
-    let dialog = NewDialog {
-        request,
-        accounts: choices(accounts),
-        has_groups: current.family.currency == "IDR",
-        today: current.family.today(),
-        problem,
-    };
+    let dialog = new_dialog(request, current, problem, None)?;
     let status = if problem.is_empty() {
         StatusCode::OK
     } else {
         StatusCode::UNPROCESSABLE_ENTITY
     };
     show_dialog(request, current, status, &["Home", "Transactions"], &dialog)
+}
+
+fn new_dialog<'a>(
+    request: &'a Request,
+    current: &'a Current,
+    problem: &'a str,
+    added: Option<(String, String)>,
+) -> Result<NewDialog<'a>> {
+    let family = &current.family;
+    request.app.db.read(|db| {
+        let accounts = manual_accounts(db, family.id)?;
+        let find = |id: Id| {
+            let account = accounts.iter().find(|account| account.id == id)?;
+            let name = account.name.clone();
+            Some(Choice { id, name })
+        };
+        let last = session::last_transfer_account(db, current.session)?;
+        let routes = transfer::frequent(db, family.id, family.today())?;
+        let routes = routes.into_iter();
+        let routes = routes.filter_map(|(from, to)| Some((find(from)?, find(to)?)));
+        Ok(NewDialog {
+            request,
+            last_from: last.filter(|last| find(*last).is_some()),
+            routes: routes.take(MAX_ROUTES).collect(),
+            accounts,
+            currency: &family.currency,
+            locale: &family.locale,
+            has_groups: family.currency == "IDR",
+            today: family.today(),
+            problem,
+            added,
+        })
+    })
 }
 
 pub fn create(request: &mut Request, current: &Current) -> Result<Response> {
@@ -135,10 +191,8 @@ pub fn create(request: &mut Request, current: &Current) -> Result<Response> {
     if from.id == to.id {
         return show_new(request, current, "Must be from different accounts");
     }
-    let amount = Amount::typed(
-        request.text("transfer[amount]"),
-        &Currency::new(&from.currency, &family.locale),
-    );
+    let currency = Currency::new(&from.currency, &family.locale);
+    let amount = Amount::typed(request.text("transfer[amount]"), &currency);
     let Some(amount) = amount.filter(|amount| *amount > Amount::ZERO) else {
         return show_new(request, current, "Enter an amount above zero");
     };
@@ -146,13 +200,30 @@ pub fn create(request: &mut Request, current: &Current) -> Result<Response> {
     let Some(date) = date.filter(|date| is_possible(*date, family.today())) else {
         return show_new(request, current, "Enter a date within the last 30 years");
     };
-    request.app.db.write(|db| {
-        transfer::create(db, from, to, date, amount)?;
-        for account in [from, to] {
-            sync::update(db, account.id, family.today())?;
+    let notes = request.text("transfer[notes]");
+    let result = request.app.db.write(|db| {
+        let result = transfer::create(db, from, to, date, amount, notes)?;
+        if result.is_ok() {
+            for account in [from, to] {
+                sync::update(db, account.id, family.today())?;
+            }
+            session::set_last_transfer_account(db, current.session, from.id)?;
         }
-        Ok(())
+        Ok(result)
     })?;
+    if let Err(problem) = result {
+        return show_new(request, current, &problem);
+    }
+    if request.param("another").is_some() {
+        if request.frame().is_some() && request.wants_stream() {
+            // The messages of the page are behind the dialog, so it says itself what was added.
+            let amount = amount.shown(&currency);
+            let accounts = format!("{} → {}", from.name, to.name);
+            return replace_dialog(&new_dialog(request, current, "", Some((accounts, amount)))?);
+        }
+        request.notice("Transfer created");
+        return redirect("/transfers/new");
+    }
     request.notice("Transfer created");
     leave(request, &request.page_behind_or(TRANSACTIONS))
 }

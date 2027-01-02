@@ -3,19 +3,12 @@
 {% import "transactions/parts.html" as parts %}
 {% call dialogs::modal("New transaction", added.is_some(), true, true) %}
 {% call ui::error(problem) %}{% endcall %}
-{% if let Some(added) = added %}<p class="mb-3 flex items-center gap-2 text-sm text-primary" role="status">{{ crate::web::ui::icon("check", "w-4 h-4 shrink-0 text-green-600") }}<span class="min-w-0 truncate">Added {{ added }}</span></p>{% endif %}
+{% if let Some(added) = added %}{% call parts::added(added) %}{% endcall %}{% endif %}
 <form class="space-y-3" action="/transactions{% if let Some(account) = account %}?account_id={{ account.id }}{% endif %}" method="post" data-controller="transaction-form" data-transaction-form-url-value="/transactions/suggestion?nature={{ self.nature() }}">
   {% call parts::tabs(self.open_tab(), self.tab("outflow"), self.tab("inflow")) %}{% endcall %}
   <input type="hidden" name="entry[nature]" value="{{ self.nature() }}">
   <section class="space-y-2.5" data-controller="date-shortcuts amount-paste" data-amount-paste-groups-value="true">
-    <div class="text-center pb-1">
-      <label class="text-xs text-secondary" for="entry_amount">Amount</label>
-      <div class="flex items-baseline justify-center gap-1.5">
-        <span class="text-xl font-medium text-secondary">Rp</span>
-        {# As wide as what is typed, in browsers that can do that. #}
-        <input class="w-44 supports-[field-sizing:content]:w-auto field-sizing-content min-w-6 max-w-[85%] p-0 border-none bg-transparent text-4xl font-medium text-primary placeholder:text-subdued focus:outline-hidden focus:ring-0" type="text" name="entry[amount]" id="entry_amount" value="{{ self.typed("amount") }}" inputmode="decimal" autocomplete="off" placeholder="0" required autofocus data-transaction-form-target="amount">
-      </div>
-    </div>
+    {% call parts::amount("entry_amount", "entry[amount]", "Rp", self.typed("amount"), "data-transaction-form-target='amount'") %}{% endcall %}
     {% if !frequent.is_empty() && problem.is_empty() %}
     {# Two lines on phones, where the keyboard needs the space. #}
     <div class="grid grid-cols-2 lg:flex lg:flex-wrap lg:justify-center gap-2 pb-1" role="group" aria-label="Often added">
@@ -27,25 +20,9 @@
     {% let chosen_category = self.chosen_category() %}{% call parts::hinted_choice("entry_category_id", "entry[category_id]", "Category", categories, chosen_category.as_slice(), "Select a Category", false, "Suggested", false, "category") %}{% endcall %}
     {% if let Some(account) = account %}<input type="hidden" name="entry[account_id]" value="{{ account.id }}">
     {% else %}{% let chosen_account = self.chosen_account() %}{% call parts::hinted_choice("entry_account_id", "entry[account_id]", "Account", accounts, chosen_account.as_slice(), "Select an Account", true, "Last used", self.is_last_account(), "account") %}{% endcall %}{% endif %}
-    <div class="flex gap-2">
-      {% for (value, text) in self.usual_dates() %}<button type="button" data-date-shortcuts-target="shortcut" data-action="date-shortcuts#choose" data-value="{{ value }}" aria-pressed="false" class="px-3 py-2 text-sm font-medium rounded-lg bg-surface-inset text-primary aria-pressed:bg-inverse aria-pressed:text-inverse">{{ text }}</button>
-      {% endfor %}
-      {# The field covers its button, so that a tap opens the calendar of the phone. #}
-      <div data-date-shortcuts-target="other" class="relative inline-flex items-center gap-1.5 px-3 py-2 text-sm font-medium rounded-lg bg-surface-inset text-primary data-active:bg-inverse data-active:text-inverse focus-within:ring-4 focus-within:ring-alpha-black-200 theme-dark:focus-within:ring-alpha-white-300">
-        {{ crate::web::ui::icon("calendar", "w-4 h-4 text-current") }}<span class="whitespace-nowrap" data-date-shortcuts-target="text">Pick a date</span>
-        <input class="absolute inset-0 w-full h-full opacity-0 cursor-pointer" type="date" name="entry[date]" id="entry_date" aria-label="Date" value="{{ self.date() }}" max="{{ self.today }}" required data-date-shortcuts-target="date" data-action="date-shortcuts#show click->date-shortcuts#open">
-      </div>
-    </div>
-    <details{% if !self.typed("notes").is_empty() %} open{% endif %}>
-      <summary class="inline-flex items-center gap-1 py-1 text-sm font-medium text-secondary cursor-pointer">{{ crate::web::ui::icon("plus", "w-4 h-4 text-current") }} Add a note</summary>
-      <div class="mt-1">{% call ui::notes_field("entry_notes", "entry[notes]", "Notes", "Enter a note", self.typed("notes")) %}{% endcall %}</div>
-    </details>
+    {% call parts::dates("entry_date", "entry[date]", self.date(), self.today) %}{% endcall %}
+    {% call parts::note("entry_notes", "entry[notes]", self.typed("notes")) %}{% endcall %}
   </section>
-  {# Stays visible above the keyboard. #}
-  <div class="sticky bottom-0 -mx-4 px-4 -mb-4 pt-1 pb-4 bg-container"><div class="flex gap-2">
-    {# The first button is the one that Enter presses. #}
-    <div class="grow order-last">{% if is_income %}{% call ui::submit("Add income") %}{% endcall %}{% else %}{% call ui::submit("Add expense") %}{% endcall %}{% endif %}</div>
-    <button name="another" value="1" class="shrink-0 rounded-lg px-3 py-2 text-sm font-medium text-primary border border-secondary hover:bg-surface-hover" data-turbo-submits-with="Adding…">Add another</button>
-  </div></div>
+  {% if is_income %}{% call parts::buttons("Add income") %}{% endcall %}{% else %}{% call parts::buttons("Add expense") %}{% endcall %}{% endif %}
 </form>
 {% endcall %}

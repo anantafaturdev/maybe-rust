@@ -1,16 +1,28 @@
 {% import "ui.html" as ui %}
 {% import "dialogs.html" as dialogs %}
 {% import "transactions/parts.html" as parts %}
-{% call dialogs::modal("New transfer", false, true, true) %}
+{% import "transfers/parts.html" as transfers %}
+{% call dialogs::modal("New transfer", added.is_some(), true, true) %}
 {% call ui::error(problem) %}{% endcall %}
-<form class="space-y-4" action="/transfers" method="post">
+{% if let Some((accounts, amount)) = added %}{% call parts::added(accounts, amount) %}{% endcall %}{% endif %}
+<form class="space-y-3" action="/transfers" method="post" data-controller="transfer-form">
   {% call parts::tabs("Transfer", "/transactions/new?nature=outflow", "/transactions/new?nature=inflow") %}{% endcall %}
-  <section class="space-y-2" data-controller="amount-paste" data-amount-paste-groups-value="{{ has_groups }}">
-    {% let chosen_1 = self.chosen("from_account_id") %}{% call ui::choice("transfer_from_account_id", "transfer[from_account_id]", "From", accounts, chosen_1.as_slice(), "Select account", true) %}{% endcall %}
-    {% let chosen_2 = self.chosen("to_account_id") %}{% call ui::choice("transfer_to_account_id", "transfer[to_account_id]", "To", accounts, chosen_2.as_slice(), "Select account", true) %}{% endcall %}
-    {% call ui::field("transfer_amount", "transfer[amount]", "text", "Amount", self.typed("amount"), true, "inputmode='decimal' autocomplete='off' placeholder='100'") %}{% endcall %}
-    {% call ui::field("transfer_date", "transfer[date]", "date", "Date", self.date(), true, format!("max='{}'", self.today)) %}{% endcall %}
+  <section class="space-y-2.5" data-controller="date-shortcuts amount-paste" data-amount-paste-groups-value="{{ has_groups }}">
+    {% call parts::amount("transfer_amount", "transfer[amount]", self.symbol(), self.typed("amount"), "data-transfer-form-target='amount'") %}{% endcall %}
+    {% if !routes.is_empty() && problem.is_empty() %}
+    <div class="grid grid-cols-2 lg:flex lg:flex-wrap lg:justify-center gap-2 pb-1" role="group" aria-label="Often used">
+      {% for (from, to) in routes %}<button type="button" class="min-w-0 max-w-full inline-flex items-baseline justify-center gap-1 px-3 py-2 rounded-full border border-secondary text-sm font-medium text-primary hover:bg-surface-hover" data-action="transfer-form#fill" data-transfer-form-from-param="{{ from.id }}" data-transfer-form-to-param="{{ to.id }}"><span class="min-w-0 lg:max-w-32 truncate">{{ from.name }}</span><span class="shrink-0 text-secondary">→</span><span class="min-w-0 lg:max-w-32 truncate">{{ to.name }}</span></button>
+      {% endfor %}
+    </div>
+    {% endif %}
+    <div class="space-y-1">
+      {% call transfers::account("from", "From", accounts, self.is_last_from()) %}{% endcall %}
+      <div class="flex justify-center"><button type="button" class="w-9 h-9 inline-flex items-center justify-center rounded-full border border-secondary hover:bg-surface-hover" title="Swap accounts" aria-label="Swap accounts" data-action="transfer-form#swap">{{ crate::web::ui::icon("arrow-up-down", "w-4 h-4 text-secondary") }}</button></div>
+      {% call transfers::account("to", "To", accounts, false) %}{% endcall %}
+    </div>
+    {% call parts::dates("transfer_date", "transfer[date]", self.date(), self.today) %}{% endcall %}
+    {% call parts::note("transfer_notes", "transfer[notes]", self.typed("notes")) %}{% endcall %}
   </section>
-  {% call ui::submit("Create transfer") %}{% endcall %}
+  {% call parts::buttons("Add transfer") %}{% endcall %}
 </form>
 {% endcall %}

@@ -3,6 +3,7 @@
 
 use std::collections::HashSet;
 
+use jiff::ToSpan;
 use jiff::civil::Date;
 use rusqlite::{Connection, OptionalExtension, params};
 
@@ -295,17 +296,23 @@ pub fn connect_new(
 }
 
 /// Moves money that is not in any transaction yet. The kind follows from the account that receives it, unlike for a
-/// transfer that is found. The balances of both accounts have to be calculated afterwards.
+/// transfer that is found. The balances of both accounts have to be calculated afterwards. `Err` says why not.
 pub fn create(
     db: &Connection,
     from: &Account,
     to: &Account,
     date: Date,
     amount: Amount,
-) -> Result<()> {
-    // Without a rate for that day it counts 1:1, like in Rails.
-    let rate = exchange_rate::on(db, &from.currency, &to.currency, date)?;
-    let arrives = amount.times(rate.unwrap_or(Rate::ONE))?.round();
+    notes: &str,
+) -> Result<Result<(), String>> {
+    // Rails counts it 1:1 without a rate for that day, which can be far off.
+    let Some(rate) = exchange_rate::on(db, &from.currency, &to.currency, date)? else {
+        return Ok(Err(format!(
+            "There is no exchange rate from {} to {} for that day",
+            from.currency, to.currency
+        )));
+    };
+    let arrives = amount.times(rate)?.round();
     let what = if to.kind.is_liability {
         "Payment"
     } else {
@@ -327,7 +334,31 @@ pub fn create(
     };
     let (_, outflow) = out.transaction(db, "standard")?;
     let (_, inflow) = into.transaction(db, "standard")?;
-    insert(db, inflow, outflow, "confirmed", kind_for(to.kind.name))
+    insert(db, inflow, outflow, "confirmed", kind_for(to.kind.name))?;
+    db.execute(
+        "UPDATE transfers SET notes = nullif(?2, '') WHERE inflow_transaction_id = ?1",
+        params![inflow, notes],
+    )?;
+    Ok(Ok(()))
+}
+
+/// The accounts that money often moved between in the last three months, from and to, the most frequent ones first.
+pub fn frequent(db: &Connection, family: Id, today: Date) -> Result<Vec<(Id, Id)>> {
+    let start = today.checked_sub(90.days()).unwrap_or(today);
+    let mut statement = db.prepare_cached(
+        "SELECT o.account_id, i.account_id
+         FROM transfers t
+         JOIN entries o ON o.entryable_id = t.outflow_transaction_id AND o.entryable_type = 'Transaction'
+         JOIN entries i ON i.entryable_id = t.inflow_transaction_id AND i.entryable_type = 'Transaction'
+         JOIN accounts a ON a.id = o.account_id AND a.family_id = ?1
+         WHERE o.date >= ?2
+         GROUP BY o.account_id, i.account_id HAVING count(*) > 1
+         ORDER BY count(*) DESC, max(o.date) DESC, o.account_id, i.account_id",
+    )?;
+    let rows = statement.query_map(params![family, start.to_string()], |row| {
+        Ok((row.get(0)?, row.get(1)?))
+    })?;
+    Ok(rows.collect::<rusqlite::Result<_>>()?)
 }
 
 impl Transfer {

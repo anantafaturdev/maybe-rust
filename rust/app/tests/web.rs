@@ -1084,6 +1084,116 @@ fn transfers_are_confirmed_rejected_and_removed() {
 }
 
 #[test]
+fn both_halves_of_a_transfer_are_changed_together() {
+    let server = Server::start(
+        "transfers-changed",
+        &format!("{PEOPLE}{ACCOUNTS}{TRANSACTIONS} DELETE FROM entries WHERE name = 'Refund';"),
+    );
+    let mut browser = server.signed_in("admin@one.test");
+    let transfer = path("/transfers", 40, "");
+    let form = |amount, date| {
+        [
+            ("_method", "patch"),
+            ("transfer[amount]", amount),
+            ("transfer[date]", date),
+        ]
+    };
+    let half = |name: &str, amount: i64, date: &str| {
+        server.value(&format!(
+            "SELECT count(*) FROM entries WHERE name = '{name}' AND amount = {amount} AND date = '{date}'"
+        )) == 1
+    };
+    let is_old = || {
+        half("Paid", 500_000, "2026-01-02")
+            && half("Received", -500_000, "2026-01-02")
+            && server.value("SELECT count(*) FROM transfers") == 1
+    };
+    let balances = || {
+        ["%mine%", "Card"].map(|name| {
+            server.value(&format!(
+                "SELECT balance FROM accounts WHERE name LIKE '{name}'"
+            ))
+        })
+    };
+    let undo = |browser: &mut Browser| {
+        let page = browser.get("/transactions").body;
+        let id = page.split("action=\"/deleted/").nth(1).expect("no undo");
+        let path = format!("/deleted/{}", id.split('"').next().unwrap());
+        move |browser: &mut Browser| {
+            browser.post(&path, &[]);
+            browser.get("/transactions").body
+        }
+    };
+    assert!(
+        browser
+            .get(&transfer)
+            .body
+            .contains(r#"name="transfer[amount]" id="transfer_amount" value="50.00""#)
+    );
+
+    // Nothing wrong is saved, and nothing of another household.
+    for (amount, date, problem) in [
+        ("0", "2026-01-02", "Enter an amount above zero"),
+        ("-5", "2026-01-02", "Enter an amount above zero"),
+        ("5", "1900-01-01", "Enter a date within the last 30 years"),
+    ] {
+        browser.post(&transfer, &form(amount, date));
+        assert!(
+            browser.get("/transactions").body.contains(problem),
+            "{problem}"
+        );
+    }
+    let mut stranger = server.signed_in("admin@two.test");
+    let page = stranger.post(&transfer, &form("5", "2026-01-02"));
+    assert_eq!(page.status, 404);
+    browser.post(&transfer, &form("50", "2026-01-02"));
+    assert!(
+        !browser.get("/transactions").body.contains("/deleted/"),
+        "nothing was changed"
+    );
+    assert!(is_old());
+
+    // The first time also calculates the balances of the test data.
+    browser.post(&transfer, &form("80.50", "2026-01-05"));
+    assert!(half("Paid", 805_000, "2026-01-05") && half("Received", -805_000, "2026-01-05"));
+    let changed = balances();
+    let back = undo(&mut browser);
+    assert!(back(&mut browser).contains("Change undone"));
+    assert!(is_old());
+    // The bank paid 30.50 more, and the card owes that much less.
+    assert_eq!(balances(), changed.map(|balance| balance + 305_000));
+
+    // If one half is different by now, the other one does not go back alone.
+    browser.post(&transfer, &form("60", "2026-01-02"));
+    let back = undo(&mut browser);
+    let run = |sql: &str| {
+        let database = Database::open(&server.file).unwrap();
+        database.writer.execute_batch(sql).unwrap();
+    };
+    run("UPDATE entries SET amount = -610000 WHERE name = 'Received'");
+    assert!(back(&mut browser).contains("This cannot be undone anymore"));
+    assert!(half("Paid", 600_000, "2026-01-02"));
+    run("UPDATE entries SET amount = 500000 WHERE name = 'Paid';
+         UPDATE entries SET amount = -500000 WHERE name = 'Received';");
+
+    // What a bank said stays.
+    run(
+        "INSERT INTO app_bca_rows (account_id, date, amount, description, number, entry_id)
+         SELECT account_id, date, amount, '', 1, id FROM entries WHERE name = 'Paid'",
+    );
+    let page = browser.get(&transfer).body;
+    assert!(page.contains("one side comes from your bank") && !page.contains("transfer[amount]"));
+    browser.post(&transfer, &form("60", "2026-01-02"));
+    assert!(
+        browser
+            .get("/transactions")
+            .body
+            .contains("come from your bank")
+    );
+    assert!(is_old());
+}
+
+#[test]
 fn two_transactions_are_matched_by_hand() {
     let server = Server::start("matches", &format!("{PEOPLE}{ACCOUNTS}{TRANSACTIONS}"));
     let mut browser = server.signed_in("admin@one.test");

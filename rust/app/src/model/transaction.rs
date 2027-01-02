@@ -579,6 +579,27 @@ impl Changes<'_> {
     }
 }
 
+/// Changes one half of a transfer. `transfer` takes care that the other one fits.
+pub(super) fn change_half(
+    db: &Connection,
+    entry: &Entry,
+    amount: Option<Amount>,
+    date: Option<Date>,
+) -> Result<()> {
+    let save = Save {
+        db,
+        entry: entry.id,
+        transaction: entry.detail,
+    };
+    if let Some(amount) = amount {
+        save.entry("amount", amount)?;
+    }
+    if let Some(date) = date {
+        save.entry("date", date.to_string())?;
+    }
+    Ok(())
+}
+
 struct Save<'a> {
     db: &'a Connection,
     entry: Id,

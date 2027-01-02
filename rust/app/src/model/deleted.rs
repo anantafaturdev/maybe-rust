@@ -75,8 +75,8 @@ fn copy(db: &Connection, entry: &Entry) -> Result<Value> {
 pub enum Restored {
     /// One account for each transaction that came back.
     Deleted(Vec<Id>),
-    /// A change was undone. See `edited`.
-    Changed(Id),
+    /// A change was undone. See `edited`. Has the accounts of what was changed.
+    Changed(Vec<Id>),
     /// It is too late.
     Nothing,
 }
@@ -97,8 +97,11 @@ pub fn restore(db: &Connection, family: Id, id: Id) -> Result<Restored> {
     let content: Value =
         serde_json::from_str(&content).map_err(|error| format!("a deleted entry: {error}"))?;
     let Some(kept) = content.as_array() else {
-        let account = edited::revert(db, &content)?;
-        return Ok(account.map_or(Restored::Nothing, Restored::Changed));
+        let accounts = edited::revert(db, &content)?;
+        return Ok(match accounts.is_empty() {
+            true => Restored::Nothing,
+            false => Restored::Changed(accounts),
+        });
     };
     let mut accounts = Vec::new();
     // The last one was deleted when the others were gone already.

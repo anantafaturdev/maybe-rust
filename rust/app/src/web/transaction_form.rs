@@ -32,7 +32,7 @@ const NATURES: [(&str, &str); 2] = [("outflow", "Expense"), ("inflow", "Income")
 /// This is on purpose, and the field says so. It is one of the custom changes of the live Rails app.
 /// Amounts in other currencies come from the Rails app.
 const FORM_CURRENCY: &str = "IDR";
-const OLD_DATE: &str = "Enter a date within the last 30 years";
+pub const OLD_DATE: &str = "Enter a date within the last 30 years";
 
 #[derive(Template)]
 #[template(path = "transactions/new.html")]

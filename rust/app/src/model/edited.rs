@@ -79,12 +79,32 @@ pub fn keep(
         return Ok(Kept::Reverted);
     }
     let content = json!({ "entry": entry, "opening": opening, "before": before, "after": after });
-    let id = db.query_row(
+    Ok(Kept::Change(insert(db, family, &content)?))
+}
+
+/// The same for transactions that were changed together, each with how it was before and after. They are also undone
+/// together. None if nothing is different.
+pub fn keep_together(
+    db: &Connection,
+    family: Id,
+    changes: Vec<(Value, Value)>,
+) -> Result<Option<Id>> {
+    if !changes.iter().any(|(before, after)| differs(before, after)) {
+        return Ok(None);
+    }
+    deleted::forget(db)?;
+    let changes = changes.into_iter();
+    let changes = changes.map(|(before, after)| json!({ "before": before, "after": after }));
+    let content = json!({ "together": changes.collect::<Vec<_>>() });
+    insert(db, family, &content).map(Some)
+}
+
+fn insert(db: &Connection, family: Id, content: &Value) -> Result<Id> {
+    Ok(db.query_row(
         "INSERT INTO app_deleted (family_id, content, at) VALUES (?1, ?2, unixepoch()) RETURNING id",
         params![family, content.to_string()],
         |row| row.get(0),
-    )?;
-    Ok(Kept::Change(id))
+    )?)
 }
 
 fn differs(one: &Value, other: &Value) -> bool {
@@ -104,9 +124,38 @@ fn changed<'a>(before: &'a Row, after: &Row) -> Vec<&'a str> {
         .collect()
 }
 
-/// Puts back what was changed. Returns the account, which has to be calculated again. None if the transaction is
-/// gone, or if something else changed the same fields since.
-pub fn revert(db: &Connection, kept: &Value) -> Result<Option<Id>> {
+/// Puts back what was changed. Returns the accounts, which have to be calculated again. None, and nothing is put back,
+/// if a transaction is gone, or if something else changed the same fields since.
+pub fn revert(db: &Connection, kept: &Value) -> Result<Vec<Id>> {
+    let changes = match kept["together"].as_array() {
+        Some(changes) => changes.iter().collect(),
+        None => vec![kept],
+    };
+    let mut checked = Vec::new();
+    for change in changes {
+        let Some(found) = check(db, change)? else {
+            return Ok(Vec::new());
+        };
+        checked.push((change, found));
+    }
+    let mut accounts = Vec::new();
+    for (change, Reversible { account, updates }) in checked {
+        put_back(db, change, updates)?;
+        accounts.push(account);
+    }
+    Ok(accounts)
+}
+
+/// A table, the id of the row, how it was, and the columns to put back.
+type Update<'a> = (&'static str, Id, &'a Row, Vec<&'a str>);
+
+struct Reversible<'a> {
+    account: Id,
+    updates: Vec<Update<'a>>,
+}
+
+/// None if this change cannot be undone anymore.
+fn check<'a>(db: &Connection, kept: &'a Value) -> Result<Option<Reversible<'a>>> {
     let (before, after) = (&kept["before"], &kept["after"]);
     let mut updates = Vec::new();
     let mut account = None;
@@ -134,6 +183,11 @@ pub fn revert(db: &Connection, kept: &Value) -> Result<Option<Id>> {
             updates.push((table, id, before, columns));
         }
     }
+    Ok(account.map(|account| Reversible { account, updates }))
+}
+
+fn put_back(db: &Connection, kept: &Value, updates: Vec<Update>) -> Result<()> {
+    let (before, after) = (&kept["before"], &kept["after"]);
     for (table, id, before, mut columns) in updates {
         columns.extend(FOLLOWS);
         for column in columns {
@@ -176,5 +230,5 @@ pub fn revert(db: &Connection, kept: &Value) -> Result<Option<Id>> {
             )?;
         }
     }
-    Ok(account)
+    Ok(())
 }

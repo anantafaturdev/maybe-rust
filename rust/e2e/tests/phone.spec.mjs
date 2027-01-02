@@ -536,6 +536,27 @@ test("a transfer starts with two accounts that are never the same", async ({ bro
   await expect(rows).toHaveCount(2);
   await expect(rows.getByText("Uncategorized").filter({ visible: true })).toHaveCount(0);
 
+  // Another amount and day, for both halves.
+  await open();
+  const field = dialog(page).getByLabel(label("Amount"));
+  await expect(field).toHaveValue(/^[56]00\.000$/);
+  await field.fill("");
+  await field.pressSequentially("750000");
+  await expect(field).toHaveValue("750.000");
+  await dialog(page).getByLabel(label("Date")).fill(day(3));
+  expect(await misfits(page)).toEqual([]);
+  await expectMessage(page, "Transfer updated", () => dialog(page).getByRole("button", { name: "Save" }).tap());
+  await expect(rows.filter({ hasText: "Rp750.000" })).toHaveCount(1);
+  await page.goto("/transactions?q[search]=from Cash");
+  await expect(rows.filter({ hasText: "Rp750.000" })).toHaveCount(1);
+  await open();
+  await dialog(page).getByLabel(label("Amount")).fill("800000");
+  await dialog(page).getByRole("button", { name: "Save" }).tap();
+  await expect(rows.filter({ hasText: "Rp800.000" })).toHaveCount(1);
+  await page.locator("#notification-tray").getByRole("button", { name: "Undo" }).tap();
+  await expect(page.getByText("Change undone")).toBeVisible();
+  await expect(rows.filter({ hasText: /Rp(750\.000|500\.000|600\.000)/ })).toHaveCount(2);
+
   // Two that do not belong together stay, each on its own.
   await open();
   await expectMessage(page, "Not a transfer anymore", () => dialog(page).getByRole("button", { name: "Not a transfer" }).tap());

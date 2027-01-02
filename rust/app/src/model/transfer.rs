@@ -8,7 +8,7 @@ use jiff::civil::Date;
 use rusqlite::{Connection, OptionalExtension, params};
 
 use super::account::{Account, Kind};
-use super::{entry, exchange_rate, family, now, to_date};
+use super::{edited, entry, exchange_rate, family, now, to_date, transaction};
 use crate::db::Pool;
 use crate::error::Result;
 use crate::id::Id;
@@ -411,6 +411,45 @@ impl Transfer {
             params![self.id, now()],
         )?;
         Ok(())
+    }
+
+    /// Whether the amount and the date are those of a bank, so that nobody can change them. Also if somebody typed a
+    /// half that the bank told about later. Two currencies have no amount in common.
+    pub fn is_fixed(&self, db: &Connection) -> Result<bool> {
+        if self.inflow.currency != self.outflow.currency {
+            return Ok(true);
+        }
+        Ok(db.query_row(
+            "SELECT EXISTS (SELECT 1 FROM entries WHERE id IN (?1, ?2) AND plaid_id IS NOT NULL)
+                 OR EXISTS (SELECT 1 FROM app_bca_rows WHERE entry_id IN (?1, ?2))
+                 OR EXISTS (SELECT 1 FROM gmail_messages WHERE entry_id IN (?1, ?2))
+                 OR EXISTS (SELECT 1 FROM app_notifications WHERE entry_id IN (?1, ?2))",
+            params![self.inflow.entry, self.outflow.entry],
+            |row| row.get(0),
+        )?)
+    }
+
+    /// Changes both halves, and returns what undoes it, or None if nothing is different. The balances of both accounts
+    /// have to be calculated afterwards. Not for one that `is_fixed`.
+    pub fn change(
+        &self,
+        db: &Connection,
+        family: Id,
+        amount: Amount,
+        date: Date,
+    ) -> Result<Option<Id>> {
+        // Two days that were found together stay, unless somebody chooses another one.
+        let date = Some(date).filter(|date| *date != self.outflow.date);
+        let mut changes = Vec::new();
+        for (side, amount) in [(&self.outflow, amount), (&self.inflow, -amount)] {
+            let entry = entry::Entry::find(db, family, side.entry)?;
+            let entry = entry.ok_or("half of a transfer is gone")?;
+            let before = edited::snapshot(db, &entry)?;
+            let amount = Some(amount).filter(|amount| *amount != side.amount);
+            transaction::change_half(db, &entry, amount, date)?;
+            changes.push((before, edited::snapshot(db, &entry)?));
+        }
+        edited::keep_together(db, family, changes)
     }
 
     /// Removes the transfer, and remembers that these two do not belong together.

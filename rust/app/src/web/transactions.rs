@@ -496,7 +496,9 @@ pub fn restore(request: &mut Request, current: &Current) -> Result<Response> {
             Restored::Deleted(accounts) if !accounts.is_empty() => {
                 recalculate(db, current, accounts.iter().copied())?;
             }
-            Restored::Changed(account) => recalculate(db, current, [*account])?,
+            Restored::Changed(accounts) => {
+                recalculate(db, current, accounts.iter().copied())?;
+            }
             _ => {}
         }
         Ok(restored)

@@ -7,14 +7,14 @@
         <div class="grow overflow-y-auto py-4 space-y-4 flex flex-col">
           <header class="px-4 flex flex-col gap-2">
             <div class="flex items-center justify-between gap-2">
-              <h3 class="font-medium flex items-center gap-4"><span><span class="text-2xl">{{ self.money(transfer.inflow, "") }}</span> <span class="text-lg text-secondary">{{ transfer.inflow.currency }}</span></span>{{ crate::web::ui::icon("arrow-left-right", "w-4 h-4 fg-gray") }}</h3>
+              <h3 class="font-medium text-primary flex items-center gap-4"><span><span class="text-2xl">{{ self.money(transfer.inflow, "") }}</span> <span class="text-lg text-secondary">{{ transfer.inflow.currency }}</span></span>{{ crate::web::ui::icon("arrow-left-right", "w-4 h-4 fg-gray") }}</h3>
               {% call ui::icon_button("x", "Close", "DS--dialog#close") %}{% endcall %}
             </div>
             <div class="flex items-center gap-2"><span class="text-sm text-secondary">{{ transfer.name() }}</span>{% call parts::status(transfer.id, transfer.is_confirmed, transfer.inflow.account.kind.is_liability) %}{% endcall %}</div>
           </header>
           <div class="px-4 grow space-y-4">
             <section>
-              <h4 class="text-sm font-medium px-3 py-2 rounded-xl bg-surface">Overview</h4>
+              <h4 class="text-sm font-medium text-primary px-3 py-2 rounded-xl bg-surface">Overview</h4>
               <div class="pb-4 px-3 pt-2 text-sm space-y-3 text-primary">
                 {% call parts::side("From", transfer.outflow, self.date(transfer.outflow), self.money(transfer.outflow, "-"), "text-red-500") %}{% endcall %}
                 <hr class="border-divider my-2">
@@ -22,7 +22,22 @@
               </div>
             </section>
             <section>
-              <h4 class="text-sm font-medium px-3 py-2 mb-2 rounded-xl bg-surface">Details</h4>
+              <h4 class="text-sm font-medium text-primary px-3 py-2 mb-2 rounded-xl bg-surface">Amount and date</h4>
+              {% if self.is_fixed %}
+              <p class="px-3 pt-1 text-sm text-secondary">These cannot be changed, because {% if transfer.inflow.currency == transfer.outflow.currency %}one side comes from your bank{% else %}the two accounts have different currencies{% endif %}.</p>
+              {% else %}
+              <form class="space-y-2" action="/transfers/{{ transfer.id }}" method="post" data-turbo-frame="_top" data-controller="amount-paste" data-amount-paste-groups-value="{{ transfer.outflow.currency == "IDR" }}">
+                <input type="hidden" name="_method" value="patch">
+                <div class="grid grid-cols-2 gap-2">
+                  {% call ui::field("transfer_amount", "transfer[amount]", "text", "Amount", self.in_field(), true, "inputmode='decimal' autocomplete='off'") %}{% endcall %}
+                  {% call ui::field("transfer_date", "transfer[date]", "date", "Date", transfer.outflow.date, true, format!("max='{}'", self.today)) %}{% endcall %}
+                </div>
+                {% call ui::submit("Save") %}{% endcall %}
+              </form>
+              {% endif %}
+            </section>
+            <section>
+              <h4 class="text-sm font-medium text-primary px-3 py-2 mb-2 rounded-xl bg-surface">Details</h4>
               <form class="space-y-2" data-controller="auto-submit-form" action="/transfers/{{ transfer.id }}" method="post">
                 <input type="hidden" name="_method" value="patch">
                 {% if !categories.is_empty() %}
@@ -32,7 +47,7 @@
               </form>
             </section>
             <section>
-              <h4 class="text-sm font-medium px-3 py-2 rounded-xl bg-surface">Settings</h4>
+              <h4 class="text-sm font-medium text-primary px-3 py-2 rounded-xl bg-surface">Settings</h4>
               <div class="flex items-center justify-between gap-2 p-3">
                 <div class="text-sm space-y-1">
                   <h4 class="text-primary">Not a transfer?</h4>

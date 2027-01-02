@@ -10,7 +10,7 @@ use rusqlite::Connection;
 use super::access::missing;
 use super::layout::show_dialog;
 use super::request::{Current, Request, redirect};
-use super::transaction_form::{leave, replace_dialog};
+use super::transaction_form::{OLD_DATE, leave, replace_dialog};
 use super::transactions::{STILL_USED, is_still_used, recalculate};
 use super::ui;
 use crate::error::Result;
@@ -25,6 +25,8 @@ use crate::model::{deleted, session, sync};
 use crate::money::{Amount, Currency};
 
 const TRANSACTIONS: &str = "/transactions";
+const FIXED: &str = "The amount and the date come from your bank, so they cannot be changed";
+const NO_AMOUNT: &str = "Enter an amount above zero";
 /// Pairs of accounts that have a button in the form, at most.
 const MAX_ROUTES: usize = 4;
 /// How the other half of a transfer is chosen.
@@ -38,6 +40,9 @@ pub const METHODS: [(&str, &str); 2] = [
 struct Drawer<'a> {
     transfer: Transfer,
     locale: &'a str,
+    /// Whether the amount and the date stay as they are.
+    is_fixed: bool,
+    today: Date,
     /// Empty if this transfer has no category.
     categories: Vec<(String, String)>,
 }
@@ -119,6 +124,12 @@ impl Drawer<'_> {
         format!("{sign}{}", side.amount.abs().shown(&currency))
     }
 
+    fn in_field(&self) -> String {
+        let side = &self.transfer.outflow;
+        let currency = Currency::new(&side.currency, self.locale);
+        side.amount.in_field(&currency)
+    }
+
     fn date(&self, side: &Side) -> String {
         ui::long_date(side.date)
     }
@@ -196,11 +207,11 @@ pub fn create(request: &mut Request, current: &Current) -> Result<Response> {
     let currency = Currency::new(&from.currency, &family.locale);
     let amount = Amount::typed(request.text("transfer[amount]"), &currency);
     let Some(amount) = amount.filter(|amount| *amount > Amount::ZERO) else {
-        return show_new(request, current, "Enter an amount above zero");
+        return show_new(request, current, NO_AMOUNT);
     };
     let date = request.text("transfer[date]").parse::<Date>().ok();
     let Some(date) = date.filter(|date| is_possible(*date, family.today())) else {
-        return show_new(request, current, "Enter a date within the last 30 years");
+        return show_new(request, current, OLD_DATE);
     };
     let notes = request.text("transfer[notes]");
     let result = request.app.db.write(|db| {
@@ -243,6 +254,8 @@ pub fn show(request: &mut Request, current: &Current) -> Result<Response> {
             categories.extend(transfer::expense_categories(db, family.id)?);
         }
         Ok(Some(Drawer {
+            is_fixed: transfer.is_fixed(db)?,
+            today: family.today(),
             transfer,
             locale: &family.locale,
             categories,
@@ -266,6 +279,9 @@ fn find(db: &Connection, current: &Current, id: Option<Id>) -> Result<Option<Tra
 
 /// Changes only what was sent. In Rails, confirming a transfer also empties its notes and category.
 pub fn update(request: &mut Request, current: &Current) -> Result<Response> {
+    if request.param("transfer[amount]").is_some() {
+        return change(request, current);
+    }
     let id = request.text("id").parse::<Id>().ok();
     let status = request.param("transfer[status]");
     let is_found = request.app.db.write(|db| {
@@ -307,6 +323,47 @@ pub fn update(request: &mut Request, current: &Current) -> Result<Response> {
         _ => "Transfer updated",
     });
     redirect(&request.back_or(TRANSACTIONS))
+}
+
+/// The amount and the date, of both halves at once.
+fn change(request: &mut Request, current: &Current) -> Result<Response> {
+    enum Done {
+        Saved(Option<Id>),
+        Problem(&'static str),
+        Missing,
+    }
+    let family = &current.family;
+    let id = request.text("id").parse::<Id>().ok();
+    let done = request.app.db.write(|db| {
+        let Some(transfer) = find(db, current, id)? else {
+            return Ok(Done::Missing);
+        };
+        if transfer.is_fixed(db)? {
+            return Ok(Done::Problem(FIXED));
+        }
+        let currency = Currency::new(&transfer.outflow.currency, &family.locale);
+        let amount = Amount::typed(request.text("transfer[amount]"), &currency);
+        let Some(amount) = amount.filter(|amount| *amount > Amount::ZERO) else {
+            return Ok(Done::Problem(NO_AMOUNT));
+        };
+        let date = request.text("transfer[date]").parse::<Date>().ok();
+        let Some(date) = date.filter(|date| is_possible(*date, family.today())) else {
+            return Ok(Done::Problem(OLD_DATE));
+        };
+        let kept = transfer.change(db, family.id, amount, date)?;
+        if kept.is_some() {
+            let accounts = [transfer.outflow.account.id, transfer.inflow.account.id];
+            recalculate(db, current, accounts)?;
+        }
+        Ok(Done::Saved(kept))
+    })?;
+    match done {
+        Done::Missing => return missing(request, current),
+        Done::Problem(problem) => request.alert(problem),
+        Done::Saved(Some(kept)) => request.notice_with_undo("Transfer updated", kept),
+        Done::Saved(None) => {}
+    }
+    redirect(&request.page_behind_or(TRANSACTIONS))
 }
 
 /// Deletes both transactions. To keep them, somebody says that they are no transfer: see `update`.

@@ -550,6 +550,45 @@ test("a transfer starts with two accounts that are never the same", async ({ bro
   await context.close();
 });
 
+test("the amount keeps its points while it is sent", async ({ browser }) => {
+  const { context, page } = await own(browser);
+  await page.request.post("/depositories", { form: { "account[name]": "Cash", "account[balance]": 1000, "account[currency]": "IDR", "account[accountable_type]": "" }, maxRedirects: 0 });
+  const form = dialog(page);
+  for (const [path, field, button] of [["/transactions/new", "entry", "Add expense"], ["/transactions/new?nature=inflow", "entry", "Add income"], ["/transfers/new", "transfer", "Add transfer"]]) {
+    await page.goto(path);
+    const amount = form.locator(`#${field}_amount`);
+    await amount.pressSequentially("1300000");
+    if (field === "entry") {
+      await form.getByLabel("Description").fill("Points");
+      await form.getByLabel(label("Account")).selectOption({ label: "BCA" });
+    } else {
+      await form.getByLabel(label("From")).selectOption({ label: "BCA" });
+      await form.getByLabel(label("To")).selectOption({ label: "Cash" });
+    }
+    // Holds the form back, to look at it while it waits.
+    let go;
+    const wait = new Promise((resolve) => { go = resolve; });
+    let sent;
+    await page.route(/\/(transactions|transfers)(\?.*)?$/, async (route) => {
+      if (route.request().method() === "POST") {
+        sent = new URLSearchParams(route.request().postData()).get(`${field}[amount]`);
+        await wait;
+      }
+      await route.continue();
+    });
+    await form.getByRole("button", { name: button }).tap();
+    await expect(form.getByRole("button", { name: "Submitting..." })).toBeVisible();
+    await expect.poll(() => sent).toBe("1300000");
+    await expect(amount).toHaveValue("1.300.000");
+    go();
+    await expect(page.locator("dialog[open]")).toHaveCount(0);
+    await page.unrouteAll({ behavior: "wait" });
+  }
+  await page.goto("/transactions?q[search]=");
+  await expect(page.locator("[data-entry-id]").filter({ hasText: "Rp1.300.000" })).toHaveCount(3);
+  await context.close();
+});
+
 // A household for one test, because the others count what was spent.
 const own = async (browser, colorScheme = "light", viewport = { width: 360, height: 800 }) => {
   const context = await browser.newContext({ baseURL: process.env.BASE_URL, timezoneId: "Asia/Jakarta", colorScheme, viewport, isMobile: true, hasTouch: true });

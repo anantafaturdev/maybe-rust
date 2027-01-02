@@ -10,7 +10,7 @@ export default class extends Controller {
     this.onPaste = this.onPaste.bind(this);
     this.onBlur = this.onBlur.bind(this);
     this.onInput = this.onInput.bind(this);
-    this.onSubmit = this.onSubmit.bind(this);
+    this.onFormData = this.onFormData.bind(this);
 
     this.input = this.element.querySelector('input[name$="[amount]"]');
     if (this.input) {
@@ -21,7 +21,8 @@ export default class extends Controller {
       this.input.addEventListener("paste", this.onPaste);
       this.input.addEventListener("blur", this.onBlur);
       if (this.groupsValue) this.input.addEventListener("input", this.onInput);
-      this.input.form?.addEventListener("submit", this.onSubmit, true);
+      this.form = this.input.form;
+      this.form?.addEventListener("formdata", this.onFormData);
       if (this.groupsValue) this.onBlur();
     }
   }
@@ -31,10 +32,10 @@ export default class extends Controller {
     this.input.removeEventListener("paste", this.onPaste);
     this.input.removeEventListener("blur", this.onBlur);
     this.input.removeEventListener("input", this.onInput);
-    this.input.form?.removeEventListener("submit", this.onSubmit, true);
+    this.form?.removeEventListener("formdata", this.onFormData);
   }
 
-  // Runs on paste, on blur and on submit, so its own result must come out unchanged:
+  // Runs on paste, on blur and on what is sent, so its own result must come out unchanged:
   // "Rp 1.250.000,50" -> "1250000.50" -> "1250000.50".
   normalize(text) {
     if (!/\d/.test(text)) return null;
@@ -96,7 +97,9 @@ export default class extends Controller {
     this.apply(this.written(this.normalize(this.input.value)));
   }
 
-  onSubmit() {
-    this.apply(this.normalize(this.input.value));
+  // Only what is sent changes. The field keeps its points while the form waits for the answer.
+  onFormData({ formData }) {
+    const value = this.normalize(this.input.value);
+    if (value !== null && formData.has(this.input.name)) formData.set(this.input.name, value);
   }
 }

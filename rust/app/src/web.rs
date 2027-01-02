@@ -25,6 +25,7 @@ mod limits;
 mod live;
 mod markdown;
 mod merchants;
+mod notifications;
 mod okx_job;
 mod onboarding;
 mod pluang;
@@ -247,6 +248,7 @@ fn page_routes() -> Router<Arc<App>> {
         .route("/manifest", axum::routing::get(assets::web_app))
         .route("/up", axum::routing::get(|| async { "ok" }))
         .route("/live", axum::routing::get(live::connect))
+        .route("/notifications", on(POST, Public(notifications::receive)))
 }
 
 /// Signing in, registering and the first-time setup, and inviting others.

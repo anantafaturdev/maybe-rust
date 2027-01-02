@@ -12,6 +12,7 @@ use serde_json::{Map, Value};
 use super::account::Account;
 use super::enrich::{self, Subject};
 use super::family::Family;
+use super::notification;
 use super::{entry, now, rule};
 use crate::error::{Error, Result};
 use crate::id::Id;
@@ -632,10 +633,19 @@ pub fn add(
         amount: payment.amount,
         currency: &account.currency,
     };
-    let (entry, transaction) = new.transaction(db, "standard")?;
+    // A notification of the phone can be there first. The email knows more, so it names the transaction.
+    let found = notification::without_email(db, account.id, new.amount, new.date)?;
+    let (entry, transaction) = match found {
+        Some(found) => found,
+        None => new.transaction(db, "standard")?,
+    };
     db.execute(
-        "UPDATE entries SET notes = ?2 WHERE id = ?1",
-        params![entry, format!("Imported from Gmail ({})", payment.source)],
+        "UPDATE entries SET name = ?2, notes = ?3 WHERE id = ?1",
+        params![
+            entry,
+            new.name,
+            format!("Imported from Gmail ({})", payment.source)
+        ],
     )?;
     if let Some(name) = &payment.merchant {
         let known: Option<Id> = db
@@ -661,8 +671,8 @@ pub fn add(
     }
     // A category that the household does not have is left out.
     db.execute(
-        "UPDATE transactions SET category_id =
-           (SELECT id FROM categories WHERE family_id = ?2 AND name = ?3 ORDER BY created_at LIMIT 1)
+        "UPDATE transactions SET category_id = coalesce(category_id,
+           (SELECT id FROM categories WHERE family_id = ?2 AND name = ?3 ORDER BY created_at LIMIT 1))
          WHERE id = ?1",
         params![transaction, family.id, payment.category],
     )?;

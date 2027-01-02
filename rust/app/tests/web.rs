@@ -23,6 +23,8 @@ mod home;
 mod leftovers;
 #[path = "web/limits.rs"]
 mod limits;
+#[path = "web/notifications.rs"]
+mod notifications;
 #[path = "web/pluang.rs"]
 mod pluang;
 #[path = "web/storage.rs"]

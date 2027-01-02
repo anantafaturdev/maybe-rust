@@ -239,3 +239,28 @@ fn a_dry_run_adds_nothing() {
     assert_eq!(server.value("SELECT count(*) FROM entries"), 0);
     assert_eq!(server.value("SELECT count(*) FROM gmail_messages"), 0);
 }
+
+/// The phone is faster than the email about the same payment.
+#[test]
+fn an_email_takes_over_what_a_notification_added() {
+    let token = "0123456789abcdef0123456789abcdef";
+    let more = vec![
+        ("NOTIFY_TOKEN", token.to_owned()),
+        ("NOTIFY_ACCOUNT", "Card".to_owned()),
+    ];
+    let (mut server, commands) = server_with("gmail-notified", false, more);
+    let header = format!("Authorization: Bearer {token}\r\n");
+    let form = "posted=1797356460000&title=%E2%9C%85+Toko&text=Transaksi+Rp106.400+sukses.";
+    let page = server
+        .browser()
+        .send("POST", "/notifications", &header, form);
+    assert_eq!(page.body, "added");
+
+    import(&mut server, &commands);
+    let in_card = "SELECT count(*) FROM entries WHERE account_id = unhex(printf('%032x', 21))";
+    assert_eq!(server.value(in_card), 1);
+    let named = "SELECT count(*) FROM entries e JOIN gmail_messages g ON g.entry_id = e.id
+        WHERE e.name LIKE 'Shop - %' AND e.notes LIKE 'Imported from Gmail%'";
+    assert_eq!(server.value(named), 1);
+    assert_eq!(server.value("SELECT count(*) FROM entries"), 7);
+}

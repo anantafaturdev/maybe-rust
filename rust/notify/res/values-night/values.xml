@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="surface">#000000</color>
+    <color name="container">#171717</color>
+    <color name="border">#0DFFFFFF</color>
+    <color name="text_primary">#FFFFFF</color>
+    <color name="text_secondary">#9E9E9E</color>
+    <color name="text_inverse">#171717</color>
+    <color name="button_primary">#FFFFFF</color>
+    <color name="button_secondary">#363636</color>
+    <color name="success">#12B76A</color>
+    <color name="destructive">#ED4E4E</color>
+    <bool name="is_light">false</bool>
+</resources>

@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The colors of the web app. See rust/app/assets/css/maybe-design-system. -->
+<resources>
+    <color name="surface">#F7F7F7</color>
+    <color name="container">#FFFFFF</color>
+    <color name="border">#0D000000</color>
+    <color name="text_primary">#171717</color>
+    <color name="text_secondary">#737373</color>
+    <color name="text_inverse">#FFFFFF</color>
+    <color name="button_primary">#242424</color>
+    <color name="button_secondary">#F7F7F7</color>
+    <color name="success">#10A861</color>
+    <color name="destructive">#EC2222</color>
+    <color name="icon_back">#0B0B0F</color>
+    <bool name="is_light">true</bool>
+    <style name="App" parent="@android:style/Theme.DeviceDefault.DayNight">
+        <item name="android:windowActionBar">false</item>
+        <item name="android:windowNoTitle">true</item>
+        <item name="android:windowBackground">@color/surface</item>
+        <item name="android:statusBarColor">@color/surface</item>
+        <item name="android:navigationBarColor">@color/surface</item>
+        <item name="android:windowLightStatusBar">@bool/is_light</item>
+        <item name="android:windowLightNavigationBar">@bool/is_light</item>
+    </style>
+</resources>

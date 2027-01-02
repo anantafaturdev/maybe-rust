@@ -57,6 +57,15 @@ Which emails mean what is in the file of rules. **It is personal, so keep it out
 
 The rules that are switched on in the app run afterwards. An email that no rule can read is noted and left alone.
 
+### Card notifications
+
+The Honest card sends no email, so [`rust/notify`](../notify/README.md), a small Android app, sends its notifications to `POST /notifications`. A payment that worked becomes a transaction. If the same amount was typed in or imported from an email within a day, nothing is added twice. Other notifications that mention money are only told about in Telegram.
+
+| Variable | Default | Meaning |
+|---|---|---|
+| `NOTIFY_TOKEN` | | At least 32 characters, such as from `openssl rand -hex 32`. Without it the address does not exist |
+| `NOTIFY_ACCOUNT` | `CC Honest` | The name of the active account of the card, in IDR |
+
 ### BCA statements
 
 [`rust/bca`](../bca/README.md) reads the statement of a BCA account twice a day and leaves it as a file in the folder `bca` next to the database. Every 5 minutes the app takes the files that are there, adds what is new to the account, and removes them. It never talks to the bank and does not know the login.

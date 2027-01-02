@@ -26,6 +26,8 @@ pub struct Config {
     /// Emails about payments are read if this is set.
     pub gmail: Option<Gmail>,
     pub bca: Bca,
+    /// Notifications from the phone are taken with this.
+    pub notify: Option<Notify>,
     /// The chat, categories and merchants are only there with a key.
     pub ai: Option<Ai>,
     /// The bot that takes expenses. An error if its settings are wrong, which must not stop the app.
@@ -151,6 +153,28 @@ impl Bca {
     }
 }
 
+/// Without `Debug`, so that the token cannot end up in a message by accident.
+pub struct Notify {
+    /// The phone sends this. It is long enough that nobody can guess it.
+    pub token: String,
+    /// The name of the account of the card.
+    pub account: String,
+}
+
+impl Notify {
+    fn new(token: Option<String>, account: Option<String>) -> Option<Self> {
+        let token = token?;
+        if token.len() < 32 {
+            eprintln!("NOTIFY_TOKEN is shorter than 32 characters, so notifications are not taken");
+            return None;
+        }
+        Some(Self {
+            token,
+            account: account.unwrap_or_else(|| "CC Honest".into()),
+        })
+    }
+}
+
 #[derive(Clone)]
 pub struct Smtp {
     pub host: String,
@@ -225,6 +249,7 @@ impl Config {
                 text("BCA_IMPORT_AFTER").as_deref(),
                 text("BCA_DRY_RUN").as_deref(),
             ),
+            notify: Notify::new(text("NOTIFY_TOKEN"), text("NOTIFY_ACCOUNT")),
             port,
             base_url: format!("{scheme}://{domain}"),
             https,

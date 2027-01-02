@@ -95,6 +95,18 @@ CREATE TABLE IF NOT EXISTS app_bca_rows (
 ) STRICT;
 CREATE INDEX IF NOT EXISTS app_bca_rows_on_entry ON app_bca_rows (entry_id);
 
+-- Notifications from the phone, so that none counts twice. Without an entry nothing was added for it.
+CREATE TABLE IF NOT EXISTS app_notifications (
+  -- In milliseconds since 1970.
+  posted INTEGER NOT NULL,
+  title TEXT NOT NULL,
+  text TEXT NOT NULL,
+  -- The transaction that was added for it, or that was there already. Stays when that is deleted.
+  entry_id BLOB,
+  PRIMARY KEY (posted, title, text)
+) STRICT;
+CREATE INDEX IF NOT EXISTS app_notifications_on_entry ON app_notifications (entry_id);
+
 -- Transactions that were deleted or changed within the last hour, so that they can come back or the change can be
 -- undone. See model/deleted.rs and model/edited.rs.
 CREATE TABLE IF NOT EXISTS app_deleted (

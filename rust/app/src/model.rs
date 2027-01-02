@@ -33,6 +33,7 @@ pub mod invitation;
 pub mod job;
 pub mod label;
 pub mod merchant;
+pub mod notification;
 pub mod okx;
 pub mod options;
 pub mod period;
